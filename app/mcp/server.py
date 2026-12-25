@@ -175,6 +175,22 @@ def get_runtime_status() -> Dict[str, Any]:
     return mcp_tools.tool_get_runtime_status()
 
 
+@mcp.tool()
+def audit_claim(text: str, subject: Optional[str] = None, github: Optional[str] = None,
+                huggingface: Optional[str] = None, llm: str = "auto") -> Dict[str, Any]:
+    """Audit an AI release claim (benchmark score, speedup, open-weights, comparison).
+
+    Agents extract the claim, run a skeptic checklist, gather evidence from GitHub,
+    Hugging Face, arXiv, Hacker News and the HERMES index, cross-examine it, and return
+    a verdict (supported / overstated / contradicted / unsupported / needs_review)
+    with cited evidence IDs. Vendor statements never count as proof.
+    """
+    from app.court.llm import pick_llm
+    from app.court.service import VerdictStore, audit_text
+    refs = {k: v for k, v in (("github", github), ("huggingface", huggingface)) if v}
+    return audit_text(text, subject, None, refs, llm=pick_llm(llm), store=VerdictStore())
+
+
 def main():
     """Run HERMES MCP Server over stdio."""
     mcp.run()

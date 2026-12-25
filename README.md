@@ -1,156 +1,87 @@
-# HERMES
+# HERMES Claim Court
 
-> A local-first technology intelligence and verification engine for discovering, clustering, and assessing developments across the software and research ecosystem.
+**An agent that audits AI release claims.** Give it "NovaCoder-7B scores 71% on SWE-bench Pro, open weights". It pulls out each checkable claim, gathers evidence from GitHub, Hugging Face, arXiv, Hacker News and its own index, questions every source, and returns a verdict with citations:
 
-HERMES turns fragmented public signals into ranked technology stories. It ingests repositories, releases, papers, model registries, technical discussions, scholarly metadata, and RSS feeds; then normalizes, deduplicates, clusters, and evaluates them through an evidence-backed pipeline.
+`supported` · `overstated` · `contradicted` · `unsupported` · `needs_review`
 
-## What it provides
+![Hype Ledger](docs/ledger.png)
 
-- Configuration-driven monitoring across nine technical source ecosystems.
-- Event normalization, filtering, deduplication, and ranking.
-- Semantic story clustering using local sentence-transformer embeddings.
-- Structured claim extraction and evidence provenance.
-- Independence scoring and echo-penalty handling.
-- Transparent verification statuses.
-- Multidimensional technology maturity assessment.
-- Local SQLite and FTS5 persistence.
+## Why this exists
 
-## Pipeline
+Every week, AI launches come with headline numbers. Many of them don't survive contact with independent testing:
+- scores measured with hidden best-of-N sampling or custom harnesses;
+- "open weights" that turn out to be gated;
+- results on benchmarks already known to be contaminated or broken.
 
-```text
-Source adapters
-      │
-      ▼
-Normalize → Deduplicate → Filter → Rank
-      │                              │
-      └──────────────► SQLite + FTS5 ◄┘
-                             │
-                             ▼
-                 Local embeddings + clustering
-                             │
-                             ▼
-             Claims → Evidence → Verification
-                             │
-                             ▼
-                 Technology maturity assessment
+In 2026 even frontier labs stopped reporting SWE-bench Verified after audits found defective tasks. Checking claims is still done by hand, in threads and spreadsheets. HERMES does the first pass automatically and refuses to take the vendor's word as proof.
+
+## How it works
+
+```
+ announcement ─► Extractor ─► Auditor ─► Evidence Hunter ─► Cross-Examiner ─► Judge ─► (Human gate) ─► Ledger
+                 (claims)     (checklist)  (tool use)        (stance + quote)   (verdict)  (LangGraph interrupt)
 ```
 
-## Supported sources
+| Agent | Job | Guardrail |
+|---|---|---|
+| Extractor | Splits text into typed claims: benchmark, performance, availability, comparison, capability | Every number must appear in the source text, or the claim is dropped |
+| Auditor | Skeptic checklist: provenance, replication, hidden conditions, budget parity, benchmark validity, artifact, construct validity | Deterministic |
+| Evidence Hunter | GitHub, Hugging Face, arXiv, HN Algolia and the HERMES FTS index | Errors and rate limits produce *no* evidence, never "exists" |
+| Cross-Examiner | Labels each source supports, contradicts, narrows or neutral | LLM quotes must appear word for word in the source; invented evidence IDs are discarded |
+| Judge | Turns the evidence into a label and a confidence score | Vendor sources never count; LLM rationales must cite real IDs only |
 
-| Source | Signal |
-| --- | --- |
-| GitHub | Repositories and engineering activity |
-| GitHub Releases | Versioned releases from watched projects |
-| arXiv | Research papers and preprints |
-| Hacker News | Technical community discussion |
-| Hugging Face | Models and datasets |
-| OpenAlex | Scholarly metadata |
-| Crossref | DOI and publication metadata |
-| Stack Exchange | Developer questions and answers |
-| RSS / Atom | Configured technical publications |
+The rule throughout is **models propose, code decides**. The LLM (Ollama locally, or Gemini) helps read messy text, but every output passes Pydantic validation and faithfulness checks. With `--llm rules` the whole graph runs with no model at all.
 
-Configure sources in `config/sources.yaml`.
+## Results
 
-## Verification model
+The eval set has 24 labelled cases in two splits: 12 dev and 12 held-out. The held-out split uses different wording, numbers and traps. All models are fictional, so no real vendor is mislabelled.
 
-HERMES distinguishes artifact facts from self-reported assertions. Claims are retained with supporting evidence and traced back to source events and URLs.
+| System | Dev macro-F1 | Held-out macro-F1 | Bad claims passed as "supported" | Citation faithfulness |
+|---|---|---|---|---|
+| HERMES v1 (substring "supports") | 0.27 | 0.29 | 80% / 78% | – |
+| **Claim Court (rules)** | **1.00** | **1.00** | **0%** | **100%** |
 
-Verification considers:
+Reproduce with `python -m eval.run_eval`; use `--llm ollama` to score the LLM-assisted path.
 
-- Evidence quality
-- Source independence
-- Reproducibility
-- Source diversity
-- Evidence quantity
-- Contradiction penalties
+> **Honest caveat:** 24 cases written by the same author who wrote the rules is a sanity check, not a benchmark. The next step is a set of real, publicly disputed claims labelled by someone else.
 
-Claims receive statuses such as `unverified`, `weakly_supported`, `supported`, `strongly_supported`, `mixed`, or `contradicted`.
+## Compared with existing tools
 
-Technology maturity is assessed across implementation, adoption, research, reproducibility, and community signals.
+| | Perplexity / ChatGPT search | Feedly AI / HF Papers | Community claim trackers | **HERMES Claim Court** |
+|---|---|---|---|---|
+| Finds the claim | ✓ | ✓ | manual | ✓ automatic |
+| Separates vendor vs independent sources | ✗ | ✗ | ✓ | ✓ enforced in code |
+| Checks the artifact (repo, weights, license) | ✗ | partial | manual | ✓ |
+| Detects hidden conditions and fragile benchmarks | ✗ | ✗ | manual | ✓ |
+| Verdict with verifiable citations | partial | ✗ | ✓ | ✓, with quotes checked for faithfulness |
+| Runs offline with local models | ✗ | ✗ | – | ✓ (Ollama or rules) |
+| Plugs into agents and automation | ✗ | ✗ | ✗ | ✓ MCP tool, REST, n8n |
 
-## Repository layout
-
-| Path | Responsibility |
-| --- | --- |
-| `app/main.py` | Main ingestion and intelligence workflow |
-| `app/adapters/` | Source-specific adapters |
-| `app/pipeline/` | Filtering, ranking, normalization, and deduplication |
-| `app/semantic/` | Embeddings, clustering, and diagnostics |
-| `app/evidence/` | Claims, evidence, verification, and maturity |
-| `app/storage/` | SQLite persistence |
-| `config/sources.yaml` | Source adapters, queries, feeds, and limits |
-| `config/interests.yaml` | Technical interest priorities |
-| `config/semantic.yaml` | Embedding and clustering settings |
-| `tests/` | Automated tests |
-
-## Requirements
-
-- Python 3.10+
-- Internet access for enabled adapters
-- Dependencies from `requirements.txt`
-- A GitHub token for GitHub-backed ingestion
-- CPU-compatible local sentence-transformer inference
-
-## Installation
+## Run it
 
 ```bash
-git clone https://github.com/sk101-art/hermes.git
-cd hermes
-
-python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
+python -m pytest -q                       # 140 tests, all offline
 
-cp .env.example .env
+# one claim, live evidence, no LLM
+python -m app.court "Quark-2 is fully open-source" --subject Quark-2 --github org/quark-2 --llm rules
+
+# with a local model (ollama pull qwen2.5:3b) or Gemini (GEMINI_API_KEY in config/llm.env)
+python -m app.court "..." --llm ollama --save
+
+python -m eval.run_eval                   # metrics
+python -m app.court.ledger                # docs/index.html from saved verdicts
+uvicorn app.api.server:app --port 8000    # POST /court/audit, GET /court/verdicts
+python -m app.mcp.server                  # MCP tool: audit_claim (Claude Desktop, Cursor, n8n)
 ```
 
-Set the GitHub token in `.env`:
+**n8n:** import `automation/n8n/hype-watch.json`. Every 6 hours, or on webhook, it fetches new launch posts, sends each to `/court/audit`, and posts a Telegram alert when a claim is overstated or contradicted. Set `HERMES_URL` and `TELEGRAM_CHAT_ID`.
 
-```dotenv
-GITHUB_TOKEN=your_github_token
+## Layout
+
 ```
-
-Review the YAML configuration before running a full ingestion session.
-
-## Run HERMES
-
-```bash
-python -m app.main
+app/court/     models · llm · tools · agents · graph (LangGraph) · service · ledger · CLI
+eval/          gold sets, runner, results
+automation/    n8n workflow
+app/…          original HERMES ingestion, clustering, FTS index, API, MCP (see docs/LEGACY_README.md)
 ```
-
-The local database is written to `data/tech_intel.db`. A run prints source statistics, semantic summaries, and top intelligence stories when clustering succeeds.
-
-## Diagnostics
-
-```bash
-python -m app.claims_backfill [--rebuild]
-python -m app.claims_audit
-python -m app.explain_claim <claim_id>
-python -m app.source_status
-python -m app.semantic_backfill
-python -m app.semantic.audit
-```
-
-## Testing
-
-```bash
-pytest
-```
-
-Use fixtures or mocks for network-dependent adapter tests to keep the suite deterministic.
-
-## Design principles
-
-- **Evidence before confidence:** repeated claims are not automatically verified.
-- **Traceability:** intelligence remains linked to its original sources.
-- **Graceful degradation:** one unavailable source should not stop the entire run.
-- **Local-first analysis:** persistence, search, embeddings, and scoring run locally.
-- **Configuration over code:** source coverage and interests are adjustable in YAML.
-
-## Project status
-
-HERMES is an evolving research and engineering prototype. Source schemas, scoring weights, and maturity heuristics may change as the verification model develops.
-
-## License
-
-No license file is currently included. Add a license before distributing HERMES publicly.

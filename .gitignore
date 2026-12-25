@@ -24,3 +24,6 @@ logs/
 *.swp
 reference/*
 !reference/README.md
+
+data/court.db
+__pycache__/
