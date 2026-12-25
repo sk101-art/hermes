@@ -29,3 +29,6 @@ reference/*
 reports/
 
 data/runtime/
+
+data/court.db
+__pycache__/

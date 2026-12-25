@@ -827,3 +827,32 @@ def get_daily_status(date: Optional[str] = Query(None, description="Date in YYYY
         return {"runs": runs}
 
 
+# ---------------------------------------------------------------- Claim Court (agentic auditor)
+from pydantic import BaseModel as _BaseModel
+
+
+class CourtRequest(_BaseModel):
+    text: str
+    subject: Optional[str] = None
+    source_url: Optional[str] = None
+    github: Optional[str] = None
+    huggingface: Optional[str] = None
+    llm: str = "auto"
+    save: bool = True
+
+
+@router.post("/court/audit", summary="Put an AI release claim on trial (agents + evidence tools)")
+def court_audit(req: CourtRequest):
+    from app.court.llm import pick_llm
+    from app.court.service import VerdictStore, audit_text
+    refs = {k: v for k, v in (("github", req.github), ("huggingface", req.huggingface)) if v}
+    res = audit_text(req.text, req.subject, req.source_url, refs, llm=pick_llm(req.llm),
+                     store=VerdictStore() if req.save else None)
+    flagged = [v for v in res["verdicts"] if v["label"] in ("overstated", "contradicted")]
+    return {**res, "flagged": len(flagged), "alert": bool(flagged)}
+
+
+@router.get("/court/verdicts", summary="Stored verdicts (the Hype Ledger)")
+def court_verdicts(limit: int = Query(50, ge=1, le=500), label: Optional[str] = None):
+    from app.court.service import VerdictStore
+    return {"verdicts": VerdictStore().recent(limit, label)}
