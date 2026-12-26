@@ -237,8 +237,8 @@ def _artifact_stance(claim: ClaimSpec, e: EvidenceItem) -> EvidenceItem:
         return e
     if missing:
         e.stance, e.quote = "contradicts", _first_sentence(x, re.compile(r"returns (?:404|401)[^.]*", re.I)) or x[:160]
-    elif claim.kind == ClaimKind.AVAILABILITY and (re.search(r"Gated: True|License: (?:none|unspecified|other)", x)):
-        e.stance, e.quote = "narrows", _first_sentence(x, re.compile(r"(Gated: True|License: \S+)")) or x[:160]
+    elif claim.kind == ClaimKind.AVAILABILITY and (re.search(r"Gated: (?!False\b)\S+|License: (?:none|unspecified|other)", x, re.I)):
+        e.stance, e.quote = "narrows", _first_sentence(x, re.compile(r"(Gated: (?!False\b)\S+|License: \S+)", re.I)) or x[:160]
     elif re.search(r"exists|is listed", x):
         e.stance, e.quote = "supports", _first_sentence(x, re.compile(r"(exists|is listed)")) or x[:160]
     return e
