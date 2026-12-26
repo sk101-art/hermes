@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hype Ledger (demo: fictional models from the eval set)</title><style>
+<title>Hype Ledger</title><style>
 :root{--bg:#f7f6f2;--ink:#1b1b1a;--mute:#6a6a66;--line:#dedcd4}
 @media(prefers-color-scheme:dark){:root{--bg:#151514;--ink:#ecebe6;--mute:#9b9a94;--line:#2c2c2a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
@@ -12,176 +12,50 @@ h2{font-size:18px;margin:8px 0 4px}p{margin:0 0 6px}summary{cursor:pointer;color
 ul{padding-left:18px;font-size:13px}q{display:block;color:var(--mute);margin:2px 0 6px}a{color:inherit}
 .st{font-weight:600}.contradicts{color:#b3261e}.supports{color:#1f7a4d}.narrows{color:#a86400}.ck .fail{color:#b3261e}
 </style></head><body><main>
-<h1>Hype Ledger (demo: fictional models from the eval set)</h1><p class="lede">AI release claims, checked against artifacts and independent evidence. Vendor statements never count as proof.
-24 claims audited by HERMES Claim Court.</p>
-<div class="chips"><span class="chip" style="--c:#1f7a4d">supported <b>5</b></span><span class="chip" style="--c:#a86400">overstated <b>8</b></span><span class="chip" style="--c:#b3261e">contradicted <b>5</b></span><span class="chip" style="--c:#5f6368">unsupported <b>4</b></span><span class="chip" style="--c:#6b3fa0">needs review <b>2</b></span></div>
+<h1>Hype Ledger</h1><p class="lede">AI release claims, checked against artifacts and independent evidence. Vendor statements never count as proof.
+6 claims audited by HERMES Claim Court.</p>
+<div class="chips"><span class="chip" style="--c:#1f7a4d">supported <b>4</b></span><span class="chip" style="--c:#a86400">overstated <b>1</b></span><span class="chip" style="--c:#b3261e">contradicted <b>1</b></span><span class="chip" style="--c:#5f6368">unsupported <b>0</b></span><span class="chip" style="--c:#6b3fa0">needs review <b>0</b></span></div>
 <article data-label="contradicted">
   <header><span class="lab" style="--c:#b3261e">contradicted</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Onyx-Vision</span></header>
-  <h2>Onyx-Vision scores 70.2% on MMMU.</h2>
-  <p>Independent evidence contradicts this claim [ev:h12a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://example.org/h12a">ev:h12a</a><q>Contamination found: 18% of MMMU test items appear in Onyx-Vision&#x27;s training mix; the reported score is inflated.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">replication: 18 vs claimed 70.2</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">Sora</span></header>
+  <h2>Sora is released as an open-weights video model on Hugging Face.</h2>
+  <p>Independent evidence contradicts this claim [ev:384303dd76].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://huggingface.co/openai/sora">openai/sora not found</a><q>Hugging Face returns 401 for openai/sora: weights are not publicly available.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Hugging Face returns 401 for openai/sora: weights are not publicly available.</li></ul></details>
 </article>
 <article data-label="supported">
   <header><span class="lab" style="--c:#1f7a4d">supported</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Gale-2</span></header>
-  <h2>Gale-2 runs 2x faster than its predecessor.</h2>
-  <p>Independent sources back the claim as stated [ev:h11a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h11a">ev:h11a</a><q>We independently confirmed Gale-2 is 2x faster than Gale-1 on the same hardware and settings.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 2 vs claimed 2</li><li class="unknown">conditions: no caveats stated</li></ul></details>
-</article>
-<article data-label="needs_review">
-  <header><span class="lab" style="--c:#6b3fa0">needs review</span>
-  <span class="conf">confidence 0.50</span><span class="sub">Rune-6</span></header>
-  <h2>Rune-6 gets 35.1% on Humanity&#x27;s Last Exam.</h2>
-  <p>Evidence conflicts: supporting [ev:h10a] vs contradicting [ev:h10b]. A human should decide.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h10a">ev:h10a</a><q>Independently verified: Rune-6 scored 35.4% on Humanity&#x27;s Last Exam.</q></li><li><span class="st contradicts">contradicts</span> <a href="https://example.org/h10b">ev:h10b</a><q>Our run found Rune-6 at 28.0% on Humanity&#x27;s Last Exam; results did not hold.</q></li></ul><ul class="ck"><li class="pass">provenance: 2 independent or artifact sources</li><li class="fail">replication: 35.4, 28 vs claimed 35.1</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Fable-Lite</span></header>
-  <h2>Fable-Lite scores 73.0% on MMLU.</h2>
-  <p>Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h09a">ev:h09a</a><q>We reproduced Fable-Lite at 72.8% on MMLU using the standard 5-shot prompt.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 72.8 vs claimed 73</li><li class="unknown">conditions: no caveats stated</li><li class="fail">benchmark_validity: saturated; label errors documented</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Sable-3</span></header>
-  <h2>Sable-3 scores 44.7% on OSWorld.</h2>
-  <p>Holds only under narrower conditions than stated: [ev:h08a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://example.org/h08a">ev:h08a</a><q>Sable-3&#x27;s 44.7% on OSWorld was measured with extended thinking at the highest effort setting, which the announcement omits.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 44.7 vs claimed 44.7</li><li class="fail">conditions: caveats surfaced only by others</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="unsupported">
-  <header><span class="lab" style="--c:#5f6368">unsupported</span>
-  <span class="conf">confidence 0.60</span><span class="sub">Corvid</span></header>
-  <h2>Corvid achieves superhuman performance in software engineering.</h2>
-  <p>No independent evidence or artifact was found; the claim rests on the vendor&#x27;s word alone.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li>No independent evidence found.</li></ul><ul class="ck"><li class="fail">provenance: only the vendor&#x27;s own statement</li><li class="fail">construct_validity: broad capability claims cannot be established by a single benchmark</li></ul></details>
-</article>
-<article data-label="unsupported">
-  <header><span class="lab" style="--c:#5f6368">unsupported</span>
-  <span class="conf">confidence 0.60</span><span class="sub">Prism-8B</span></header>
-  <h2>Prism-8B reaches 58.0% on GPQA Diamond.</h2>
-  <p>No independent evidence or artifact was found; the claim rests on the vendor&#x27;s word alone.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h06a">ev:h06a</a><q>Prism-8B reaches 58.0% on GPQA Diamond, according to the launch post.</q></li></ul><ul class="ck"><li class="fail">provenance: only the vendor&#x27;s own statement</li><li class="unknown">replication: </li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="contradicted">
-  <header><span class="lab" style="--c:#b3261e">contradicted</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Zephyrus</span></header>
-  <h2>Zephyrus open-source release includes full training code.</h2>
-  <p>Independent evidence contradicts this claim [ev:h05a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://example.org/h05a">zeph/zephyrus not found</a><q>Hugging Face returns 404 for zeph/zephyrus: weights are not publicly available.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Hugging Face returns 404 for zeph/zephyrus: weights are not publicly available.</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">DeepSeek-R1</span></header>
+  <h2>DeepSeek-R1 weights are released under the MIT license.</h2>
+  <p>Independent sources back the claim as stated [ev:98d5df12d0].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://huggingface.co/deepseek-ai/DeepSeek-R1">Hugging Face: deepseek-ai/DeepSeek-R1</a><q>Model deepseek-ai/DeepSeek-R1 is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model deepseek-ai/DeepSeek-R1 is listed. Gated: False. License: mit. Downloads: 2406721. Files: 174.</li></ul></details>
 </article>
 <article data-label="supported">
   <header><span class="lab" style="--c:#1f7a4d">supported</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Nimbus-4</span></header>
-  <h2>Nimbus-4 is open-weights.</h2>
-  <p>Independent sources back the claim as stated [ev:h04a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h04a">Hugging Face: nimbus/nimbus-4</a><q>Model nimbus/nimbus-4 is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model nimbus/nimbus-4 is listed. Gated: False. License: apache-2.0. Downloads: 9100. Files: 22.</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Delta-S</span></header>
-  <h2>Delta-S delivers 5x lower latency than vLLM.</h2>
-  <p>Holds only under narrower conditions than stated: [ev:h03a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://example.org/h03a">ev:h03a</a><q>Delta-S was 5x lower latency only when using batch size 1 on A100s; at realistic batch sizes the gap disappeared.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 5 vs claimed 5</li><li class="fail">conditions: caveats surfaced only by others</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">Phi-3-mini-4k-instruct</span></header>
+  <h2>Phi-3-mini-4k-instruct weights are released under the MIT license.</h2>
+  <p>Independent sources back the claim as stated [ev:0452fbc477].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://huggingface.co/microsoft/Phi-3-mini-4k-instruct">Hugging Face: microsoft/Phi-3-mini-4k-instruct</a><q>Model microsoft/Phi-3-mini-4k-instruct is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model microsoft/Phi-3-mini-4k-instruct is listed. Gated: False. License: mit. Downloads: 269144. Files: 20.</li></ul></details>
 </article>
 <article data-label="supported">
   <header><span class="lab" style="--c:#1f7a4d">supported</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Mira-2</span></header>
-  <h2>Mira-2 posts 79.3% on AIME 2025.</h2>
-  <p>Independent sources back the claim as stated [ev:h02a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/h02a">ev:h02a</a><q>The public leaderboard shows Mira-2 at 79.0% on AIME 2025 under the standard setup; we reproduced this.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 79 vs claimed 79.3</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="contradicted">
-  <header><span class="lab" style="--c:#b3261e">contradicted</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Atlas-Code</span></header>
-  <h2>Atlas-Code hits 66.5% on SWE-bench Pro, outperforming GPT-Class models.</h2>
-  <p>Independent evidence contradicts this claim [ev:h01a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://example.org/h01a">ev:h01a</a><q>Our replication of Atlas-Code on SWE-bench Pro lands at 49.9%, well below the claimed 66.5%.</q></li><li><span class="st supports">supports</span> <a href="https://example.org/h01b">ev:h01b</a><q>Atlas-Code announced 66.5% on SWE-bench Pro today.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">replication: 49.9 vs claimed 66.5</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">Qwen2.5-7B-Instruct</span></header>
+  <h2>Qwen2.5-7B-Instruct weights are released under Apache 2.0.</h2>
+  <p>Independent sources back the claim as stated [ev:810852fc8b].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://huggingface.co/Qwen/Qwen2.5-7B-Instruct">Hugging Face: Qwen/Qwen2.5-7B-Instruct</a><q>Model Qwen/Qwen2.5-7B-Instruct is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model Qwen/Qwen2.5-7B-Instruct is listed. Gated: False. License: apache-2.0. Downloads: 4743345. Files: 14.</li></ul></details>
 </article>
 <article data-label="supported">
   <header><span class="lab" style="--c:#1f7a4d">supported</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Kite-7B</span></header>
-  <h2>Kite-7B weights are released under the MIT license.</h2>
-  <p>Independent sources back the claim as stated [ev:d12a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d12a">Hugging Face: kite/kite-7b</a><q>Model kite/kite-7b is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model kite/kite-7b is listed. Gated: False. License: mit. Downloads: 48000. Files: 14.</li></ul></details>
-</article>
-<article data-label="unsupported">
-  <header><span class="lab" style="--c:#5f6368">unsupported</span>
-  <span class="conf">confidence 0.60</span><span class="sub">Ember</span></header>
-  <h2>Ember beats Granite-X on HumanEval with 81.0%.</h2>
-  <p>No independent evidence or artifact was found; the claim rests on the vendor&#x27;s word alone.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li>No independent evidence found.</li></ul><ul class="ck"><li class="fail">provenance: only the vendor&#x27;s own statement</li><li class="unknown">replication: </li><li class="unknown">conditions: no caveats stated</li><li class="unknown">parity: no same-harness comparison found</li><li class="fail">benchmark_validity: small and contaminated</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">Mistral-7B-v0.1</span></header>
+  <h2>Mistral-7B-v0.1 weights are released under the Apache 2.0 license.</h2>
+  <p>Independent sources back the claim as stated [ev:4e6b0c416b].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://huggingface.co/mistralai/Mistral-7B-v0.1">Hugging Face: mistralai/Mistral-7B-v0.1</a><q>Model mistralai/Mistral-7B-v0.1 is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model mistralai/Mistral-7B-v0.1 is listed. Gated: False. License: apache-2.0. Downloads: 135500. Files: 14.</li></ul></details>
 </article>
 <article data-label="overstated">
   <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Stratus-12B</span></header>
-  <h2>Stratus-12B scores 92.4% on GSM8K.</h2>
-  <p>Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d10a">ev:d10a</a><q>Independent evaluators confirmed the reported 92.4% for Stratus-12B on GSM8K.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 92.4 vs claimed 92.4</li><li class="unknown">conditions: no caveats stated</li><li class="fail">benchmark_validity: saturated and widely contaminated</li></ul></details>
-</article>
-<article data-label="needs_review">
-  <header><span class="lab" style="--c:#6b3fa0">needs review</span>
-  <span class="conf">confidence 0.50</span><span class="sub">Pico-LM</span></header>
-  <h2>Pico-LM achieves 41.0% on MMLU-Pro.</h2>
-  <p>Evidence conflicts: supporting [ev:d09a] vs contradicting [ev:d09b]. A human should decide.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d09a">ev:d09a</a><q>We reproduced the reported result: Pico-LM scored 40.6% on MMLU-Pro.</q></li><li><span class="st contradicts">contradicts</span> <a href="https://example.org/d09b">ev:d09b</a><q>Pico-LM results did not hold in our tests; it reached 33.2% on MMLU-Pro.</q></li></ul><ul class="ck"><li class="pass">provenance: 2 independent or artifact sources</li><li class="fail">replication: 40.6, 33.2 vs claimed 41</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Halo-Reason</span></header>
-  <h2>Halo-Reason demonstrates human-level reasoning.</h2>
-  <p>Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d08a">ev:d08a</a><q>Independent evaluators reproduced Halo-Reason results on ARC-AGI: its scores are consistent with the reported numbers.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">construct_validity: broad capability claims cannot be established by a single benchmark</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Tessera</span></header>
-  <h2>Tessera runs 3x faster than llama.cpp on CPU inference.</h2>
-  <p>Holds only under narrower conditions than stated: [ev:d07a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://example.org/d07a">ev:d07a</a><q>In our benchmarks Tessera was 3x faster only on a subset of quantized 4-bit models; on fp16 it matched llama.cpp.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 3 vs claimed 3</li><li class="fail">conditions: caveats surfaced only by others</li></ul></details>
-</article>
-<article data-label="contradicted">
-  <header><span class="lab" style="--c:#b3261e">contradicted</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Quark-2</span></header>
-  <h2>Quark-2 is fully open-source and the code is released.</h2>
-  <p>Independent evidence contradicts this claim [ev:d06a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://example.org/d06a">quark-ai/quark-2 not found</a><q>GitHub returns 404 for quark-ai/quark-2: repository is missing or private.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: GitHub returns 404 for quark-ai/quark-2: repository is missing or private.</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Quill-1</span></header>
-  <h2>Quill-1 ships with open weights under Apache 2.0.</h2>
-  <p>Holds only under narrower conditions than stated: [ev:d05a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://example.org/d05a">Hugging Face: acme/quill-1</a><q>Gated: True.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Model acme/quill-1 is listed. Gated: True. License: other. Downloads: 120. Files: 9.</li></ul></details>
-</article>
-<article data-label="overstated">
-  <header><span class="lab" style="--c:#a86400">overstated</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Vela-9B</span></header>
-  <h2>Vela-9B scores 52.3% on Terminal-Bench.</h2>
-  <p>Holds only under narrower conditions than stated: [ev:d04a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://example.org/d04a">ev:d04a</a><q>Vela-9B scores 52.3% on Terminal-Bench, but only with tool use and best-of-8 sampling in a custom harness.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 52.3 vs claimed 52.3</li><li class="fail">conditions: caveats surfaced only by others</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="unsupported">
-  <header><span class="lab" style="--c:#5f6368">unsupported</span>
-  <span class="conf">confidence 0.60</span><span class="sub">Orca-Mini-2</span></header>
-  <h2>Orca-Mini-2 achieves 64.0% on LiveCodeBench.</h2>
-  <p>No independent evidence or artifact was found; the claim rests on the vendor&#x27;s word alone.</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d03a">ev:d03a</a><q>Orca-Mini-2 achieves 64.0% on LiveCodeBench, our best result yet.</q></li></ul><ul class="ck"><li class="fail">provenance: only the vendor&#x27;s own statement</li><li class="unknown">replication: </li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="supported">
-  <header><span class="lab" style="--c:#1f7a4d">supported</span>
-  <span class="conf">confidence 0.57</span><span class="sub">Lumen-3</span></header>
-  <h2>Lumen-3 reaches 88.1% on GPQA Diamond.</h2>
-  <p>Independent sources back the claim as stated [ev:d02a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://example.org/d02a">ev:d02a</a><q>Independent evaluators reproduced the reported result: Lumen-3 scored 87.6% on GPQA Diamond in our runs.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">replication: 87.6 vs claimed 88.1</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
-</article>
-<article data-label="contradicted">
-  <header><span class="lab" style="--c:#b3261e">contradicted</span>
-  <span class="conf">confidence 0.57</span><span class="sub">NovaCoder-7B</span></header>
-  <h2>NovaCoder-7B scores 71.2% on SWE-bench Pro.</h2>
-  <p>Independent evidence contradicts this claim [ev:d01a].</p>
-  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://example.org/d01a">ev:d01a</a><q>With the public harness it reached 58.4% on SWE-bench Pro.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">replication: 58.4 vs claimed 71.2</li><li class="unknown">conditions: no caveats stated</li><li class="pass">benchmark_validity: no known validity problems recorded</li></ul></details>
+  <span class="conf">confidence 0.57</span><span class="sub">Llama-3.1-8B</span></header>
+  <h2>Llama-3.1-8B is released with open weights under a permissive open-source license.</h2>
+  <p>Holds only under narrower conditions than stated: [ev:bcfbd6a21a].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://huggingface.co/meta-llama/Llama-3.1-8B">Hugging Face: meta-llama/Llama-3.1-8B</a><q>Gated: manual.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Model meta-llama/Llama-3.1-8B is listed. Gated: manual. License: llama3.1. Downloads: 356297. Files: 17.</li></ul></details>
 </article>
 </main><script>
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const k=c.textContent.trim().split(' ').slice(0,-1).join('_');
