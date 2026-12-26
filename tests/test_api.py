@@ -13,6 +13,16 @@ from app.models.schemas import Claim, Event, InboxItem, Project, StoryCluster
 from app.storage.db import Database
 
 
+@pytest.fixture(autouse=True)
+def _isolate_health_from_host(monkeypatch):
+    """Health reads the real machine (daemon lock in data/, network probe, disk).
+    A stale lock or a slow network on a dev laptop must not fail these tests."""
+    import app.runtime.health as health
+    monkeypatch.setattr(health.SingleInstanceLock, "get_lock_info", lambda self: None)
+    monkeypatch.setattr(health, "is_heartbeat_alive", lambda *a, **k: (False, None))
+    monkeypatch.setattr(health, "check_network_connectivity", lambda *a, **k: True)
+
+
 @pytest.fixture
 def client_with_db():
     temp_dir = tempfile.mkdtemp()

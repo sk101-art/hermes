@@ -79,6 +79,16 @@ def temp_db():
 # 1. Error Sanitization & Redaction Adversarial Tests
 # =========================================================================
 
+
+@pytest.fixture(autouse=True)
+def _isolate_health_from_host(monkeypatch):
+    """Overall status must come from the test DB, not this machine's lock file or network."""
+    import app.runtime.health as health
+    monkeypatch.setattr(health.SingleInstanceLock, "get_lock_info", lambda self: None)
+    monkeypatch.setattr(health, "is_heartbeat_alive", lambda *a, **k: (False, None))
+    monkeypatch.setattr(health, "check_network_connectivity", lambda *a, **k: True)
+
+
 def test_sanitization_redacts_bearer_and_secrets():
     err = "HTTP 401 Unauthorized for Authorization: Bearer secret_token_123456789abcdef"
     cat, clean = sanitize_error(err)
