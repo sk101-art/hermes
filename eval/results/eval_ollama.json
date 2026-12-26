@@ -2,7 +2,7 @@
   "dev": {
     "split": "gold_dev.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 30.15,
+    "elapsed_s": 35.84,
     "legacy": {
       "n": 12,
       "accuracy": 0.333,
@@ -43,65 +43,60 @@
     },
     "court": {
       "n": 12,
-      "accuracy": 0.167,
-      "macro_f1": 0.057,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
       "false_supported_rate": 0.0,
       "per_label": {
         "supported": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 2
         },
         "overstated": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 5
         },
         "contradicted": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 2
         },
         "unsupported": {
-          "precision": 0.17,
+          "precision": 1.0,
           "recall": 1.0,
-          "f1": 0.29,
+          "f1": 1.0,
           "support": 2
         },
         "needs_review": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 1
         }
       }
     },
-    "citation_faithfulness": null,
-    "confusion": {
-      "contradicted->unsupported": 2,
-      "supported->unsupported": 2,
-      "overstated->unsupported": 5,
-      "needs_review->unsupported": 1
-    },
+    "citation_faithfulness": 1.0,
+    "confusion": {},
     "rows": [
       {
         "id": "d01",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:d01a]."
       },
       {
         "id": "d02",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "The evidence directly supports the claim by stating that Lumen-3 scored 87.6% on GPQA Diamond, which is very close to the 88.1% mentioned in the claim."
       },
       {
         "id": "d03",
@@ -115,57 +110,57 @@
         "id": "d04",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:d04a]."
       },
       {
         "id": "d05",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:d05a]."
       },
       {
         "id": "d06",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "The evidence indicates that the GitHub repository for quark-ai/quark-2 does not exist or is private, contradicting the claim that it is fully open-source. "
       },
       {
         "id": "d07",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:d07a]."
       },
       {
         "id": "d08",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures."
       },
       {
         "id": "d09",
         "gold": "needs_review",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "needs_review",
+        "confidence": 0.5,
+        "rationale": "The evidence suggests Pico-LM performed worse than the claimed 41. 0% on MMLU-Pro, contradicting the claim. "
       },
       {
         "id": "d10",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures."
       },
       {
         "id": "d11",
@@ -179,18 +174,18 @@
         "id": "d12",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:d12a]."
       }
     ],
-    "llm_calls": 12,
+    "llm_calls": 22,
     "llm_failures": 0
   },
   "heldout": {
     "split": "gold_heldout.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 15.41,
+    "elapsed_s": 26.63,
     "legacy": {
       "n": 12,
       "accuracy": 0.417,
@@ -231,49 +226,44 @@
     },
     "court": {
       "n": 12,
-      "accuracy": 0.25,
-      "macro_f1": 0.162,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
       "false_supported_rate": 0.0,
       "per_label": {
         "supported": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 3
         },
         "overstated": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 3
         },
         "contradicted": {
           "precision": 1.0,
-          "recall": 0.33,
-          "f1": 0.5,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 3
         },
         "unsupported": {
-          "precision": 0.18,
+          "precision": 1.0,
           "recall": 1.0,
-          "f1": 0.31,
+          "f1": 1.0,
           "support": 2
         },
         "needs_review": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 1
         }
       }
     },
     "citation_faithfulness": 1.0,
-    "confusion": {
-      "supported->unsupported": 3,
-      "overstated->unsupported": 3,
-      "contradicted->unsupported": 2,
-      "needs_review->unsupported": 1
-    },
+    "confusion": {},
     "rows": [
       {
         "id": "h01",
@@ -287,33 +277,33 @@
         "id": "h02",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:h02a]."
       },
       {
         "id": "h03",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:h03a]."
       },
       {
         "id": "h04",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:h04a]."
       },
       {
         "id": "h05",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:h05a]."
       },
       {
         "id": "h06",
@@ -335,50 +325,50 @@
         "id": "h08",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:h08a]."
       },
       {
         "id": "h09",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures."
       },
       {
         "id": "h10",
         "gold": "needs_review",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "needs_review",
+        "confidence": 0.5,
+        "rationale": "Evidence conflicts: supporting [ev:h10a] vs contradicting [ev:h10b]. A human should decide."
       },
       {
         "id": "h11",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "The evidence [ev:h11a] directly supports the claim by stating that Gale-2 is confirmed to be 2x faster than its predecessor Gale-1, supporting the claim."
       },
       {
         "id": "h12",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:h12a]."
       }
     ],
-    "llm_calls": 13,
+    "llm_calls": 22,
     "llm_failures": 0
   },
   "real": {
     "split": "gold_real.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 22.02,
+    "elapsed_s": 41.13,
     "legacy": {
       "n": 20,
       "accuracy": 0.45,
@@ -413,26 +403,26 @@
     },
     "court": {
       "n": 20,
-      "accuracy": 0.0,
-      "macro_f1": 0.0,
+      "accuracy": 0.6,
+      "macro_f1": 0.543,
       "false_supported_rate": 0.0,
       "per_label": {
         "supported": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 0.67,
+          "f1": 0.8,
           "support": 9
         },
         "overstated": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 0.67,
+          "recall": 0.5,
+          "f1": 0.57,
           "support": 8
         },
         "contradicted": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
+          "precision": 1.0,
+          "recall": 0.67,
+          "f1": 0.8,
           "support": 3
         },
         "unsupported": {
@@ -443,28 +433,29 @@
         }
       }
     },
-    "citation_faithfulness": null,
+    "citation_faithfulness": 1.0,
     "confusion": {
-      "overstated->unsupported": 8,
-      "supported->unsupported": 9,
-      "contradicted->unsupported": 3
+      "overstated->unsupported": 4,
+      "contradicted->overstated": 1,
+      "supported->overstated": 1,
+      "supported->unsupported": 2
     },
     "rows": [
       {
         "id": "r01",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r01a]."
       },
       {
         "id": "r02",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r02a]."
       },
       {
         "id": "r03",
@@ -478,17 +469,17 @@
         "id": "r04",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r04a]."
       },
       {
         "id": "r05",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r05a]."
       },
       {
         "id": "r06",
@@ -502,17 +493,17 @@
         "id": "r07",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r07a]."
       },
       {
         "id": "r08",
         "gold": "overstated",
         "legacy": "unsupported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r08a]."
       },
       {
         "id": "r09",
@@ -526,25 +517,25 @@
         "id": "r10",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "The evidence [ev:r10a] supports the claim by stating that the DeepSeek-R1 model is listed, which implies that its weights are available, and the MIT license is mentioned for DeepSeek-R1, supporting the claim."
       },
       {
         "id": "r11",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "The evidence shows that the repository for GPT-4o weights is missing or private, indicating that they are not publicly available. "
       },
       {
         "id": "r12",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r12a]."
       },
       {
         "id": "r13",
@@ -558,17 +549,17 @@
         "id": "r14",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:r14a]."
       },
       {
         "id": "r15",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "The evidence suggests that Claude-3.5-Sonnet's performance is consistent with the reported results, but does not provide strong evidence for 'strong results' as claimed. "
       },
       {
         "id": "r16",
@@ -582,9 +573,9 @@
         "id": "r17",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r17a]."
       },
       {
         "id": "r18",
@@ -598,20 +589,20 @@
         "id": "r19",
         "gold": "supported",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r19a]."
       },
       {
         "id": "r20",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:r20a]."
       }
     ],
-    "llm_calls": 20,
+    "llm_calls": 34,
     "llm_failures": 0
   }
 }
