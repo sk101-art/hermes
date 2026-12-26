@@ -75,17 +75,23 @@ def run(split: str, llm_pref: str) -> Dict:
     llm = NoLLM() if llm_pref == "rules" else pick_llm(llm_pref)
     gold, legacy, court, rows = [], [], [], []
     faithful_cites = total_cites = 0
+    llm_overrides = 0
     t0 = time.perf_counter()
     for case in cases:
         tools = EvidenceTools(fixtures=case["docs"])
-        v = run_trial(claim_for(case), llm, tools, thread_id=case["id"])["verdict"]
+        c = claim_for(case)
+        v = run_trial(c, llm, tools, thread_id=case["id"])["verdict"]
+        if llm_pref != "rules":
+            v_rules = run_trial(c, NoLLM(), EvidenceTools(fixtures=case["docs"]), thread_id=f"{case['id']}:rules")["verdict"]
+            r_stance = {e.id: e.stance for e in v_rules.evidence}
+            llm_overrides += sum(1 for e in v.evidence if e.stance != r_stance.get(e.id))
         gold.append(case["label"])
         legacy.append(legacy_label(case))
         court.append(v.label.value)
         ev = {e.id: e for e in v.evidence}
-        for c in v.citations:
+        for ci in v.citations:
             total_cites += 1
-            e = ev.get(c)
+            e = ev.get(ci)
             faithful_cites += bool(e and e.faithful and e.stance != "neutral")
         rows.append({"id": case["id"], "gold": case["label"], "legacy": legacy[-1], "court": court[-1],
                      "confidence": v.confidence, "rationale": v.rationale})
@@ -95,6 +101,7 @@ def run(split: str, llm_pref: str) -> Dict:
         "citation_faithfulness": round(faithful_cites / total_cites, 3) if total_cites else None,
         "confusion": dict(Counter(f"{g}->{p}" for g, p in zip(gold, court) if g != p)),
         "rows": rows, "llm_calls": llm.stats.calls, "llm_failures": llm.stats.failures,
+        "llm_overrides": llm_overrides,
     }
 
 
@@ -114,7 +121,7 @@ def main():
         for sysname in ("legacy", "court"):
             m = r[sysname]
             print(f"{sysname:8} {m['accuracy']:>6.2f} {m['macro_f1']:>8.2f} {m['false_supported_rate']:>16.2f}")
-        print(f"citation faithfulness: {r['citation_faithfulness']}   errors: {r['confusion'] or 'none'}")
+        print(f"citation faithfulness: {r['citation_faithfulness']}   llm_overrides: {r['llm_overrides']}   errors: {r['confusion'] or 'none'}")
     fname = Path(a.out) / f"eval_{a.llm}.json"
     fname.write_text(json.dumps(summary, indent=2))
     print(f"\nsaved {fname}")

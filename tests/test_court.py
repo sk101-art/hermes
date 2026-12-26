@@ -146,3 +146,19 @@ def test_extract_matches_comparator():
     assert len(claims) == 1
     assert claims[0].kind == ClaimKind.COMPARISON
     assert claims[0].comparator == "GPT-4o"
+
+
+def test_ledger_skips_verdicts_without_source_url():
+    from app.court.ledger import render
+
+    base = {"label": "supported", "confidence": 0.6, "rationale": "ok", "evidence": [], "checks": []}
+    rows = [
+        {**base, "claim": {"text": "No source claim", "subject": "X"}},
+        {**base, "claim": {"text": "Blank source claim", "subject": "Y", "source_url": "   "}},
+        {**base, "claim": {"text": "Sourced claim", "subject": "Z", "source_url": "https://huggingface.co/org/model"}},
+    ]
+    out = render(rows)
+    assert "No source claim" not in out
+    assert "Blank source claim" not in out
+    assert "Sourced claim" in out
+    assert "https://huggingface.co/org/model" in out

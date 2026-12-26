@@ -2,7 +2,7 @@
   "dev": {
     "split": "gold_dev.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 35.84,
+    "elapsed_s": 37.87,
     "legacy": {
       "n": 12,
       "accuracy": 0.333,
@@ -180,12 +180,13 @@
       }
     ],
     "llm_calls": 22,
-    "llm_failures": 0
+    "llm_failures": 0,
+    "llm_overrides": 0
   },
   "heldout": {
     "split": "gold_heldout.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 26.63,
+    "elapsed_s": 28.16,
     "legacy": {
       "n": 12,
       "accuracy": 0.417,
@@ -363,12 +364,13 @@
       }
     ],
     "llm_calls": 22,
-    "llm_failures": 0
+    "llm_failures": 0,
+    "llm_overrides": 0
   },
   "real": {
     "split": "gold_real.jsonl",
     "model": "ollama:qwen2.5:3b",
-    "elapsed_s": 41.13,
+    "elapsed_s": 43.8,
     "legacy": {
       "n": 20,
       "accuracy": 0.45,
@@ -403,8 +405,8 @@
     },
     "court": {
       "n": 20,
-      "accuracy": 0.6,
-      "macro_f1": 0.543,
+      "accuracy": 0.75,
+      "macro_f1": 0.65,
       "false_supported_rate": 0.0,
       "per_label": {
         "supported": {
@@ -414,15 +416,15 @@
           "support": 9
         },
         "overstated": {
-          "precision": 0.67,
-          "recall": 0.5,
-          "f1": 0.57,
+          "precision": 0.86,
+          "recall": 0.75,
+          "f1": 0.8,
           "support": 8
         },
         "contradicted": {
           "precision": 1.0,
-          "recall": 0.67,
-          "f1": 0.8,
+          "recall": 1.0,
+          "f1": 1.0,
           "support": 3
         },
         "unsupported": {
@@ -435,8 +437,7 @@
     },
     "citation_faithfulness": 1.0,
     "confusion": {
-      "overstated->unsupported": 4,
-      "contradicted->overstated": 1,
+      "overstated->unsupported": 2,
       "supported->overstated": 1,
       "supported->unsupported": 2
     },
@@ -461,9 +462,9 @@
         "id": "r03",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r03a]."
       },
       {
         "id": "r04",
@@ -485,9 +486,9 @@
         "id": "r06",
         "gold": "overstated",
         "legacy": "supported",
-        "court": "unsupported",
-        "confidence": 0.6,
-        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r06a]."
       },
       {
         "id": "r07",
@@ -525,9 +526,9 @@
         "id": "r11",
         "gold": "contradicted",
         "legacy": "supported",
-        "court": "overstated",
+        "court": "contradicted",
         "confidence": 0.57,
-        "rationale": "The evidence shows that the repository for GPT-4o weights is missing or private, indicating that they are not publicly available. "
+        "rationale": "Independent evidence contradicts this claim [ev:r11a]."
       },
       {
         "id": "r12",
@@ -602,7 +603,8 @@
         "rationale": "Independent evidence contradicts this claim [ev:r20a]."
       }
     ],
-    "llm_calls": 34,
-    "llm_failures": 0
+    "llm_calls": 36,
+    "llm_failures": 0,
+    "llm_overrides": 0
   }
 }

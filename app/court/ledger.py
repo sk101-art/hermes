@@ -18,10 +18,12 @@ TONE = {"supported": "#1f7a4d", "overstated": "#a86400", "contradicted": "#b3261
 
 
 def render(rows: List[Dict], title: str = "Hype Ledger") -> str:
+    rows = [r for r in rows if (r.get("claim", {}).get("source_url") or "").strip()]
     counts = Counter(r["label"] for r in rows)
     chips = "".join(f'<span class="chip" style="--c:{TONE[k]}">{k.replace("_", " ")} <b>{counts.get(k, 0)}</b></span>' for k in TONE)
     cards = []
     for r in rows:
+        src = (r["claim"].get("source_url") or "").strip()
         ev = "".join(
             f'<li><span class="st {e["stance"]}">{e["stance"]}</span> <a href="{html.escape(e["url"] or "#")}">{html.escape(e["title"] or e["id"])}</a>'
             + (f'<q>{html.escape(e["quote"])}</q>' if e.get("quote") else "") + "</li>"
@@ -32,6 +34,7 @@ def render(rows: List[Dict], title: str = "Hype Ledger") -> str:
   <header><span class="lab" style="--c:{TONE[r['label']]}">{r['label'].replace('_', ' ')}</span>
   <span class="conf">confidence {r['confidence']:.2f}</span><span class="sub">{html.escape(r['claim'].get('subject') or '')}</span></header>
   <h2>{html.escape(r['claim']['text'])}</h2>
+  <p class="src">Source: <a href="{html.escape(src)}">{html.escape(src)}</a></p>
   <p>{html.escape(r['rationale'])}</p>
   <details><summary>Evidence and checklist</summary><ul class="ev">{ev or '<li>No independent evidence found.</li>'}</ul><ul class="ck">{checks}</ul></details>
 </article>""")
@@ -70,8 +73,9 @@ def main(argv=None):
     else:
         rows = VerdictStore(a.db).recent(500)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(render(rows), encoding="utf-8")
-    print(f"wrote {a.out} ({len(rows)} verdicts)")
+    kept = [r for r in rows if (r.get("claim", {}).get("source_url") or "").strip()]
+    Path(a.out).write_text(render(kept), encoding="utf-8")
+    print(f"wrote {a.out} ({len(kept)} verdicts, skipped {len(rows) - len(kept)} without source_url)")
 
 
 if __name__ == "__main__":

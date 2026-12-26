@@ -38,23 +38,23 @@ The rule throughout is **models propose, code decides**. The LLM (Ollama locally
 
 **Headline result — real-world split (n=20):** `eval/gold_real.jsonl` contains 20 real, publicly documented AI release claims drawn from Hugging Face model cards, GitHub availability, official leaderboards, and independent evaluations. All labels were written from the sources *before* running the tool.
 
-| System | Real (n=20) acc | Real macro-F1 | Real false-supported | Citation faithfulness |
-|---|---|---|---|---|
-| HERMES v1 (substring "supports") | 0.45 | 0.17 | 82% | – |
-| **Claim Court (rules)** | **0.60** | **0.54** | **0%** | **100%** |
-| **Claim Court (`ollama:qwen2.5:3b`)** | **0.60** | **0.54** | **0%** | **100%** |
+| System | Real (n=20) acc | Real macro-F1 | Real false-supported | Citation faithfulness | `llm_overrides` |
+|---|---|---|---|---|---|
+| HERMES v1 (substring "supports") | 0.45 | 0.17 | 82% | – | – |
+| **Claim Court (rules)** | **0.75** | **0.65** | **0%** | **100%** | – |
+| **Claim Court (`ollama:qwen2.5:3b`)** | **0.75** | **0.65** | **0%** | **100%** | **0** |
 
 **Synthetic sanity check (n=24: 12 dev, 12 held-out):**
 
-| System | Dev macro-F1 | Held-out macro-F1 | False-supported (dev / held-out) | Citation faithfulness |
-|---|---|---|---|---|
-| HERMES v1 (substring "supports") | 0.27 | 0.29 | 80% / 78% | – |
-| **Claim Court (rules)** | **1.00** | **1.00** | **0% / 0%** | **100%** |
-| **Claim Court (`ollama:qwen2.5:3b`)** | **1.00** | **1.00** | **0% / 0%** | **100%** |
+| System | Dev macro-F1 | Held-out macro-F1 | False-supported (dev / held-out) | Citation faithfulness | `llm_overrides` |
+|---|---|---|---|---|---|
+| HERMES v1 (substring "supports") | 0.27 | 0.29 | 80% / 78% | – | – |
+| **Claim Court (rules)** | **1.00** | **1.00** | **0% / 0%** | **100%** | – |
+| **Claim Court (`ollama:qwen2.5:3b`)** | **1.00** | **1.00** | **0% / 0%** | **100%** | **0** |
 
 Reproduce with `python -m eval.run_eval`; use `--llm ollama` to score the LLM-assisted path. Results are saved to `eval/results/eval_rules.json` and `eval/results/eval_ollama.json`.
 
-> **Honest caveat:** The 24 synthetic cases are a sanity check written by the same author as the rules, not a benchmark. On the 20 real-world claims, both rules mode and `ollama:qwen2.5:3b` (after the `cross_examine` merge fix) achieve **0.60 accuracy / 0.54 macro-F1** with **0% false-supported rate** and **100% citation faithfulness**; errors are conservative (`overstated->unsupported`, `supported->unsupported`, `contradicted->overstated`, `supported->overstated`).
+> **Honest caveat:** The 24 synthetic cases are a sanity check written by the same author as the rules, not a benchmark. On the 20 real-world claims, `ollama:qwen2.5:3b` recorded **`llm_overrides: 0`** across all three splits — it **matched but did not improve on rules mode** on this set (both achieved **0.75 accuracy / 0.65 macro-F1**, **0% false-supported rate**, and **100% citation faithfulness**; errors are conservative: `overstated->unsupported`, `supported->overstated`, `supported->unsupported`).
 
 ### Compared with existing tools
 
