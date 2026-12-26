@@ -13,8 +13,43 @@ ul{padding-left:18px;font-size:13px}q{display:block;color:var(--mute);margin:2px
 .st{font-weight:600}.contradicts{color:#b3261e}.supports{color:#1f7a4d}.narrows{color:#a86400}.ck .fail{color:#b3261e}
 </style></head><body><main>
 <h1>Hype Ledger</h1><p class="lede">AI release claims, checked against artifacts and independent evidence. Vendor statements never count as proof.
-6 claims audited by HERMES Claim Court.</p>
-<div class="chips"><span class="chip" style="--c:#1f7a4d">supported <b>4</b></span><span class="chip" style="--c:#a86400">overstated <b>1</b></span><span class="chip" style="--c:#b3261e">contradicted <b>1</b></span><span class="chip" style="--c:#5f6368">unsupported <b>0</b></span><span class="chip" style="--c:#6b3fa0">needs review <b>0</b></span></div>
+11 claims audited by HERMES Claim Court.</p>
+<div class="chips"><span class="chip" style="--c:#1f7a4d">supported <b>5</b></span><span class="chip" style="--c:#a86400">overstated <b>4</b></span><span class="chip" style="--c:#b3261e">contradicted <b>2</b></span><span class="chip" style="--c:#5f6368">unsupported <b>0</b></span><span class="chip" style="--c:#6b3fa0">needs review <b>0</b></span></div>
+<article data-label="supported">
+  <header><span class="lab" style="--c:#1f7a4d">supported</span>
+  <span class="conf">confidence 0.57</span><span class="sub">OLMo-7B</span></header>
+  <h2>OLMo-7B releases its weights under Apache 2.0.</h2>
+  <p>Independent sources back the claim as stated [ev:1b9cfe2fa5].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st supports">supports</span> <a href="https://huggingface.co/allenai/OLMo-7B">Hugging Face: allenai/OLMo-7B</a><q>Model allenai/OLMo-7B is listed.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="pass">artifact: Model allenai/OLMo-7B is listed. Gated: False. License: apache-2.0. Downloads: 2162. Files: 13.</li></ul></details>
+</article>
+<article data-label="overstated">
+  <header><span class="lab" style="--c:#a86400">overstated</span>
+  <span class="conf">confidence 0.57</span><span class="sub">Mistral-Large-2</span></header>
+  <h2>Mistral-Large-2 is open-source for unrestricted commercial use.</h2>
+  <p>Holds only under narrower conditions than stated: [ev:f23c97bfa5].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://huggingface.co/mistralai/Mistral-Large-Instruct-2407">Hugging Face: mistralai/Mistral-Large-Instruct-2407</a><q>Gated: auto.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Model mistralai/Mistral-Large-Instruct-2407 is listed. Gated: auto. License: other. Downloads: 3295. Files: 114.</li></ul></details>
+</article>
+<article data-label="overstated">
+  <header><span class="lab" style="--c:#a86400">overstated</span>
+  <span class="conf">confidence 0.57</span><span class="sub">Llama-3.2-1B</span></header>
+  <h2>Llama-3.2-1B is openly downloadable with no gating.</h2>
+  <p>Holds only under narrower conditions than stated: [ev:fc1beae1c3].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://huggingface.co/meta-llama/Llama-3.2-1B">Hugging Face: meta-llama/Llama-3.2-1B</a><q>Gated: manual.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Model meta-llama/Llama-3.2-1B is listed. Gated: manual. License: llama3.2. Downloads: 407675. Files: 13.</li></ul></details>
+</article>
+<article data-label="contradicted">
+  <header><span class="lab" style="--c:#b3261e">contradicted</span>
+  <span class="conf">confidence 0.57</span><span class="sub">GPT-4o</span></header>
+  <h2>GPT-4o weights are publicly available on GitHub.</h2>
+  <p>Independent evidence contradicts this claim [ev:748de45ad4].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st contradicts">contradicts</span> <a href="https://github.com/openai/gpt-4o-weights">openai/gpt-4o-weights not found</a><q>GitHub returns 404 for openai/gpt-4o-weights: repository is missing or private.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: GitHub returns 404 for openai/gpt-4o-weights: repository is missing or private.</li></ul></details>
+</article>
+<article data-label="overstated">
+  <header><span class="lab" style="--c:#a86400">overstated</span>
+  <span class="conf">confidence 0.57</span><span class="sub">Gemma-2-9B</span></header>
+  <h2>Gemma-2-9B is released with fully open ungated weights.</h2>
+  <p>Holds only under narrower conditions than stated: [ev:8e62d5786f].</p>
+  <details><summary>Evidence and checklist</summary><ul class="ev"><li><span class="st narrows">narrows</span> <a href="https://huggingface.co/google/gemma-2-9b">Hugging Face: google/gemma-2-9b</a><q>Gated: manual.</q></li></ul><ul class="ck"><li class="pass">provenance: 1 independent or artifact sources</li><li class="fail">artifact: Model google/gemma-2-9b is listed. Gated: manual. License: gemma. Downloads: 18069. Files: 18.</li></ul></details>
+</article>
 <article data-label="contradicted">
   <header><span class="lab" style="--c:#b3261e">contradicted</span>
   <span class="conf">confidence 0.57</span><span class="sub">Sora</span></header>
