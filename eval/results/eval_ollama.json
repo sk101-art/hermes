@@ -1,0 +1,378 @@
+{
+  "dev": {
+    "split": "gold_dev.jsonl",
+    "model": "ollama:qwen2.5:3b",
+    "elapsed_s": 16.19,
+    "legacy": {
+      "n": 12,
+      "accuracy": 0.333,
+      "macro_f1": 0.267,
+      "false_supported_rate": 0.8,
+      "per_label": {
+        "supported": {
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.33,
+          "support": 2
+        },
+        "overstated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 5
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2
+        },
+        "unsupported": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 2
+        },
+        "needs_review": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      }
+    },
+    "court": {
+      "n": 12,
+      "accuracy": 0.167,
+      "macro_f1": 0.057,
+      "false_supported_rate": 0.0,
+      "per_label": {
+        "supported": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2
+        },
+        "overstated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 5
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2
+        },
+        "unsupported": {
+          "precision": 0.17,
+          "recall": 1.0,
+          "f1": 0.29,
+          "support": 2
+        },
+        "needs_review": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      }
+    },
+    "citation_faithfulness": null,
+    "confusion": {
+      "contradicted->unsupported": 2,
+      "supported->unsupported": 2,
+      "overstated->unsupported": 5,
+      "needs_review->unsupported": 1
+    },
+    "rows": [
+      {
+        "id": "d01",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d02",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d03",
+        "gold": "unsupported",
+        "legacy": "unsupported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d04",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d05",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d06",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d07",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d08",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d09",
+        "gold": "needs_review",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d10",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d11",
+        "gold": "unsupported",
+        "legacy": "unsupported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "d12",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      }
+    ],
+    "llm_calls": 12,
+    "llm_failures": 0
+  },
+  "heldout": {
+    "split": "gold_heldout.jsonl",
+    "model": "ollama:qwen2.5:3b",
+    "elapsed_s": 16.16,
+    "legacy": {
+      "n": 12,
+      "accuracy": 0.417,
+      "macro_f1": 0.292,
+      "false_supported_rate": 0.778,
+      "per_label": {
+        "supported": {
+          "precision": 0.3,
+          "recall": 1.0,
+          "f1": 0.46,
+          "support": 3
+        },
+        "overstated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "unsupported": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 2
+        },
+        "needs_review": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      }
+    },
+    "court": {
+      "n": 12,
+      "accuracy": 0.25,
+      "macro_f1": 0.162,
+      "false_supported_rate": 0.0,
+      "per_label": {
+        "supported": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "overstated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "contradicted": {
+          "precision": 1.0,
+          "recall": 0.33,
+          "f1": 0.5,
+          "support": 3
+        },
+        "unsupported": {
+          "precision": 0.18,
+          "recall": 1.0,
+          "f1": 0.31,
+          "support": 2
+        },
+        "needs_review": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        }
+      }
+    },
+    "citation_faithfulness": 1.0,
+    "confusion": {
+      "supported->unsupported": 3,
+      "overstated->unsupported": 3,
+      "contradicted->unsupported": 2,
+      "needs_review->unsupported": 1
+    },
+    "rows": [
+      {
+        "id": "h01",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:h01a]."
+      },
+      {
+        "id": "h02",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h03",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h04",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h05",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h06",
+        "gold": "unsupported",
+        "legacy": "unsupported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h07",
+        "gold": "unsupported",
+        "legacy": "unsupported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h08",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h09",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h10",
+        "gold": "needs_review",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h11",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "h12",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      }
+    ],
+    "llm_calls": 13,
+    "llm_failures": 0
+  }
+}
