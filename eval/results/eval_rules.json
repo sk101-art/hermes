@@ -2,7 +2,7 @@
   "dev": {
     "split": "gold_dev.jsonl",
     "model": "rules",
-    "elapsed_s": 0.11,
+    "elapsed_s": 0.22,
     "legacy": {
       "n": 12,
       "accuracy": 0.333,
@@ -185,7 +185,7 @@
   "heldout": {
     "split": "gold_heldout.jsonl",
     "model": "rules",
-    "elapsed_s": 0.1,
+    "elapsed_s": 0.21,
     "legacy": {
       "n": 12,
       "accuracy": 0.417,
@@ -360,6 +360,246 @@
         "court": "contradicted",
         "confidence": 0.57,
         "rationale": "Independent evidence contradicts this claim [ev:h12a]."
+      }
+    ],
+    "llm_calls": 0,
+    "llm_failures": 0
+  },
+  "real": {
+    "split": "gold_real.jsonl",
+    "model": "rules",
+    "elapsed_s": 0.34,
+    "legacy": {
+      "n": 20,
+      "accuracy": 0.45,
+      "macro_f1": 0.167,
+      "false_supported_rate": 0.818,
+      "per_label": {
+        "supported": {
+          "precision": 0.5,
+          "recall": 1.0,
+          "f1": 0.67,
+          "support": 9
+        },
+        "overstated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 8
+        },
+        "contradicted": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "unsupported": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      }
+    },
+    "court": {
+      "n": 20,
+      "accuracy": 0.6,
+      "macro_f1": 0.543,
+      "false_supported_rate": 0.0,
+      "per_label": {
+        "supported": {
+          "precision": 1.0,
+          "recall": 0.67,
+          "f1": 0.8,
+          "support": 9
+        },
+        "overstated": {
+          "precision": 0.67,
+          "recall": 0.5,
+          "f1": 0.57,
+          "support": 8
+        },
+        "contradicted": {
+          "precision": 1.0,
+          "recall": 0.67,
+          "f1": 0.8,
+          "support": 3
+        },
+        "unsupported": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      }
+    },
+    "citation_faithfulness": 1.0,
+    "confusion": {
+      "overstated->unsupported": 4,
+      "contradicted->overstated": 1,
+      "supported->overstated": 1,
+      "supported->unsupported": 2
+    },
+    "rows": [
+      {
+        "id": "r01",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r01a]."
+      },
+      {
+        "id": "r02",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r02a]."
+      },
+      {
+        "id": "r03",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r04",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r04a]."
+      },
+      {
+        "id": "r05",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r05a]."
+      },
+      {
+        "id": "r06",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r07",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r07a]."
+      },
+      {
+        "id": "r08",
+        "gold": "overstated",
+        "legacy": "unsupported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r08a]."
+      },
+      {
+        "id": "r09",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r10",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r10a]."
+      },
+      {
+        "id": "r11",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r11a]."
+      },
+      {
+        "id": "r12",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r12a]."
+      },
+      {
+        "id": "r13",
+        "gold": "overstated",
+        "legacy": "unsupported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r14",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:r14a]."
+      },
+      {
+        "id": "r15",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: the claim generalises beyond what the evidence measures."
+      },
+      {
+        "id": "r16",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r17",
+        "gold": "overstated",
+        "legacy": "supported",
+        "court": "overstated",
+        "confidence": 0.57,
+        "rationale": "Holds only under narrower conditions than stated: [ev:r17a]."
+      },
+      {
+        "id": "r18",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "unsupported",
+        "confidence": 0.6,
+        "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone."
+      },
+      {
+        "id": "r19",
+        "gold": "supported",
+        "legacy": "supported",
+        "court": "supported",
+        "confidence": 0.57,
+        "rationale": "Independent sources back the claim as stated [ev:r19a]."
+      },
+      {
+        "id": "r20",
+        "gold": "contradicted",
+        "legacy": "supported",
+        "court": "contradicted",
+        "confidence": 0.57,
+        "rationale": "Independent evidence contradicts this claim [ev:r20a]."
       }
     ],
     "llm_calls": 0,

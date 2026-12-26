@@ -105,7 +105,7 @@ def main():
     a = ap.parse_args()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     summary = {}
-    for split in ("gold_dev.jsonl", "gold_heldout.jsonl"):
+    for split in ("gold_dev.jsonl", "gold_heldout.jsonl", "gold_real.jsonl"):
         r = run(split, a.llm)
         tag = split.replace("gold_", "").replace(".jsonl", "")
         summary[tag] = r
