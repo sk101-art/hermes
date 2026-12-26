@@ -188,9 +188,13 @@ def cross_examine(claim: ClaimSpec, evidence: List[EvidenceItem], llm: LLM) -> L
         if base is None:
             continue  # model invented an evidence id: ignore it
         quote_ok = bool(call.quote) and _norm(call.quote) in _norm(base.excerpt)
-        if call.stance != "neutral" and not quote_ok:
-            base.faithful = False  # unfaithful quote: keep the rules' stance instead
+        if not quote_ok:
+            # No verbatim quote, so the model has not shown its reading. Keep the rules' stance
+            # untouched (and usable). A bare "neutral" must never erase a rule finding, or a lazy
+            # model turns every verdict into "unsupported".
             continue
+        if call.stance == "neutral" and base.stance != "neutral":
+            continue  # quoting a sentence but calling it irrelevant is not enough to drop evidence
         base.stance, base.quote = call.stance, call.quote
         if call.reported_value is not None and _number_in(base.excerpt, call.reported_value):
             base.reported_value = call.reported_value

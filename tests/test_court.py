@@ -80,7 +80,7 @@ def test_llm_cannot_cite_invented_evidence_or_fake_quotes():
         {"evidence_id": "ev:invented", "stance": "supports", "quote": "x"}]})
     out = {e.id: e for e in cross_examine(claim, ev, llm)}
     assert "ev:invented" not in out
-    assert out["ev:a"].faithful is False or out["ev:a"].stance == "contradicts"
+    assert out["ev:a"].stance == "contradicts"  # fake quote ignored, rules' contradiction stands
     v = judge(claim, build_checklist(claim), list(out.values()), NoLLM())
     assert v.label != Label.SUPPORTED
 
@@ -108,3 +108,22 @@ def test_eval_court_beats_legacy_and_never_waves_bad_claims_through(split):
     assert r["court"]["macro_f1"] > r["legacy"]["macro_f1"] + 0.4
     assert r["court"]["false_supported_rate"] == 0.0
     assert r["citation_faithfulness"] == 1.0
+
+
+def test_lazy_llm_saying_neutral_everywhere_cannot_erase_rule_findings():
+    lazy = ScriptedLLM(lambda role, user: {"calls": [{"evidence_id": "ev:a", "stance": "neutral", "quote": ""}]}
+                       if role == "cross_examiner" else {"claims": []})
+    docs = [fx("a", "We could not reproduce the reported 71.2% on SWE-bench Pro for Nova-7B. We got 58.4% on SWE-bench Pro.")]
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    v = run_trial(claim, lazy, EvidenceTools(fixtures=docs), thread_id="lazy")["verdict"]
+    assert v.label == Label.CONTRADICTED
+
+
+def test_llm_with_verbatim_quote_can_refine_a_stance():
+    claim = extract_claims_rules("Vela-9B scores 52.3% on Terminal-Bench.", "Vela-9B")[0]
+    ev = [EvidenceItem(id="ev:a", tool="fixture", url="u", title="", party="independent",
+                       excerpt="Vela-9B scores 52.3% on Terminal-Bench. The run used a private scaffold not released.")]
+    llm = ScriptedLLM(lambda role, user: {"calls": [{"evidence_id": "ev:a", "stance": "narrows",
+                                                      "quote": "The run used a private scaffold not released."}]})
+    out = cross_examine(claim, ev, llm)
+    assert out[0].stance == "narrows" and out[0].faithful
