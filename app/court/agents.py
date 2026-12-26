@@ -55,7 +55,12 @@ NARROW_PAT = re.compile(
 SUPPORT_PAT = re.compile(
     r"(independently (?:verified|reproduced|confirmed)|we (?:reproduce|replicate)d?|reproduc\w+ the reported|"
     r"matches the reported|consistent with the reported|confirmed the reported|leaderboard (?:shows|lists))", re.I)
-OPEN_WORDS = re.compile(r"\b(open[- ]weights?|open[- ]source|apache[- ]2\.0|mit licen[cs]e|weights (?:are )?released)\b", re.I)
+OPEN_WORDS = re.compile(
+    r"\b(open[- ]weights?|open[- ]source|apache[- ]2\.0|mit licen[cs]e|"
+    r"weights (?:are )?released|(?:open\s+)?ungated\s+weights?|openly\s+downloadable|"
+    r"(?:publicly\s+)?available\s+on\s+(?:github|hugging\s*face)|weights\s+are\s+(?:publicly\s+)?available)\b",
+    re.I,
+)
 
 
 # ----------------------------------------------------------------------------- 1. extractor
@@ -100,7 +105,7 @@ def extract_claims_rules(text: str, subject_hint: Optional[str] = None, source_u
         bench = next((b for b in BENCHMARKS if b.lower() in sent.lower()), None)
         pct = re.search(r"(\d{1,3}(?:\.\d+)?)\s?%", sent)
         mult = re.search(r"(\d+(?:\.\d+)?)\s?[x×]\s+(faster|speedup|throughput|cheaper|lower latency|more efficient)", sent, re.I)
-        comp = re.search(r"\b(?:beats|outperforms|surpasses|exceeds|tops)\s+([A-Z][\w.\- ]{1,40}?)(?:\s+on\b|[,.]|$)", sent)
+        comp = re.search(r"\b(?:beats|outperforms|surpasses|exceeds|tops|matches)\s+([A-Z0-9][\w.\- ]{1,40}?)(?:\s+on\b|[,.]|$)", sent)
         conds = [m.group(0) for m in NARROW_PAT.finditer(sent)]
         if bench and pct:
             claims.append(ClaimSpec(text=sent, kind=ClaimKind.COMPARISON if comp else ClaimKind.BENCHMARK, subject=subject,

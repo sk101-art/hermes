@@ -127,3 +127,22 @@ def test_llm_with_verbatim_quote_can_refine_a_stance():
                                                       "quote": "The run used a private scaffold not released."}]})
     out = cross_examine(claim, ev, llm)
     assert out[0].stance == "narrows" and out[0].faithful
+
+
+def test_extract_ungated_weights():
+    claims = extract_claims_rules("Gemma-2-9B is released with fully open ungated weights.", subject_hint="Gemma-2-9B")
+    assert len(claims) == 1
+    assert claims[0].kind == ClaimKind.AVAILABILITY
+
+
+def test_extract_publicly_available_on_github():
+    claims = extract_claims_rules("GPT-4o weights are publicly available on GitHub.", subject_hint="GPT-4o")
+    assert len(claims) == 1
+    assert claims[0].kind == ClaimKind.AVAILABILITY
+
+
+def test_extract_matches_comparator():
+    claims = extract_claims_rules("Model-X matches GPT-4o on MMLU.", subject_hint="Model-X")
+    assert len(claims) == 1
+    assert claims[0].kind == ClaimKind.COMPARISON
+    assert claims[0].comparator == "GPT-4o"
