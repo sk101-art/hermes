@@ -92,3 +92,19 @@ def test_fixed_event_never_yields_no_fix_released():
     assert len(findings) == 1
     assert findings[0].safe_version == "1.0.1"
     assert "no fix released" not in (findings[0].action or "").lower()
+
+
+def test_downgrade_uncalled_drops_one_level_and_cites_call_sites():
+    from app.agents.guardian.analyzer import downgrade_uncalled
+
+    sev, reason = downgrade_uncalled(
+        "high",
+        vulnerable_fn_called=False,
+        call_sites=["AuthController.java:82", "JwtUtil.java:48", "JwtUtil.java:58"],
+    )
+    assert sev == "plan"
+    assert "AuthController.java:82" in reason
+    assert "JwtUtil.java:48" in reason
+
+    kept_sev, _ = downgrade_uncalled("high", vulnerable_fn_called=True)
+    assert kept_sev == "high"

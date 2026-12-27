@@ -118,6 +118,27 @@ def format_action(
     return f"upgrade {package} to >={safe_version}"
 
 
+def downgrade_uncalled(
+    severity: Literal["critical", "high", "plan", "fyi", "unrated", "unverified"],
+    vulnerable_fn_called: bool,
+    call_sites: Iterable[str] = (),
+) -> Tuple[Literal["critical", "high", "plan", "fyi", "unrated", "unverified"], str]:
+    """Downgrade severity by one level when the vulnerable function is never called."""
+    if vulnerable_fn_called:
+        return severity, "vulnerable code path reachable"
+    step_down: Dict[str, Literal["critical", "high", "plan", "fyi", "unrated", "unverified"]] = {
+        "critical": "high",
+        "high": "plan",
+        "plan": "fyi",
+        "fyi": "fyi",
+        "unrated": "unrated",
+        "unverified": "unverified",
+    }
+    sites = ", ".join(list(call_sites)[:4])
+    reason = f"downgraded (vulnerable function not called; inspected {sites})" if sites else "downgraded (vulnerable function not called)"
+    return step_down.get(severity, severity), reason
+
+
 def _severity_from_advisory(v: Dict) -> Literal["critical", "high", "plan", "fyi", "unrated"]:
     db_sev = str((v.get("database_specific") or {}).get("severity") or v.get("severity") or "").upper()
     if "CRITICAL" in db_sev:
