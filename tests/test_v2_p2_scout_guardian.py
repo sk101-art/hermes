@@ -75,3 +75,20 @@ def test_exposure_severity_and_action_wording():
     nd = format_action("fastapi", "0.109.1", "0.128.8", floor_only=False, manifest_file="requirements.txt")
     assert "already >= 0.109.1" in nd
     assert "upgrade fastapi" not in nd
+
+
+def test_fixed_event_never_yields_no_fix_released():
+    from app.agents.guardian.analyzer import analyze_pypi_signal
+
+    sig = Signal(
+        source="pypi",
+        kind="advisories",
+        subject="example-pkg",
+        version="1.0.0",
+        url="https://pypi.org/pypi/example-pkg/1.0.0/json",
+        payload={"vulnerabilities": [{"id": "GHSA-test-fixed", "fixed_in": ["1.0.1"], "summary": "Fix available"}]},
+    )
+    findings = analyze_pypi_signal(sig, version_kind="installed")
+    assert len(findings) == 1
+    assert findings[0].safe_version == "1.0.1"
+    assert "no fix released" not in (findings[0].action or "").lower()
