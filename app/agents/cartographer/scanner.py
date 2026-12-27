@@ -441,10 +441,12 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
     caps: List[CapabilityItem] = []
     if fault_routes:
         caps.append(CapabilityItem(
-            text=f"fault injection endpoints ({len(fault_routes)} routes across {', '.join(sorted(fault_services))})",
+            text="demo target app (e-commerce: gateway, auth, orders, payments) used for fault injection",
             source=fault_first_src or "ChaosController.java",
         ))
     for label, (acts, src) in ctrl_groups.items():
+        if src and src.startswith("laptop1/"):
+            continue
         detail = f" ({', '.join(acts[:4])})" if acts else ""
         caps.append(CapabilityItem(text=f"{label}{detail}", source=src or label))
     for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):

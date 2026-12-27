@@ -31,9 +31,7 @@
 - Reproduces the injected fault on an isolated `shadow-*` container, captures before/after observations, applies the proposed fix, and… *(source: `README.md#3. 8-Stage Shadow Sandbox Verification Engine`)*
 - If a fault cannot be reproduced in shadow, it honestly reports `NOT_APPLICABLE` (never faking a `PASSED` verdict) and routes to human… *(source: `README.md#3. 8-Stage Shadow Sandbox Verification Engine`)*
 - Enforces `config/policy.yaml` thresholds (`min_confidence: 85.0`, `require_shadow_verified: true`, `require_no_veto: true`). *(source: `README.md#4. Deterministic Policy Gate & Allowlisted Executor (`server/remediation/`)`)*
-- fault injection endpoints (21 routes across api-gateway, auth-service, order-service, payment-service) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
-- authentication (register, login, validate) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:24`)*
-- payment processing (process) *(source: `laptop1/payment-service/src/main/java/com/autosre/paymentservice/PaymentController.java:12`)*
+- demo target app (e-commerce: gateway, auth, orders, payments) used for fault injection *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
 
 ## Data flow
 ```mermaid
