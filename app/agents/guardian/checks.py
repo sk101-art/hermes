@@ -253,7 +253,7 @@ def impact_from_releases(root_path: str | Path, ecosystem: str, package: str, cu
         note.summary = (f"{first.release} changes `{first.symbol}`, which you use at {first.site}"
                         + (f" (+{len(note.matches) - 1} more)" if len(note.matches) > 1 else ""))
     elif note.changed_symbols:
-        note.summary = f"{len(note.releases_read)} release(s) change {len(note.changed_symbols)} API name(s); none appear in your code"
+        note.summary = f"{note.releases_read} release(s) change {len(note.changed_symbols)} API name(s); none appear in your code"
     else:
         note.summary = f"{note.releases_read} release(s) read; no removed or renamed APIs named"
     return note

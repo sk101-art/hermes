@@ -32,6 +32,7 @@ version versions release releases install update updates push pull push-ed after
 which what when where who whom whose why how against about above below between through during without within than then
 there they them would could should must can will shall may might very much many such same other another own instead
 original server client one two three first second gets got getting just like including include includes per across
+tables table live full fast easy simple powerful modern lightweight awesome official list lists free based ready
 """.split())
 _WORD = re.compile(r"[a-z][a-z0-9+#.-]{2,}")
 
@@ -116,7 +117,8 @@ def candidates_from_db(db_path: Optional[str], days: int = 60, limit: int = 1500
         con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         rows = con.execute(
             "SELECT id, source, source_type, title, COALESCE(text, ''), url FROM events "
-            "WHERE discovered_at >= date('now', ?) ORDER BY final_score DESC LIMIT ?",
+            "WHERE discovered_at >= date('now', ?) AND COALESCE(event_type, '') NOT IN ('release', 'tag') "
+            "AND title NOT LIKE 'Release %' ORDER BY final_score DESC LIMIT ?",
             (f"-{int(days)} days", int(limit)),
         ).fetchall()
         con.close()
@@ -124,6 +126,8 @@ def candidates_from_db(db_path: Optional[str], days: int = 60, limit: int = 1500
         return []
     for rid, source, stype, title, text, url in rows:
         kind = "research" if stype in ("paper", "research") or source in ("arxiv", "huggingface", "hf_papers") else "projects"
+        if kind == "projects" and re.search(r"\b(library|sdk|framework|toolkit|cli|plugin|package)\b", f"{title} {text[:300]}", re.I):
+            kind = "tools"
         out.append(Candidate(id=str(rid), name=title[:120], url=url, source=source, text=f"{title}. {text[:1500]}", kind=kind))
     return out
 
@@ -148,7 +152,8 @@ def github_search(query: str, cache=None, per_page: int = 20, timeout_s: float =
     except Exception:
         return None
     cands = [Candidate(id=f"gh:{i['full_name']}", name=i["full_name"], url=i["html_url"], source="github",
-                       text=f"{i['full_name']}. {i.get('description') or ''} {' '.join(i.get('topics') or [])}")
+                       text=f"{i['full_name']}. {i.get('description') or ''} {' '.join(i.get('topics') or [])}",
+                       kind="tools" if re.search(r"\b(library|sdk|framework|toolkit|cli|plugin|package)\b", f"{i.get('description') or ''} {' '.join(i.get('topics') or [])}", re.I) else "projects")
              for i in items]
     if cache:
         cache.set(key, [c.model_dump() for c in cands], ttl_seconds=7 * 24 * 3600)
@@ -265,18 +270,59 @@ def comparison_matrix(dossier: Dict[str, Any], matches: List[Match], top: int = 
     return {"columns": cols, "rows": table}
 
 
-def radar_entries(matches: List[Match]) -> List[Dict[str, Any]]:
-    """Adopt/Trial/Assess/Hold with a reason per placement (deterministic)."""
+RING_MEANING = {
+    "adopt": "Directly useful to a project of yours and mature: worth using now.",
+    "trial": "Close overlap with one of your projects: spend an hour trying its approach.",
+    "assess": "Partly related, or research: read it and decide later.",
+    "hold": "Looked related but is risky or unmaintained: not now.",
+}
+QUADRANT_MEANING = {
+    "projects": "Similar projects: other repos solving a problem like yours.",
+    "tools": "Tools and libraries you could build on.",
+    "research": "Papers and research results related to your work.",
+}
+
+
+def clean_text(text: str, limit: int = 200) -> str:
+    """First readable sentence of a description: no markdown, badges, emoji or URLs."""
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)|\[([^\]]*)\]\([^)]*\)", r"\1", text or "")
+    t = re.sub(r"https?://\S+|[`*_#>|]+", " ", t)
+    t = re.sub(r"[^\w\s.,:;()'&/+-]", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    first = re.split(r"(?<=[.!?])\s", t, maxsplit=1)[0]
+    return (first if len(first) > 30 else t)[:limit].strip()
+
+
+def display_name(c: Candidate) -> str:
+    name = c.name.split(". ")[0]
+    if c.source == "github" or re.match(r"^[\w.-]+/[\w.-]+", name):
+        return re.split(r"\s+-\s+|\s+", name, maxsplit=1)[0].split("/")[-1].replace("-", " ").replace("_", " ")
+    return name[:70]
+
+
+def radar_entries(matches: List[Match], dossier: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Adopt/Trial/Assess/Hold with what it is, why it is here and what to do (deterministic)."""
+    feats = ((dossier or {}).get("interpretation") or {}).get("features") or []
     out = []
     for m in matches:
+        body = m.candidate.text.split(". ", 1)[-1] if ". " in m.candidate.text else m.candidate.text
+        what = clean_text(body) or "No description published."
+        shared = ", ".join(m.shared[:3])
+        related = next((f["name"] for f in feats if any(t in (f["name"] + " " + f["description"]).lower() for t in m.shared[:4])), None)
         if m.candidate.kind == "research":
-            ring, why = "assess", "research result: read before building on it"
+            ring, why = "assess", f"Research on {shared}" + (f", which relates to your {related.lower()}." if related else ".")
+            step = "Read the abstract; keep it if the method fits your approach."
         elif m.worth_borrowing:
-            ring, why = "trial", f"has ideas worth borrowing: {m.worth_borrowing[0][:80]}"
+            ring, why = "trial", f"It solves a similar problem ({shared})."
+            step = f"Borrow: {m.worth_borrowing[0]}"
         elif len(m.shared) >= 4:
-            ring, why = "trial", f"close overlap with your project ({', '.join(m.shared[:3])})"
+            ring, why = "trial", f"Strong overlap with {m.project}: both deal with {shared}."
+            step = f"Compare how it handles {m.shared[0]} with your " + (related.lower() if related else "version") + "."
         else:
-            ring, why = "assess", f"partial overlap ({', '.join(m.shared[:2])})"
-        out.append({"name": m.candidate.name[:40], "ring": ring, "quadrant": m.candidate.kind, "reason": why,
-                    "url": m.candidate.url, "project": m.project})
+            ring, why = "assess", f"Partial overlap with {m.project}: {shared}."
+            step = "Skim the README; no action needed unless it solves something you are stuck on."
+        out.append({"name": display_name(m.candidate), "full_name": m.candidate.name.split(". ")[0][:90], "ring": ring,
+                    "quadrant": m.candidate.kind if m.candidate.kind in QUADRANT_MEANING else "projects",
+                    "what": what, "why": why, "next_step": step, "reason": why, "related_feature": related,
+                    "url": m.candidate.url, "project": m.project, "source": m.candidate.source})
     return out

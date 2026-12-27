@@ -160,11 +160,46 @@ def v2_project(name: str):
         matches = [m for m in store.matches_for(name) if not m.get("rejected")]
         rejected = [m for m in store.matches_for(name) if m.get("rejected")]
         metas = store.metas_for(name)
+        _annotate_health(d, store.open_cards(name))
         return {"dossier": d, "cards": sorted(store.open_cards(name), key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
                 "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:
         store.close()
+
+
+_RANK = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "ok": 4}
+
+
+def _annotate_health(d: Dict[str, Any], cards: List[Dict[str, Any]]) -> None:
+    """Shade architecture nodes by the worst shipped finding whose code lives there."""
+    arch = (d.get("interpretation") or {}).get("architecture") or {}
+    nodes = arch.get("nodes") or []
+    ship = [c for c in cards if c.get("kind") in ("security", "license") and c.get("exposure") != "dev"]
+    for n in nodes:
+        n["health"], n["issues"] = "ok", 0
+    def mark(n, c):
+        n["issues"] += 1
+        if _RANK.get(c["severity"], 4) < _RANK.get(n["health"], 4):
+            n["health"] = c["severity"]
+    for c in ship:
+        placed = False
+        for site in c.get("call_sites") or []:
+            path = site.rsplit(":", 1)[0]
+            for n in nodes:
+                ev = str(n.get("detail") or "").rsplit(":", 1)[0]
+                comp_path = ev if "/" in ev else ""
+                if (comp_path and path.startswith(comp_path.rsplit("/", 1)[0])) or \
+                   (n.get("kind") == "ui" and any(t in path for t in ("/app/", "/pages/", "/components/", "src/"))):
+                    mark(n, c)
+                    placed = True
+                    break
+            if placed:
+                break
+        if not placed:
+            core = next((n for n in nodes if n.get("layer") in (2, 3)), None) or next((n for n in nodes if n.get("layer") == 1), None)
+            if core:
+                mark(core, c)
 
 
 @router.get("/v2/projects/{name}/upgrade", summary="Upgrade simulator for one dependency")

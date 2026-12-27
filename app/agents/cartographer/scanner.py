@@ -24,7 +24,7 @@ from app.agents.cartographer.models import (
 _IGNORE_EXACT = {
     ".git", "node_modules", "__pycache__", "dist", "build", "site-packages",
     ".pytest_cache", ".mypy_cache", "htmlcov", "reports",
-    "tests", "eval", "docs", "fixtures",
+    "tests", "eval", "docs", "fixtures", "vendor", "third_party", "third-party", ".next", "out", "coverage",
 }
 _REQ_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9_.\-+]+)?")
 _VER_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
@@ -38,6 +38,7 @@ def _is_ignored(part: str) -> bool:
     return (
         low in _IGNORE_EXACT
         or low.startswith((".venv", "venv"))
+        or (low.startswith(".") and low not in (".", ".."))  # hidden/tool folders (.agent, .claude, .idea) are not the product
         or low.endswith(("-codex-validation", "-copy"))
     )
 

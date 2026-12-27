@@ -7,7 +7,9 @@
 import { api } from '../api/endpoints.js';
 import { renderLoadingState, renderErrorState, renderOfflineState } from '../components/ui-states.js';
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
-import { chartBlock, mountCharts, renderMermaid } from '../components/charts.js';
+import { chartBlock, mountCharts } from '../components/charts.js';
+import { renderTopology } from '../components/topology.js';
+import { rateAgentSpeed, rateLlmLoad, rateDependencyHealth, ratingChip } from '../utils/ratings.js';
 
 export const SEVERITY_WORDS = Object.freeze({ critical: 'Critical', high: 'High', plan: 'Plan', fyi: 'FYI' });
 const KIND_WORDS = { security: 'Security', maintenance: 'Maintenance', license: 'License', impact: 'Upgrade impact', match: 'Projects like yours', quality: 'Quality' };
@@ -200,28 +202,36 @@ export function renderTiles(projects) {
     const state = t.critical ? 'critical' : t.high ? 'high' : 'ok';
     return `<a class="v2-tile v2-tile-${state}" href="#/health?project=${encodeURIComponent(t.project)}">
       <span class="v2-tile-name">${escapeHtml(t.project)}</span>
-      <span class="v2-tile-counts"><b>${Number(t.critical) || 0}</b> critical · <b>${Number(t.high) || 0}</b> high · ${Number(t.cards) || 0} cards</span>
+      <span class="v2-tile-counts">${ratingChip(t.critical ? { word: 'Poor', tone: 'poor' } : t.high ? { word: 'Fair', tone: 'fair' } : { word: 'Good', tone: 'good' })} <b>${Number(t.critical) || 0}</b> critical · <b>${Number(t.high) || 0}</b> high · ${Number(t.cards) || 0} cards</span>
       <span class="v2-tile-summary">${escapeHtml(summary.slice(0, 180))}</span>
       ${t.last_scan ? `<span class="v2-tile-scan">scanned ${escapeHtml(new Date(t.last_scan).toLocaleDateString())}</span>` : ''}
     </a>`;
   }).join('')}</div>`;
 }
 
-/** Pure: dossier section. */
+/** Pure: dossier section, in the Interpreter's words (file paths only as evidence). */
 export function renderDossier(d) {
+  const interp = d.interpretation || {};
   const syn = ensureArray(d.synthesis && d.synthesis.sentences);
-  const evidence = new Map(ensureArray(d.synthesis && d.synthesis.evidence).map((e) => [e.id, e]));
-  const what = syn.length
-    ? syn.map((s) => `${escapeHtml(s.text)}${ensureArray(s.evidence_ids).map((id) => `<sup title="${escapeHtml((evidence.get(id) || {}).source || '')}">${escapeHtml(id)}</sup>`).join('')}`).join(' ')
-    : escapeHtml(d.summary || 'No README summary found.');
-  const caps = ensureArray(d.capabilities).map((c) => `<li><span class="v2-cap-src v2-cap-${escapeHtml(c.status || 'code')}">${c.status === 'readme' ? 'README' : 'code'}</span>${escapeHtml(c.text)}<code class="v2-cap-at">${escapeHtml(c.source || '')}</code></li>`).join('');
+  const what = interp.summary ? escapeHtml(interp.summary)
+    : (syn.length ? syn.map((s) => escapeHtml(s.text)).join(' ') : escapeHtml(d.summary || 'No README summary found.'));
+  const feats = ensureArray(interp.features);
+  const KINDW = { feature: 'Feature', api: 'API', ui: 'Interface', data: 'Data', agent: 'Agent', integration: 'Integration' };
+  const featHtml = feats.length
+    ? `<div class="v2-features">${feats.map((f) => `<article class="v2-feature v2-feat-${escapeHtml(f.kind)}">
+        <span class="v2-feat-kind">${escapeHtml(KINDW[f.kind] || 'Feature')}</span>
+        <h4>${escapeHtml(f.name)}</h4><p>${escapeHtml(f.description)}</p>
+        ${ensureArray(f.evidence).length ? `<details><summary>Where in the code</summary>${ensureArray(f.evidence).map((e) => `<code>${escapeHtml(e)}</code>`).join(' ')}</details>` : ''}
+      </article>`).join('')}</div>`
+    : '<p class="v2-muted">No features could be identified.</p>';
   const chips = [...ensureArray(d.infra), ...ensureArray(d.stack)].filter((v, i, a) => a.indexOf(v) === i)
     .map((x) => `<span class="v2-chip">${escapeHtml(x)}</span>`).join('');
   const unknowns = ensureArray(d.unknowns).map((u) => `<li>${escapeHtml(u)}</li>`).join('');
+  const by = String(interp.produced_by || '').includes('deterministic') || !interp.produced_by ? 'named by rules (add an LLM key for plainer names)' : `named by ${escapeHtml(interp.produced_by.split(':')[1] || 'LLM')}`;
   return `<section class="v2-dossier"><h2 class="v2-section-title">What it is</h2>
       <p class="v2-what">${what}</p><div class="v2-chips">${chips}</div>
-      <h3>What it does</h3><ul class="v2-caps">${caps || '<li>No capabilities found.</li>'}</ul>
-      ${d.mermaid ? '<h3>Architecture</h3><div class="v2-mermaid" aria-label="Architecture diagram"></div>' : ''}
+      <h3>What it does <span class="v2-by">${by}</span></h3>${featHtml}
+      <h3>How it fits together</h3>${renderTopology(interp.architecture)}
       ${unknowns ? `<details class="v2-unknowns"><summary>What HERMES could not determine</summary><ul>${unknowns}</ul></details>` : ''}
     </section>`;
 }
@@ -263,7 +273,6 @@ async function renderProjectPage(container, name) {
     <section><h2 class="v2-section-title">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>`;
   bindCardActions(region);
   await mountCharts(region, charts);
-  if (p.dossier.mermaid) await renderMermaid(region.querySelector('.v2-mermaid'), p.dossier.mermaid);
   const sel = region.querySelector('#v2-up-pkg');
   sel.addEventListener('change', async () => {
     const out = region.querySelector('#v2-up-out');
@@ -282,6 +291,55 @@ async function renderProjectPage(container, name) {
   });
 }
 
+const DIMS = [
+  { key: 'security', label: 'Security', help: 'Known vulnerabilities in what each project ships' },
+  { key: 'freshness', label: 'Freshness', help: 'Dependencies with no release in over a year' },
+  { key: 'maintenance', label: 'Maintenance', help: 'Deprecated or abandoned packages' },
+  { key: 'license', label: 'License', help: 'Licenses that limit how you can share the project' },
+];
+const LEVEL_WORD = { ok: 'Healthy', fyi: 'Note', plan: 'Plan', high: 'High', critical: 'Critical' };
+
+/** Pure: interactive health matrix (click a cell for the reasons). */
+export function renderHealthMatrix(table) {
+  const rows = ensureArray(table);
+  if (!rows.length) return '';
+  return `<section class="v2-matrix-card" aria-label="Project health matrix">
+    <div class="v2-hm-head"><span></span>${DIMS.map((d) => `<span title="${escapeHtml(d.help)}">${d.label}<small>${escapeHtml(d.help)}</small></span>`).join('')}</div>
+    ${rows.map((r, ri) => `<div class="v2-hm-row">
+      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${ratingChip(rateDependencyHealth((r.counts || {}).security || 0, (r.counts || {}).dependencies || 0), `${Number((r.counts || {}).dependencies) || 0} deps`)}</small></a>
+      ${DIMS.map((d) => {
+        const lvl = r[d.key] || 'ok';
+        const n = Number((r.counts || {})[d.key]) || 0;
+        return `<button type="button" class="v2-hm-cell v2-lvl-${escapeHtml(lvl)}" data-row="${ri}" data-dim="${d.key}" aria-expanded="false">
+          <b>${LEVEL_WORD[lvl] || lvl}</b><span>${n ? `${n} finding${n === 1 ? '' : 's'}` : 'nothing found'}</span></button>`;
+      }).join('')}
+      <div class="v2-hm-detail" id="v2-hm-detail-${ri}" hidden></div>
+    </div>`).join('')}
+    <p class="v2-muted v2-hm-hint">Select any cell to see exactly why it has that rating.</p>
+  </section>`;
+}
+
+export function renderHealthDetail(row, dim) {
+  const d = DIMS.find((x) => x.key === dim);
+  const items = ensureArray(((row || {}).why || {})[dim]);
+  if (!items.length) return `<p><b>${escapeHtml(row.project)} · ${d.label}:</b> nothing found. ${escapeHtml(d.help)}.</p>`;
+  return `<p><b>${escapeHtml(row.project)} · ${d.label}</b> (${escapeHtml(d.help.toLowerCase())})</p>
+    <ul>${items.map((it) => `<li><span class="v2-sev-dot v2-sevbg-${escapeHtml(it.severity)}"></span>${escapeHtml(it.headline)}${it.do_this ? ` <span class="v2-muted">→ ${escapeHtml(it.do_this)}</span>` : ''}${it.exposure === 'dev' ? ' <span class="v2-muted">(build/test only)</span>' : ''}</li>`).join('')}</ul>`;
+}
+
+function bindMatrix(root, rows) {
+  root.querySelectorAll('.v2-hm-cell').forEach((btn) => btn.addEventListener('click', () => {
+    const ri = Number(btn.getAttribute('data-row'));
+    const panel = root.querySelector(`#v2-hm-detail-${ri}`);
+    const open = btn.getAttribute('aria-expanded') === 'true';
+    root.querySelectorAll(`.v2-hm-cell[data-row="${ri}"]`).forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    if (open) { panel.hidden = true; return; }
+    btn.setAttribute('aria-expanded', 'true');
+    panel.innerHTML = renderHealthDetail(rows[ri], btn.getAttribute('data-dim'));
+    panel.hidden = false;
+  }));
+}
+
 export async function renderHealthView(container, store, params = {}) {
   container.innerHTML = `<div class="v2-view">${header('Dependencies, freshness, licenses', 'Project health', 'What each project is, what it depends on, and what needs attention.')}
     <div id="v2-region">${renderLoadingState('Loading project health…', 'h2')}</div></div>`;
@@ -295,31 +353,90 @@ export async function renderHealthView(container, store, params = {}) {
     const data = await api.getV2Projects();
     store.setConnection('healthy');
     const region = container.querySelector('#v2-region');
-    region.innerHTML = `${data.heatmap ? chartBlock(data.heatmap, { height: 120 + 44 * ensureArray(data.projects).length }) : ''}${renderTiles(data.projects)}`;
-    if (data.heatmap) await mountCharts(region, { [data.heatmap.id]: data.heatmap });
+    const rows = ensureArray(data.heatmap && data.heatmap.table);
+    region.innerHTML = `${renderHealthMatrix(rows)}${renderTiles(data.projects)}`;
+    bindMatrix(region, rows);
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
   }
 }
 
-export async function renderRadarView(container, store) {
-  container.innerHTML = `<div class="v2-view">${header('Tools and research for your stack', 'Radar', 'Adopt, Trial, Assess or Hold, with the reason for every placement.', false)}
+export const RINGS = [
+  { key: 'adopt', label: 'Adopt', help: 'Directly useful and mature: worth using now.' },
+  { key: 'trial', label: 'Trial', help: 'Close overlap with one of your projects: spend an hour trying its approach.' },
+  { key: 'assess', label: 'Assess', help: 'Partly related, or research: read it and decide later.' },
+  { key: 'hold', label: 'Hold', help: 'Looked related but risky or unmaintained: not now.' },
+];
+export const QUADRANTS = [
+  { key: 'projects', label: 'Similar projects', help: 'Other repos solving a problem like yours' },
+  { key: 'tools', label: 'Tools & libraries', help: 'Things you could build on' },
+  { key: 'research', label: 'Research', help: 'Papers related to your work' },
+];
+
+/** Pure: the radar drawing with numbered dots (labels live in the list, so nothing overlaps). */
+export function renderRadarSvg(entries) {
+  const list = ensureArray(entries);
+  const cx = 260; const cy = 260; const R = 230;
+  const radii = [0.28, 0.52, 0.76, 1].map((f) => f * R);
+  const sector = 360 / QUADRANTS.length;
+  const pt = (r, deg) => [cx + r * Math.cos((deg - 90) * Math.PI / 180), cy + r * Math.sin((deg - 90) * Math.PI / 180)];
+  const rings = radii.map((r, i) => `<circle class="rd-ring rd-ring-${i}" cx="${cx}" cy="${cy}" r="${r}"/><text class="rd-ring-label" x="${cx + 4}" y="${cy - r + 14}">${RINGS[i].label}</text>`).reverse().join('');
+  const spokes = QUADRANTS.map((q, i) => {
+    const [x, y] = pt(R, i * sector);
+    const [lx, ly] = pt(R + 18, i * sector + sector / 2);
+    return `<line class="rd-spoke" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/><text class="rd-q-label" x="${lx}" y="${ly}" text-anchor="middle">${escapeHtml(q.label)}</text>`;
+  }).join('');
+  const counters = {};
+  const dots = list.map((e, i) => {
+    const qi = Math.max(0, QUADRANTS.findIndex((q) => q.key === e.quadrant));
+    const ri = Math.max(0, RINGS.findIndex((r) => r.key === e.ring));
+    const key = `${qi}-${ri}`;
+    const k = counters[key] = (counters[key] || 0) + 1;
+    const inner = ri === 0 ? 0 : radii[ri - 1];
+    const r = inner + (radii[ri] - inner) * (0.3 + ((k * 0.37) % 0.5));
+    const deg = qi * sector + 12 + ((k * 29) % (sector - 24));
+    const [x, y] = pt(r, deg);
+    return `<a href="#rd-item-${i + 1}" class="rd-dot rd-${escapeHtml(e.ring)}"><title>${escapeHtml(`${i + 1}. ${e.name}: ${e.why || ''}`)}</title><circle cx="${x}" cy="${y}" r="11"/><text x="${x}" y="${y + 4}" text-anchor="middle">${i + 1}</text></a>`;
+  }).join('');
+  return `<svg class="rd" viewBox="-30 -30 580 580" role="img" aria-label="Radar with ${list.length} items">${rings}${spokes}${dots}</svg>`;
+}
+
+/** Pure: radar legend + items grouped by your project. */
+export function renderRadarList(entries) {
+  const list = ensureArray(entries);
+  const byProject = new Map();
+  list.forEach((e, i) => { const k = e.project || 'other'; if (!byProject.has(k)) byProject.set(k, []); byProject.get(k).push([e, i + 1]); });
+  return `<div class="rd-groups">${[...byProject.entries()].map(([proj, items]) => `<section class="rd-group">
+      <h2 class="v2-section-title">For ${escapeHtml(proj)}</h2>
+      ${items.map(([e, n]) => `<article class="rd-item" id="rd-item-${n}">
+        <span class="rd-num rd-${escapeHtml(e.ring)}">${n}</span>
+        <div><h3><a href="${escapeHtml(e.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.name)}</a>
+          <span class="rd-badge rd-${escapeHtml(e.ring)}">${escapeHtml((RINGS.find((r) => r.key === e.ring) || RINGS[2]).label)}</span>
+          <span class="v2-src">${escapeHtml((QUADRANTS.find((q) => q.key === e.quadrant) || QUADRANTS[0]).label)}</span></h3>
+          <dl><div><dt>What it is</dt><dd>${escapeHtml(e.what || e.full_name || '')}</dd></div>
+          <div><dt>Why it is here</dt><dd>${escapeHtml(e.why || e.reason || '')}</dd></div>
+          <div><dt>Next step</dt><dd>${escapeHtml(e.next_step || 'Skim it when you have time.')}</dd></div></dl></div>
+      </article>`).join('')}</section>`).join('')}</div>`;
+}
+
+export async function renderRadarView(container) {
+  container.innerHTML = `<div class="v2-view">${header('Tools and research for your stack', 'Radar', 'What HERMES found that relates to your projects, how close each one is, and what to do about it.', false)}
     <div id="v2-region">${renderLoadingState('Loading radar…', 'h2')}</div></div>`;
   try {
     const { charts } = await api.getGlobalCharts();
     const radar = ensureArray(charts).find((c) => c.id === 'radar');
     const region = container.querySelector('#v2-region');
-    if (!radar || !ensureArray(radar.table).length) {
+    const entries = ensureArray(radar && radar.table);
+    if (!entries.length) {
       region.innerHTML = '<p class="v2-muted">Nothing on the radar yet. It fills as HERMES finds projects and research close to yours.</p>';
       return;
     }
-    const rings = ['adopt', 'trial', 'assess', 'hold'];
-    region.innerHTML = `${chartBlock(radar, { height: 460 })}
-      <div class="v2-rings">${rings.map((r) => {
-        const items = ensureArray(radar.table).filter((e) => e.ring === r);
-        return items.length ? `<section><h2 class="v2-section-title">${r[0].toUpperCase()}${r.slice(1)}</h2><ul>${items.map((e) => `<li><a href="${escapeHtml(e.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.name)}</a> <span class="v2-src">${escapeHtml(e.project || '')}</span><br><span class="v2-muted">${escapeHtml(e.reason)}</span></li>`).join('')}</ul></section>` : '';
-      }).join('')}</div>`;
-    await mountCharts(region, { radar });
+    region.innerHTML = `<div class="rd-top"><div class="rd-canvas">${renderRadarSvg(entries)}</div>
+      <aside class="rd-legend"><h2 class="v2-section-title">How to read it</h2>
+        <p>Each number is one finding. The closer to the centre, the more useful it is to you now.</p>
+        <ul class="rd-rings">${RINGS.map((r) => `<li><span class="rd-badge rd-${r.key}">${r.label}</span>${escapeHtml(r.help)}</li>`).join('')}</ul>
+        <h3>Slices</h3><ul>${QUADRANTS.map((q) => `<li><b>${escapeHtml(q.label)}</b>: ${escapeHtml(q.help)}</li>`).join('')}</ul></aside></div>
+      ${renderRadarList(entries)}`;
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
   }
@@ -356,6 +473,33 @@ export async function renderAskView(container) {
   });
 }
 
+export const AGENT_ROSTER = [
+  { key: 'cartographer', name: 'Cartographer', job: 'Reads each project: manifests, versions, routes, README.' },
+  { key: 'interpreter', name: 'Interpreter', job: 'Names features and draws the architecture in plain words.' },
+  { key: 'scout', name: 'Scout', job: 'Fetches advisories, releases, licenses and package health.' },
+  { key: 'guardian', name: 'Guardian', job: 'Decides risk: what ships, what is exposed, the safe version.' },
+  { key: 'impact', name: 'Impact Analyst', job: 'Reads release notes and finds the lines of your code they touch.' },
+  { key: 'matchmaker', name: 'Matchmaker', job: 'Finds projects and research close to yours.' },
+  { key: 'editor', name: 'Editor + Critic', job: 'Drafts the cards, rejects anything unsupported.' },
+  { key: 'visualizer', name: 'Visualizer', job: 'Turns the data into charts and diagrams.' },
+];
+
+/** Pure: one tile per agent with its last result across projects. */
+export function renderRoster(steps) {
+  const st = ensureArray(steps);
+  return `<div class="v2-roster">${AGENT_ROSTER.map((a) => {
+    const mine = st.filter((s) => String(s.agent || '').endsWith(a.key) || String(s.agent || '').endsWith(`·${a.key}`));
+    const failed = mine.filter((s) => s.status === 'failed');
+    const out = mine.reduce((n, s) => n + (Number(s.out) || 0), 0);
+    const ms = mine.reduce((n, s) => n + (Number(s.ms) || 0), 0);
+    const state = !mine.length ? 'idle' : failed.length ? 'failed' : 'ok';
+    return `<article class="v2-agent v2-agent-${state}"><h3>${escapeHtml(a.name)}</h3><p>${escapeHtml(a.job)}</p>
+      <span>${!mine.length ? 'did not run in the last sync' : `${mine.length} run${mine.length === 1 ? '' : 's'} · ${out} item${out === 1 ? '' : 's'} produced`}</span>
+      ${mine.length ? `<span>Speed ${ratingChip(rateAgentSpeed(a.key, ms / 1000 / mine.length), `${(ms / 1000 / mine.length).toFixed(1)} s per project`)}</span>` : ''}
+      ${failed.length ? `<span class="v2-agent-err">${escapeHtml(failed[0].error || 'failed')}</span>` : ''}</article>`;
+  }).join('')}</div>`;
+}
+
 export async function renderAgentsView(container, store) {
   container.innerHTML = `<div class="v2-view">${header('Which agent ran, how long, what failed', 'Agent trace', 'The last run of every agent, LLM usage against free quotas, and sources that could not be checked.')}
     <div id="v2-region">${renderLoadingState('Loading trace…', 'h2')}</div></div>`;
@@ -364,8 +508,9 @@ export async function renderAgentsView(container, store) {
     const rt = await api.getV2Runtime();
     const region = container.querySelector('#v2-region');
     const usage = ensureArray(rt.llm_by_provider).map((p) => `<tr><td>${escapeHtml(p.provider)}</td><td>${escapeHtml(p.model)}</td><td>${Number(p.calls) || 0}</td><td>${(Number(p.prompt_tokens) || 0) + (Number(p.completion_tokens) || 0)}</td></tr>`).join('');
-    region.innerHTML = `${rt.trace ? chartBlock(rt.trace, { height: 80 + 28 * ensureArray(rt.trace.table).length }) : '<p class="v2-muted">No run yet. Press Sync.</p>'}
-      <section><h2 class="v2-section-title">LLM usage</h2><p>Today: ${Number(rt.llm_today && rt.llm_today.calls) || 0} calls, ${Number(rt.llm_today && rt.llm_today.tokens) || 0} tokens. Providers configured: ${ensureArray(rt.providers_configured).map(escapeHtml).join(', ') || 'none (deterministic mode)'}.</p>
+    region.innerHTML = `<h2 class="v2-section-title">The team</h2>${renderRoster(rt.trace ? rt.trace.table.map((r) => ({ agent: r.agent, status: r.status, out: r.out, ms: r.ms, error: r.error })) : [])}
+      <h2 class="v2-section-title">Timeline</h2>${rt.trace ? chartBlock(rt.trace, { height: 80 + 28 * ensureArray(rt.trace.table).length }) : '<p class="v2-muted">No run yet. Press Sync.</p>'}
+      <section><h2 class="v2-section-title">LLM usage</h2><p>Today: ${ratingChip(rateLlmLoad(rt.llm_today && rt.llm_today.calls), rateLlmLoad(rt.llm_today && rt.llm_today.calls).note)}. Providers configured: ${ensureArray(rt.providers_configured).map(escapeHtml).join(', ') || 'none (deterministic mode)'}.</p>
       ${usage ? `<div class="v2-table-wrap"><table><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Tokens</th></tr></thead><tbody>${usage}</tbody></table></div>` : ''}</section>
       <section><h2 class="v2-section-title">Sources not checked in the last run</h2>${ensureArray(rt.unchecked).length ? `<ul>${ensureArray(rt.unchecked).map((u) => `<li>${escapeHtml(u)}</li>`).join('')}</ul>` : '<p class="v2-ok">Every source answered.</p>'}</section>`;
     if (rt.trace) await mountCharts(region, { [rt.trace.id]: rt.trace });

@@ -6,6 +6,8 @@ import {
 } from '../src/views/v2.js';
 import { chartBlock, prepareOption } from '../src/components/charts.js';
 import { renderShell, NAV_ITEMS, V2_NAV_ITEMS } from '../src/components/shell.js';
+import { renderHealthMatrix, renderHealthDetail, renderRadarSvg, renderRadarList, renderRoster } from '../src/views/v2.js';
+import { rate, rateLlmLoad, rateDependencyHealth, rateAgentSpeed } from '../src/utils/ratings.js';
 import { getIcon } from '../src/icons/index.js';
 
 const card = {
@@ -50,7 +52,15 @@ test('tiles, dossier and matches render from data without inventing numbers', ()
   const dossier = renderDossier({ summary: 'S', infra: ['Next.js'], stack: ['node'], mermaid: 'flowchart LR',
     capabilities: [{ text: 'web pages (3: /)', source: 'src/app/page.tsx:1', status: 'code' }, { text: 'Auction', source: 'README.md#What', status: 'readme' }],
     synthesis: { sentences: [{ text: 'A ledger.', evidence_ids: ['E1'] }], evidence: [{ id: 'E1', source: 'README summary' }] } });
-  assert.ok(dossier.includes('A ledger.<sup') && dossier.includes('README') && dossier.includes('v2-mermaid'));
+  assert.ok(dossier.includes('A ledger.') && dossier.includes('No features could be identified'));
+  const named = renderDossier({ interpretation: { summary: 'Plain summary.', produced_by: 'interpreter:groq',
+    features: [{ id: 'F1', name: 'Skills management', description: 'Lets the app manage skills.', kind: 'api', evidence: ['api.py:10'] }],
+    architecture: { layers: ['People', 'Interface', 'API', 'Logic', 'Data & services'],
+      nodes: [{ id: 'ui', label: 'Web app', kind: 'ui', layer: 1 }, { id: 'F1', label: 'Skills management', kind: 'api', layer: 2, health: 'critical', issues: 2 }],
+      edges: [{ src: 'ui', dst: 'F1', label: 'calls', evidenced: false }] } } });
+  assert.ok(named.includes('Skills management') && named.includes('Where in the code') && named.includes('named by groq'));
+  assert.ok(named.includes('topo-h-critical') && named.includes('is-risk') && named.includes('is-inferred') && named.includes('Critical'));
+  assert.ok(!named.includes('<h4>api.py'));
   const m = renderMatches([{ candidate: { name: 'fixmystreet', url: 'https://github.com/x/y', source: 'github' }, your_side: ['photo evidence'],
     their_side: ['Citizens report potholes'], reason: 'Both mention potholes.', worth_borrowing: ['dedupe nearby reports'] }],
   { columns: ['civic', 'fixmystreet'], rows: [{ feature: 'photo', civic: true, fixmystreet: false }] });
@@ -84,4 +94,30 @@ test('companion nav group renders every v2 page with an icon', () => {
   }
   assert.ok(html.includes('aria-current="page"') && html.includes('Companion'));
   assert.ok(NAV_ITEMS.every((n) => !V2_NAV_ITEMS.some((v) => v.id === n.id)));
+});
+
+test('health matrix cells explain themselves; radar has numbered dots and a plain list', () => {
+  const rows = [{ project: 'civic', security: 'critical', freshness: 'ok', maintenance: 'plan', license: 'ok',
+    counts: { security: 3, dependencies: 40 }, why: { security: [{ severity: 'critical', headline: 'next-auth@4', do_this: 'npm audit fix' }] } }];
+  const m = renderHealthMatrix(rows);
+  assert.ok(m.includes('data-dim="security"') && m.includes('Critical') && m.includes('3 findings') && m.includes('Select any cell'));
+  assert.ok(renderHealthDetail(rows[0], 'security').includes('next-auth@4'));
+  assert.ok(renderHealthDetail(rows[0], 'license').includes('nothing found'));
+  const entries = [{ name: 'fixmystreet', ring: 'trial', quadrant: 'projects', project: 'civic', what: 'A civic reporting app.', why: 'Both deal with potholes.', next_step: 'Compare dedupe.', url: 'https://github.com/x/y' }];
+  const svg = renderRadarSvg(entries);
+  assert.ok(svg.includes('href="#rd-item-1"') && svg.includes('Similar projects') && svg.includes('Trial'));
+  const list = renderRadarList(entries);
+  for (const label of ['What it is', 'Why it is here', 'Next step', 'For civic']) assert.ok(list.includes(label));
+});
+
+test('every number gets a word', () => {
+  assert.equal(rate(1, [2, 8, 20]).word, 'Excellent');
+  assert.equal(rate(30, [2, 8, 20]).word, 'Poor');
+  assert.equal(rateLlmLoad(12).word, 'Light');
+  assert.ok(rateLlmLoad(900).word.includes('limit'));
+  assert.equal(rateDependencyHealth(0, 40).word, 'Excellent');
+  assert.equal(rateDependencyHealth(10, 40).word, 'Poor');
+  assert.equal(rateAgentSpeed('scout', 12).word, 'Good');
+  const roster = renderRoster([{ agent: 'civic·scout', status: 'ok', out: 9, ms: 12000 }, { agent: 'civic·impact', status: 'failed', out: 0, ms: 10, error: 'TypeError' }]);
+  assert.ok(roster.includes('Speed') && roster.includes('v2-agent-failed') && roster.includes('did not run'));
 });

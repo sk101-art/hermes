@@ -90,7 +90,7 @@ class LLMClient:
                 out.append(name)
         return out
 
-    def available(self) -> bool:
+    def available(self) -> bool:  # noqa: D401
         return bool(self.providers("fast") or self.providers("long"))
 
     @staticmethod
@@ -133,7 +133,10 @@ class LLMClient:
             return None, "budget"
         schema = json.dumps(model_cls.model_json_schema())[:3000]
         prompt = f"{user}\n\nReturn JSON matching this JSON Schema:\n{schema}"
-        for provider in self.providers(task_type):
+        order = self.providers(task_type)
+        if task_type == "fast":  # short prompts may use any configured provider; long ones never go to small-context ones
+            order += [p for p in self.providers("long") if p not in order]
+        for provider in order:
             for attempt in range(2):
                 t0 = time.perf_counter()
                 try:

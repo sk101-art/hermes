@@ -22,6 +22,7 @@ from app.agents.cards.critic import critique
 from app.agents.cards.editor import build_brief
 from app.agents.cards.models import SEV_RANK, Card, Evidence
 from app.agents.cartographer.synthesis import synthesize
+from app.agents.interpreter import interpret
 from app.agents.conductor import run_pipeline
 from app.agents.scout.fetcher import HttpCache
 from app.agents.store import AgentStore
@@ -124,8 +125,25 @@ def heat_row(project: str, cards: List[Dict[str, Any]], metas: Dict[str, Dict[st
             except ValueError:
                 pass
     fresh = "ok" if stale == 0 else "fyi" if stale <= 2 else "plan"
+
+    def why(kind: str) -> List[Dict[str, Any]]:
+        return [{"id": c["id"], "severity": c["severity"], "headline": c["headline"], "do_this": c["do_this"],
+                 "exposure": c.get("exposure")} for c in cards if c.get("kind") == kind][:6]
+
+    stale_list = []
+    for name, m in metas.items():
+        lr = m.get("last_release")
+        try:
+            if lr and (datetime.now(timezone.utc) - datetime.fromisoformat(str(lr).replace("Z", "+00:00"))).days > 365:
+                stale_list.append({"headline": f"{name}: last release {str(lr)[:10]}", "severity": "fyi"})
+        except ValueError:
+            pass
     return {"project": project, "security": worst("security"), "freshness": fresh,
-            "maintenance": worst("maintenance"), "license": worst("license")}
+            "maintenance": worst("maintenance"), "license": worst("license"),
+            "why": {"security": why("security"), "freshness": stale_list[:6], "maintenance": why("maintenance"), "license": why("license")},
+            "counts": {"security": sum(1 for c in cards if c.get("kind") == "security"), "freshness": stale,
+                       "maintenance": sum(1 for c in cards if c.get("kind") == "maintenance"),
+                       "license": sum(1 for c in cards if c.get("kind") == "license"), "dependencies": len(metas)}}
 
 
 def notify_n8n(brief: Dict[str, Any], base_url: str = "http://127.0.0.1:5173") -> bool:
@@ -173,8 +191,13 @@ def run_all(db_path: Optional[str] = None, agents_db: str | Path = "data/agents.
                                                          "dossier_status", "failure_reason", "rejected")})
             d = store.get_dossier(name)
             if d:
+                t_i = time.perf_counter()
                 syn = synthesize(d, client, previous=d.get("synthesis"), run_id=batch_id)
                 d["synthesis"] = syn
+                d["interpretation"] = interpret(d, client, previous=d.get("interpretation"), run_id=batch_id)
+                store.record_step(res["run_id"], "interpreter", "ok", duration_ms=(time.perf_counter() - t_i) * 1000,
+                                  items_in=len(d.get("capabilities") or []), items_out=len(d["interpretation"]["features"]),
+                                  meta={"produced_by": d["interpretation"]["produced_by"]})
                 store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, res["run_id"])
             for c in store.open_cards(name):
                 if not c.get("patch"):
@@ -199,8 +222,11 @@ def run_all(db_path: Optional[str] = None, agents_db: str | Path = "data/agents.
                         else:
                             cands += found
                 uniq = {c.id: c for c in cands}
+                t_m = time.perf_counter()
                 scored = mm.score_candidates(d, list(uniq.values()), own_names=own)
                 accepted, rejected = mm.judge(scored, d, client=client)
+                store.record_step(batch_id, "matchmaker", "ok", duration_ms=(time.perf_counter() - t_m) * 1000,
+                                  items_in=len(uniq), items_out=len(accepted), meta={"project": name, "rejected": len(rejected)})
                 store.save_matches(name, [m.model_dump() | {"comparison": None} for m in accepted]
                                    + [{**r, "id": f"rej:{name}:{r['id']}", "rejected": True} for r in rejected[:30]])
                 comp = mm.comparison_matrix(d, accepted)
@@ -209,7 +235,7 @@ def run_all(db_path: Optional[str] = None, agents_db: str | Path = "data/agents.
                 existing = store.open_cards(name)
                 mc = [c.model_dump() for c in match_cards(name, accepted)]
                 store.save_cards(name, batch_id, [c for c in existing if c.get("kind") != "match"] + mc)
-                radar += mm.radar_entries(accepted[:6])
+                radar += mm.radar_entries(accepted[:6], d)
         finally:
             cache.close()
 
