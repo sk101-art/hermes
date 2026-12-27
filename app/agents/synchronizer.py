@@ -369,18 +369,19 @@ def _start_watcher(sync: "Synchronizer") -> bool:
                 _wake.set()
 
     obs = Observer()
+    obs.daemon = True
+    obs.start()  # started first, so a folder the system refuses fails alone below, not all of them together
     watched = 0
     for _name, path in sync.projects_fn():
         if os.path.isdir(path):
             try:
                 obs.schedule(_Handler(), path, recursive=True)
                 watched += 1
-            except Exception:
-                continue
+            except Exception as exc:
+                print(f"[HERMES] Cannot watch {path} for changes ({exc}). It is still checked on a timer.", flush=True)
     if not watched:
+        obs.stop()
         return False
-    obs.daemon = True
-    obs.start()
     _observer = obs
     return True
 
@@ -395,7 +396,11 @@ def start_background(sync: Synchronizer, interval_s: int = 10) -> bool:
     if _thread and _thread.is_alive():
         return False
     _stop.clear()
-    watching = _start_watcher(sync)
+    try:
+        watching = _start_watcher(sync)
+    except Exception as exc:
+        print(f"[HERMES] Instant updates are off ({type(exc).__name__}: {exc}). Checking on a timer instead.", flush=True)
+        watching = False
     if watching:
         sync.debounce_s = 0  # the quiet window below is the debounce
     sync.watching = watching

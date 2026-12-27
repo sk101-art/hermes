@@ -627,9 +627,15 @@ def make_synchronizer():
 def _start_synchronizer() -> None:
     if os.environ.get("HERMES_SYNC", "1") == "0" or os.environ.get("HERMES_API_INLINE_WORKER", "1") == "0":
         return
-    from app.agents.synchronizer import start_background
+    try:
+        from app.agents.synchronizer import start_background
 
-    start_background(make_synchronizer(), interval_s=int(os.environ.get("HERMES_SYNC_INTERVAL", "10")))
+        start_background(make_synchronizer(), interval_s=int(os.environ.get("HERMES_SYNC_INTERVAL", "10")))
+    except Exception:  # auto-sync is an extra: the API and every page must work without it
+        import traceback
+
+        print("[HERMES] auto-sync could not start. Everything else works; use Check now to refresh. Reason:", flush=True)
+        print(traceback.format_exc(), flush=True)
 
 
 @router.get("/v2/sync/status", summary="What is fresh, what is pending, what the Synchronizer did")
