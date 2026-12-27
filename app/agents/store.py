@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS watch_rules (
+    id TEXT PRIMARY KEY,
+    package TEXT NOT NULL,
+    current_version TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run ON agent_steps(run_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at);
 """
@@ -150,3 +158,14 @@ class AgentStore:
                FROM llm_usage GROUP BY provider, model"""
         ).fetchall()
         return {"providers": [dict(r) for r in rows]}
+
+    def add_watch_rule(self, rule_id: str, package: str, current_version: str, reason: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO watch_rules (id, package, current_version, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+            (rule_id, package, current_version, reason, _now()),
+        )
+        self.conn.commit()
+
+    def list_watch_rules(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM watch_rules ORDER BY created_at DESC").fetchall()
+        return [dict(r) for r in rows]
