@@ -336,3 +336,14 @@
 .v2-allpk summary { cursor: pointer; color: var(--ink-muted); font-weight: 600; }
 .v2-allpk ul { margin: var(--space-2) 0 0 var(--space-5); max-height: 260px; overflow: auto; }
 .v2-news { margin: 0 0 0 var(--space-5); display: grid; gap: var(--space-2); }
+
+/* First-run welcome */
+.v2-welcome { max-width: 760px; margin: var(--space-6) auto; padding: var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-panel); box-shadow: 0 10px 30px rgba(80,60,20,.08); }
+.v2-welcome-title { font-family: var(--font-serif, Georgia, serif); font-size: 2rem; margin: 0 0 var(--space-4); }
+.v2-steps { list-style: none; display: flex; gap: var(--space-4); padding: 0; margin: 0 0 var(--space-5); flex-wrap: wrap; }
+.v2-step { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-weight: 600; font-size: var(--text-sm); }
+.v2-step span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); }
+.v2-step.is-now { color: var(--ink); }
+.v2-step.is-now span { background: #8a6418; color: #fff; border-color: #8a6418; }
+.v2-step.is-done span { background: #e9f6ee; color: #1f5f3a; border-color: #9fd3b2; }
+.v2-welcome-log { margin: var(--space-2) 0 var(--space-3) var(--space-5); display: grid; gap: var(--space-1); }

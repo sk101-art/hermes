@@ -7,7 +7,7 @@ import { getIcon } from '../icons/index.js';
 import { escapeHtml } from '../utils/adapters.js';
 
 export const NAV_ITEMS = [
-  { id: 'today', label: 'Today', icon: 'today', hint: 'New stories about the tools you use' },
+  { id: 'today', label: 'Today\u2019s stories', icon: 'today', hint: 'New stories about the tools you use' },
   { id: 'briefing', label: 'Morning Briefing', icon: 'briefing', hint: 'A short read of today’s most important news' },
   { id: 'search', label: 'Search', icon: 'search', hint: 'Search every story HERMES has collected' },
   { id: 'projects', label: 'My Projects', icon: 'projects', hint: 'The projects HERMES watches for you' },
@@ -19,7 +19,7 @@ export const NAV_ITEMS = [
 
 /** HERMES v2 companion pages (rendered as their own nav group above Workspace). */
 export const V2_NAV_ITEMS = [
-  { id: 'brief', label: 'Daily Brief', icon: 'brief', hint: 'At most three things to do today' },
+  { id: 'brief', label: 'Today', icon: 'brief', hint: 'At most three things to do today' },
   { id: 'health', label: 'Project Health', icon: 'health', hint: 'Security, outdated packages and licences per project' },
   { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
   { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Ask a question about your projects' },

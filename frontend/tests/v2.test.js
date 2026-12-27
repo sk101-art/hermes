@@ -229,3 +229,13 @@ test('project page news section is plain and honest when empty', async () => {
   const html = v.renderProjectNews({ top_matches: [{ title: 'FastAPI 0.120 released', cluster_id: 'c:1', explanation: { relationship_label: 'You use FastAPI.' } }] });
   assert.ok(html.includes('#/story/c%3A1') && html.includes('You use FastAPI.'));
 });
+
+test('first-run welcome: three plain steps, never an empty dashboard', async () => {
+  const v = await import('../src/views/v2.js');
+  const s1 = v.renderWelcome(1, {});
+  assert.ok(s1.includes('Pick a project folder') && s1.includes('never changes your files') && s1.includes('is-now'));
+  const s2 = v.renderWelcome(2, { project: 'forex', events: ['Read for the first time: nothing urgent'] });
+  assert.ok(s2.includes('Reading forex') && s2.includes('Read for the first time'));
+  const s3 = v.renderWelcome(3, { project: 'forex', deploy: { word: 'Safe to deploy', reason: 'nothing found' }, cards: [] });
+  assert.ok(s3.includes('Here is forex') && s3.includes('Safe to deploy') && s3.includes('Nothing needs fixing') && s3.includes('Add another project'));
+});

@@ -5,6 +5,7 @@
  * matters, do this, evidence, effort. No naked percentages anywhere.
  */
 import { api } from '../api/endpoints.js';
+import { ensureSessionToken } from '../api/client.js';
 import { renderLoadingState, renderErrorState, renderOfflineState } from '../components/ui-states.js';
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
 import { chartBlock, mountCharts } from '../components/charts.js';
@@ -325,7 +326,7 @@ function failState(err) {
 }
 
 export async function renderBriefView(container, store) {
-  container.innerHTML = `<div class="v2-view">${header('Your projects, today', 'Daily Brief', 'At most three things worth doing today, each with the evidence behind it.')}
+  container.innerHTML = `<div class="v2-view">${header('Across your projects', 'Today', 'At most three things worth doing today, each with how HERMES checked it.')}
     <div id="v2-region">${renderLoadingState('Loading your brief…', 'h2')}</div></div>`;
   const reload = () => renderBriefView(container, store);
   const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
@@ -335,11 +336,89 @@ export async function renderBriefView(container, store) {
     const b = await api.getBriefToday();
     store.setConnection('healthy');
     const region = container.querySelector('#v2-region');
+    if (b.empty) {
+      let registered = [];
+      try { registered = ensureArray((await api.getV2Projects()).projects); } catch { /* keep empty */ }
+      if (!registered.length) { mountWelcome(region, reload); return; }
+      mountWelcome(region, reload, registered[0].project);
+      return;
+    }
     region.innerHTML = renderBriefBody(b);
     bindCardActions(region);
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
   }
+}
+
+/** Pure: the three-step first-run screen. step: 1 pick, 2 reading, 3 result. */
+export function renderWelcome(step, info = {}) {
+  const dot = (n) => `<li class="v2-step${step === n ? ' is-now' : step > n ? ' is-done' : ''}"><span>${step > n ? '✓' : n}</span>${['Pick a project folder', 'HERMES reads it', 'What to do'][n - 1]}</li>`;
+  let body = '';
+  if (step === 1) {
+    body = `<p>Choose the folder of a project you work on. HERMES only reads it: it never changes your files and nothing leaves your computer except package names it looks up.</p>
+      <button class="btn btn-primary" id="v2-welcome-pick" type="button">Pick a project folder</button>
+      <p class="v2-muted" id="v2-welcome-err" role="alert">${escapeHtml(info.error || '')}</p>`;
+  } else if (step === 2) {
+    body = `<p><b>Reading ${escapeHtml(info.project || 'your project')}…</b></p>
+      <ul class="v2-welcome-log">${ensureArray(info.events).map((e) => `<li>${escapeHtml(e)}</li>`).join('') || '<li>Starting…</li>'}</ul>
+      <p class="v2-muted">This usually takes under a minute. You can leave this page; it keeps going.</p>`;
+  } else {
+    body = `${renderDeployBadge(info.deploy)}
+      ${ensureArray(info.cards).length ? `<div class="v2-card-list">${ensureArray(info.cards).slice(0, 3).map((c, i) => renderContractCard(c, { index: i, compact: i > 0 })).join('')}</div>`
+        : '<p>Nothing needs fixing right now.</p>'}
+      <p><button class="btn btn-secondary" id="v2-welcome-more" type="button">Add another project</button> <a class="btn btn-ghost" href="#/brief" id="v2-welcome-done">Go to Today</a></p>`;
+  }
+  return `<section class="v2-welcome" aria-label="Get started"><h2 class="v2-welcome-title">${step === 3 ? `Here is ${escapeHtml(info.project || 'your project')}` : 'Welcome to HERMES'}</h2>
+    <ol class="v2-steps">${dot(1)}${dot(2)}${dot(3)}</ol>${body}</section>`;
+}
+
+function mountWelcome(region, reload, existing = null) {
+  const show = (step, info) => { region.innerHTML = renderWelcome(step, info); wire(step, info); };
+  const follow = async (name) => {
+    const seen = [];
+    for (let i = 0; i < 120; i += 1) {  // up to ~3 minutes
+      if (!region.isConnected) return;
+      try {
+        const st = await api.getSyncStatus();
+        ensureArray(st.events).filter((e) => e.project === name || e.project === '*').reverse().forEach((e) => { if (!seen.includes(e.message)) seen.push(e.message); });
+        const row = ensureArray(st.projects).find((p) => p.project === name);
+        show(2, { project: name, events: seen.slice(-6) });
+        if (row && row.updated_at && !/waiting/.test(row.last_reason || '')) {
+          const p = await api.getV2Project(name);
+          show(3, { project: name, deploy: p.deploy, cards: ensureArray(p.cards).filter((c) => c.kind !== 'match') });
+          return;
+        }
+      } catch { /* keep polling */ }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    reload();
+  };
+  const wire = (step) => {
+    if (step === 1) {
+      const btn = region.querySelector('#v2-welcome-pick');
+      if (btn) btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Waiting for the folder window…';
+        try {
+          await ensureSessionToken();
+          const pick = await api.selectFolder();
+          if (!pick || pick.cancelled || !pick.selection_token) { show(1, {}); return; }
+          const name = pick.folder_name || 'my-project';
+          await api.addProject({ name, description: '', folder_selection_token: pick.selection_token });
+          show(2, { project: name, events: ['Project added'] });
+          follow(name);
+        } catch (e) {
+          show(1, { error: `Could not add the folder: ${e.message || e}` });
+        }
+      });
+    }
+    if (step === 3) {
+      bindCardActions(region);
+      const more = region.querySelector('#v2-welcome-more');
+      if (more) more.addEventListener('click', () => show(1, {}));
+    }
+  };
+  if (existing) { show(2, { project: existing, events: ['Project found, reading it now'] }); follow(existing); } else show(1, {});
 }
 
 /** Pure: project tiles. */

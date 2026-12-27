@@ -35,3 +35,11 @@ burst of saves becomes one re-scan. Adding or archiving a project wakes it too. 
 ## Benchmark
 `python -m eval.bench.run_bench --auto-label --prove 1` scans 31 public repositories pinned to exact commits
 (`eval/bench/repos.jsonl`) and writes plain-English results to `docs/BENCHMARK.md`.
+
+## v6: usable by someone who did not build it
+- **Ask** answers instantly from fixed rules, always starting with a verdict ("Not safe to deploy yet: 1 urgent problem in ascel."). An AI-written version replaces it only if every source it names exists; otherwise the reason is shown in the "Worked for…" line. Questions about HERMES itself get a fixed answer.
+- **Deploy badge** (Fix before deploy / Caution / Safe to deploy) with a one-line reason, computed once (`app/agents/status.py`) and shown on Today, Projects, the project page and in Ask. Unreached flaws and build-tool problems never block a deploy.
+- **Cards** for many packages say the one action ("Run npm audit fix: updates 22 packages your build tools use"), show at most 3 names, and fold the rest under "Show all packages". "Copy command" copies only the command. "Will updating break anything?" shows a real fix-test result or release-note evidence instead of a generic warning.
+- **Menu**: Today · Projects · Ask · Radar · Activity · Tech news. Grouped pages appear as tabs; every old page is one click away.
+- **First run**: an empty HERMES shows a 3-step welcome (pick folder → live reading progress → deploy badge and what to do).
+- **User test script**: `docs/USER_TEST.md`.
