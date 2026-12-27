@@ -370,6 +370,7 @@ def ensure_test_servers():
     else:
         # Start our own backend
         backend_env = os.environ.copy()
+        backend_env["HERMES_SYNC"] = "0"  # E2E checks the UI on a fixed DB; the background Synchronizer must not compete for CPU or write state
         proc = subprocess.Popen([sys.executable, "-m", "app.api.server", "--port", str(API_PORT)], env=backend_env, **popen_kwargs)
         spawned_processes.append(("backend", proc))
         start = time.time()
