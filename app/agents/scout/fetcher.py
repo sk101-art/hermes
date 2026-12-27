@@ -150,6 +150,40 @@ def fetch_pypi_advisories(
         return None
 
 
+def fetch_npm_audit_from_ranges(project_dir: str | Path, timeout_s: float = 180.0) -> Optional[Signal]:
+    """No package-lock.json in the repo: resolve the versions a fresh ``npm install`` would pick, in a private
+    temp folder (lockfile only, no install scripts, the project folder is never touched), then audit that.
+
+    Returns None if npm is missing or resolution fails, so the caller can report the check as not done."""
+    import shutil as _sh
+    import tempfile as _tf
+
+    src = Path(project_dir) / "package.json"
+    if not src.exists() or not _sh.which("npm"):
+        return None
+    tmp = Path(_tf.mkdtemp(prefix="hermes-npm-"))
+    try:
+        _sh.copy(src, tmp / "package.json")
+        for extra in (".npmrc",):
+            if (Path(project_dir) / extra).exists():
+                _sh.copy(Path(project_dir) / extra, tmp / extra)
+        r = subprocess.run(["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund",
+                            "--legacy-peer-deps"], cwd=str(tmp), capture_output=True, text=True, timeout=timeout_s,
+                           shell=(os.name == "nt"))
+        if r.returncode != 0 or not (tmp / "package-lock.json").exists():
+            return None
+        sig = fetch_npm_audit(tmp, timeout_s=timeout_s)
+        if sig is None:
+            return None
+        sig.payload["generated_lock"] = json.loads((tmp / "package-lock.json").read_text(encoding="utf-8"))
+        sig.payload["resolved_from_ranges"] = True
+        return sig
+    except Exception:
+        return None
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+
+
 def fetch_npm_audit(project_dir: str | Path, timeout_s: float = 60.0) -> Optional[Signal]:
     """Run ``npm audit --json`` inside ``project_dir`` and return structured vulnerabilities."""
     p = Path(project_dir)

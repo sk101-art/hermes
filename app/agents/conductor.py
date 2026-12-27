@@ -50,6 +50,7 @@ from app.agents.guardian.reach import reach
 from app.agents.scout.fetcher import (
     HttpCache,
     fetch_npm_audit,
+    fetch_npm_audit_from_ranges,
     fetch_osv_vuln_detail,
     fetch_pypi_advisories,
 )
@@ -198,11 +199,25 @@ def run_pipeline(
                     sig["pypi"][f"{name}:{tag}"] = s
             for sp in dossier.subprojects:
                 sp_dir = root if sp.path == "." else root / sp.path
-                if sp.role == "example" or not (sp_dir / "package-lock.json").exists():
+                if sp.role == "example" or not (sp_dir / "package.json").exists():
                     continue
-                s = fetch_npm_audit(sp_dir)
+                if (sp_dir / "package-lock.json").exists():
+                    s = fetch_npm_audit(sp_dir)
+                    if s is None:
+                        failed.append(f"npm_audit:{sp.path} (failed or timed out)")
+                    else:
+                        sig["npm"].append((sp, sp_dir, s))
+                    continue
+                try:
+                    pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore"))
+                except Exception:
+                    pj = {}
+                if not (pj.get("dependencies") or pj.get("devDependencies")):
+                    continue
+                # No lockfile: never report "nothing found" without checking. Resolve versions like a fresh install would.
+                s = fetch_npm_audit_from_ranges(sp_dir) if use_network else None
                 if s is None:
-                    failed.append(f"npm_audit:{sp.path} (failed or timed out)")
+                    failed.append(f"npm:{sp.path} (no package-lock.json and versions could not be resolved, so JavaScript security was NOT checked)")
                 else:
                     sig["npm"].append((sp, sp_dir, s))
             poms = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
@@ -277,9 +292,10 @@ def run_pipeline(
             for sp, sp_dir, sig in signals["npm"]:
                 try:
                     pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore"))
-                    lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
+                    lk = sig.payload.get("generated_lock") or json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
                 except Exception:
                     pj, lk = {}, {}
+                from_ranges = bool(sig.payload.get("resolved_from_ranges"))
                 locked = {k.split("node_modules/")[-1]: str(m.get("version")) for k, m in (lk.get("packages") or {}).items()
                           if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version")}
                 _shipped, paths = compute_shipped_npm(pj, lk)
@@ -303,6 +319,10 @@ def run_pipeline(
                         crosses_major=f.crosses_major, manifest=f"{sp.path}/package.json" if sp.path != "." else "package.json",
                         call_sites=rel_sites,
                     )
+                    if from_ranges:
+                        fnd.facts["versions_from_ranges"] = True
+                        fnd.severity_note = ((fnd.severity_note + " ") if fnd.severity_note else "") + \
+                            "This project has no package-lock.json, so HERMES checked the versions a fresh install would get today."
                     if sites:
                         all_sites = usage_sites(sp_dir, "npm", f.package)["shipped"]
                         _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites)

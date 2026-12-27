@@ -154,9 +154,14 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Di
                     finally:
                         cache.close()
                 if prove_n:
+                    from app.agents.daily import attach_patch
                     from app.agents.prover import prove_fix
 
+                    for c in sec:  # the same step the app runs, so the same cards are fixable
+                        if not c.get("patch"):
+                            attach_patch(c, str(dest))
                     row["proofs"] = []
+                    row["fixable"] = sum(1 for c in sec if c.get("patch"))
                     for c in [c for c in sec if c.get("patch")][:prove_n]:
                         p = prove_fix(dest, c)
                         row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
@@ -212,6 +217,7 @@ def summarize(results: List[Dict[str, Any]], labels: Dict[str, Dict[str, Any]]) 
         "urgent_precision": round(sum(1 for x in lab_urgent if x["true_problem"]) / len(lab_urgent), 3) if lab_urgent else None,
         "human_labelled": sum(1 for x in labels.values() if x.get("labelled_by") == "human"),
         "proofs": {v: sum(1 for p in proofs if p["verdict"] == v) for v in ("Safe to merge", "Review needed", "Breaks tests")},
+        "fixable_findings": sum(r.get("fixable", 0) for r in ok),
         "median_seconds": sorted(r["seconds"] for r in ok)[len(ok) // 2] if ok else None,
         "repos_with_unchecked_sources": sum(1 for r in ok if r.get("unchecked")),
     }
@@ -230,7 +236,8 @@ def write_report(s: Dict[str, Any], network: bool) -> None:
              f"{s['reach']['not_called']} (lowered one level), and could not be decided in {s['reach']['unknown']}.",
              f"- Accuracy of urgent findings (share that are real problems for the exact version used): {pct(s['urgent_precision'])}, "
              f"based on {s['urgent_labelled']} checked findings ({s['human_labelled']} checked by a person; the rest re-checked automatically against OSV version ranges).",
-             f"- Fix tests: {s['proofs']['Safe to merge']} safe to merge, {s['proofs']['Review needed']} need review, {s['proofs']['Breaks tests']} break tests.",
+             f"- Fix tests: {s['proofs']['Safe to merge']} safe to merge, {s['proofs']['Review needed']} need review, {s['proofs']['Breaks tests']} break tests "
+             f"(out of {s.get('fixable_findings', 0)} findings with an automatic fix).",
              f"- Typical time per repository: {s['median_seconds']} seconds.",
              f"- Repositories where some source could not be reached: {s['repos_with_unchecked_sources']} (their numbers may be low).", ""]
     if s["failed"]:
