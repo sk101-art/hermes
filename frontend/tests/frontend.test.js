@@ -626,10 +626,10 @@ test('empty state does not imply error', () => {
 
 test('offline state informs user clearly with retry action', () => {
   const rendered = renderOfflineState('http://localhost:8765', 'Err Connection Refused');
-  assert.ok(rendered.includes('Unable to Connect to HERMES API'));
+  assert.ok(rendered.includes('HERMES is not running'));
   assert.ok(rendered.includes('http://localhost:8765'));
   assert.ok(rendered.includes('Err Connection Refused'));
-  assert.ok(rendered.includes('Retry Connection'));
+  assert.ok(rendered.includes('Try again now'));
 });
 
 test('responsive shell smoke test contains landmarks', () => {
@@ -3664,7 +3664,7 @@ test('Phase 10: Empty, offline, and backend error states render with accessible 
 
   const containerOffline = createMockContainer();
   await renderTodayView(containerOffline, store);
-  assert.ok(containerOffline.innerHTML.includes('Unable to Connect to HERMES API') || containerOffline.innerHTML.includes('state-offline'));
+  assert.ok(containerOffline.innerHTML.includes('HERMES is not running') || containerOffline.innerHTML.includes('state-offline'));
 
   fetchMock = null;
 });

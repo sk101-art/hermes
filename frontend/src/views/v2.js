@@ -280,7 +280,7 @@ function goLive(container, rerender) {
   const stillHere = () => container.isConnected !== false && (typeof location === 'undefined' || tabless(location.hash) === tabless(startHash));
   const refreshChip = async () => {
     if (!stillHere()) { stop(); return; }
-    try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { /* offline: keep last */ }
+    try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { if (chip) chip.innerHTML = '<i class="is-off"></i>Not connected'; }
   };
   refreshChip();
   timer = setInterval(refreshChip, 10000);

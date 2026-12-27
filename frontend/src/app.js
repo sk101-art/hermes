@@ -91,9 +91,20 @@ export function initApp() {
 
   loadNavProjects();
   setInterval(loadNavProjects, 60000);
+  setInterval(reconnect, 3000);
 
   // Setup global shortcuts (e.g. Cmd+K / Ctrl+K for search)
   setupKeyboardShortcuts();
+}
+
+/** While the "not running" screen is up, keep trying; when HERMES answers, open the page again by itself. */
+async function reconnect() {
+  if (document.hidden || !document.querySelector('#main-content .state-offline')) return;
+  try { await api.health(); } catch { return; }
+  if (!document.querySelector('#main-content .state-offline')) return;
+  checkBackendHealth();
+  loadNavProjects();
+  window.dispatchEvent(new Event('hashchange'));
 }
 
 /** Your projects and today's verdicts in the sidebar (quietly skipped while HERMES is not running). */

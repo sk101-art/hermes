@@ -59,19 +59,17 @@ export function renderOfflineState(apiUrl = 'http://127.0.0.1:8765', errorDetail
     <div class="state-icon-wrapper">
       ${getIcon('wifiOff')}
     </div>
-    <${headingTag} class="state-title error-boundary-heading" style="font-size:var(--text-xl);margin:var(--space-2) 0;">Unable to Connect to HERMES API</${headingTag}>
+    <${headingTag} class="state-title error-boundary-heading" style="font-size:var(--text-xl);margin:var(--space-2) 0;">HERMES is not running</${headingTag}>
     <p class="state-description error-boundary-message">
-      HERMES could not establish a connection to <code>${escapeHtml(apiUrl)}</code>. 
-      Start the FastAPI backend server to load live intelligence.
+      This page is open, but the HERMES program behind it is not answering at <code>${escapeHtml(apiUrl)}</code>.
+      Double-click <b>start.bat</b> in the hermes folder and keep the window named "HERMES Backend API" open.
+      This page connects by itself as soon as HERMES is up. If it does not, the last lines in that window say why.
     </p>
     ${errorDetail ? `<p class="state-description" style="font-size:12px;color:#be4f30;background:#f7e5df;padding:6px 12px;border-radius:6px;">${escapeHtml(errorDetail)}</p>` : ''}
     <div class="state-actions error-boundary-actions">
       <button class="btn btn-secondary btn-sm btn-retry-view" id="retry-btn" data-testid="btn-retry-view">
-        ${getIcon('refresh')} Retry Connection
+        ${getIcon('refresh')} Try again now
       </button>
-      <a href="${escapeHtml(apiUrl)}/docs" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
-        ${getIcon('external')} Open API Docs
-      </a>
     </div>
   </div>`;
 }
