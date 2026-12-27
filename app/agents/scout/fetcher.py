@@ -90,6 +90,29 @@ def fetch_osv_batch(
         return None
 
 
+def fetch_osv_vuln_detail(
+    vuln_id: str,
+    cache: Optional[HttpCache] = None,
+    timeout_s: float = 6.0,
+) -> Optional[Dict[str, Any]]:
+    """Fetch full advisory record from api.osv.dev/v1/vulns/{id} for severity."""
+    key = f"osv_vuln:{vuln_id}"
+    if cache:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+    try:
+        resp = requests.get(f"https://api.osv.dev/v1/vulns/{vuln_id}", timeout=timeout_s)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        if cache:
+            cache.set(key, data, ttl_seconds=TTL_RELEASES)
+        return data
+    except Exception:
+        return None
+
+
 def strip_local_version(version: str) -> str:
     return version.split("+", 1)[0].strip()
 

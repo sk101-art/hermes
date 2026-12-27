@@ -94,7 +94,21 @@ def analyze_pypi_signal(
     all_fixed = [v.get("fixed_in") or [] for v in vulns]
     safe = min_safe_version(all_fixed, current_version=signal.version)
     cm = crosses_major(signal.version, safe)
-    action = f"upgrade {signal.subject} to >={safe}" if safe else "no fix released: pin, isolate, or replace"
+    if safe:
+        if signal.version and "+" in signal.version:
+            tag = signal.version.split("+", 1)[1]
+            if signal.subject.lower() in ("torch", "torchaudio", "torchvision") and tag.startswith("cu"):
+                action = (
+                    f"pip install {signal.subject}=={safe}+{tag} "
+                    f"--index-url https://download.pytorch.org/whl/{tag} "
+                    f"(warning: plain pip would install a CPU build)"
+                )
+            else:
+                action = f"pip install {signal.subject}=={safe}+{tag} (preserve local +{tag} build)"
+        else:
+            action = f"upgrade {signal.subject} to >={safe}"
+    else:
+        action = "no fix released: pin, isolate, or replace"
     findings: List[RiskFinding] = []
     for v in vulns:
         adv_id = str(v.get("id") or "PYPI-ADVISORY")
@@ -131,7 +145,9 @@ def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] 
         cm = False
         safe_ver = None
         action = "no fix released: pin, isolate, or replace"
-        if isinstance(fix, dict) and fix.get("version"):
+        if fix is True:
+            action = f"run `npm audit fix` (updates {pkg})"
+        elif isinstance(fix, dict) and fix.get("version"):
             fix_name = str(fix.get("name") or pkg)
             safe_ver = str(fix["version"])
             cm = bool(fix.get("isSemVerMajor", False))
@@ -139,6 +155,8 @@ def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] 
                 action = f"upgrade {fix_name} to {safe_ver} (fixes {pkg})"
             else:
                 action = f"upgrade {pkg} to {safe_ver}"
+        elif fix is False:
+            action = "no fix released: pin, isolate, or replace"
         via = meta.get("via") or []
         first_via = next((x for x in via if isinstance(x, dict)), {})
         title = str(first_via.get("title") or f"{raw_sev or 'unrated'} advisory in {pkg}")
