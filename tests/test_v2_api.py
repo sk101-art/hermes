@@ -90,3 +90,25 @@ def test_project_page_upgrade_ask_approve_dismiss(api, monkeypatch):
     assert client.post("/actions/card1/dismiss", headers=HDR).json()["ok"]
     rt = client.get("/v2/runtime").json()
     assert "llm_today" in rt and rt["batch"]["id"].startswith("batch:")
+
+
+def test_prove_endpoint_runs_in_background_and_stores_result(api, monkeypatch):
+    import time as _t
+
+    import app.agents.prover as prover
+
+    client, tmp_path, proj = api
+    _seed(tmp_path, proj)
+    monkeypatch.setattr(prover, "prove_fix", lambda root, card, progress=None, **k: (progress("Running your tests"), {
+        "ok": True, "verdict": "Safe to merge", "reason": "Passes.", "package": "next", "version": "15.5.30"})[1])
+    assert client.post("/actions/card1/prove").status_code == 400  # client header required
+    job = client.post("/actions/card1/prove", headers=HDR).json()
+    assert job["state"] in ("running", "done")
+    for _ in range(50):
+        job = client.get("/actions/card1/proof").json()
+        if job["state"] == "done":
+            break
+        _t.sleep(0.05)
+    assert job["result"]["verdict"] == "Safe to merge"
+    page = client.get("/v2/projects/proj").json()
+    assert next(c for c in page["cards"] if c["id"] == "card1")["proof"]["verdict"] == "Safe to merge"

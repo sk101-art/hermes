@@ -148,3 +148,14 @@ test('one grade everywhere and honest cell text', async () => {
   const old = renderHealthMatrix([{ project: 'g', security: 'critical', counts: {} }]);
   assert.ok(old.includes('not checked yet') && !/Fix now<\/b><span>nothing found/.test(old));
 });
+
+test('fix test result shows the verdict, before/after counts and never claims more than it ran', async () => {
+  const { renderProof, renderContractCard: card } = await import('../src/views/v2.js');
+  const ok = renderProof({ ok: true, verdict: 'Safe to merge', reason: 'Passes.', tests_before: { passed: 3, failed: 0 }, tests_after: { passed: 3, failed: 0 }, build_after: 'passed', seconds: 6.2 });
+  assert.ok(ok.includes('Safe to merge') && ok.includes('3 passed before → 3 passed after') && ok.includes('your folder was not touched') && ok.includes('v2-proofres-good'));
+  const bad = renderProof({ ok: true, verdict: 'Breaks tests', reason: '1 test fails.', tests_before: { passed: 2 }, tests_after: { passed: 1, failed: 1 }, newly_failing: ['t::a'], log_tail: 'E assert' });
+  assert.ok(bad.includes('v2-proofres-poor') && bad.includes('<code>t::a</code>') && bad.includes('See the test output'));
+  assert.equal(renderProof(null), '');
+  const c = card({ id: 'x', severity: 'high', kind: 'security', project: 'p', headline: 'h', your_project: 'y', found: 'f', why_it_matters: 'w', do_this: 'd', patch: { package: 'six' } });
+  assert.ok(c.includes('Test this fix') && c.includes('Create fix branch'));
+});

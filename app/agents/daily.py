@@ -29,7 +29,7 @@ from app.agents.store import AgentStore
 from app.llm.client import LLMClient, load_llm_env
 from app.llm.router import DailyBudgetGuard
 
-_PATCH_RE = re.compile(r"^upgrade (\S+) to >?=?\s*([0-9][\w.\-+]*)", re.I)
+_PATCH_RE = re.compile(r"^(?:upgrade|update) (\S+) to >?=?\s*([0-9][\w.\-+]*)", re.I)
 _FLOOR_RE = re.compile(r"^raise the floor in (\S+) to >=([0-9][\w.\-+]*)", re.I)
 
 

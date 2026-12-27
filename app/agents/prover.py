@@ -1,0 +1,270 @@
+"""Proven Fix: apply a card's patch to a private copy of the project and prove whether it breaks anything.
+
+Never touches the user's folder. The copy gets its own environment, no API keys, a private HOME, and the
+network is cut for the build and test steps (it is only needed to install packages). The verdict is decided
+by rules from real command results:
+
+  Safe to merge  install + build + tests pass after the change, and tests are no worse than before
+  Breaks tests   tests that passed before fail after (failing test names and log tail attached)
+  Review needed  no tests, tests already failing before, install failed, or something took too long
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from app.agents.approve import apply_patch_text
+
+SKIP = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build", ".next", "out", "coverage",
+        ".pytest_cache", ".mypy_cache", ".tox", "target"}
+SECRET_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION", re.I)
+DEAD_PROXY = "http://127.0.0.1:9"  # nothing listens here: blocks network for build/test steps
+TIMEOUT_S = int(os.environ.get("HERMES_PROOF_TIMEOUT", "600"))
+
+Runner = Callable[[List[str], Path, Dict[str, str], int], Tuple[int, str]]
+
+
+def default_runner(cmd: List[str], cwd: Path, env: Dict[str, str], timeout: int) -> Tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout,
+                           shell=(os.name == "nt" and cmd[0] in ("npm", "npx")))
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {timeout} s"
+    except FileNotFoundError as exc:
+        return 127, f"command not found: {exc}"
+
+
+def clean_env(home: Path, offline: bool) -> Dict[str, str]:
+    """Environment for every proof step: no secrets of any kind, private HOME, optional network cut."""
+    env = {k: v for k, v in os.environ.items() if not SECRET_RE.search(k) and not k.startswith(("HERMES_", "GEMINI", "OPENROUTER", "GROQ", "NVIDIA", "CEREBRAS", "TELEGRAM", "GITHUB"))}
+    env.update({"HOME": str(home), "USERPROFILE": str(home), "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+                "PYTHONDONTWRITEBYTECODE": "1", "CI": "1", "npm_config_audit": "false", "npm_config_fund": "false"})
+    if offline:
+        env.update({"HTTP_PROXY": DEAD_PROXY, "HTTPS_PROXY": DEAD_PROXY, "http_proxy": DEAD_PROXY,
+                    "https_proxy": DEAD_PROXY, "NO_PROXY": "127.0.0.1,localhost", "PIP_NO_INDEX": "1",
+                    "npm_config_offline": "true"})
+    return env
+
+
+def copy_project(src: Path, dst: Path) -> None:
+    def ignore(_d: str, names: List[str]) -> List[str]:
+        return [n for n in names if n in SKIP or n == "llm.env" or n.startswith(".env")]
+    shutil.copytree(src, dst, ignore=ignore, symlinks=False)
+
+
+def tree_hash(root: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for dp, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP)
+        for fn in sorted(files):
+            p = Path(dp) / fn
+            try:
+                st = p.stat()
+                h.update(f"{p.relative_to(root).as_posix()}:{st.st_size}:{st.st_mtime_ns}".encode())
+            except OSError:
+                pass
+    return h.hexdigest()[:16]
+
+
+# --- what to run -----------------------------------------------------------------------
+
+def plan_commands(root: Path, ecosystem: str, manifest: str) -> Dict[str, Any]:
+    """Install / build / test commands for the sub-project that owns ``manifest`` (general rules, no project names)."""
+    mdir = (root / manifest).parent if manifest else root
+    eco = (ecosystem or "").lower()
+    if eco in ("npm", "node", "javascript") or (mdir / "package.json").exists() and eco not in ("pypi", "python"):
+        pkg = {}
+        try:
+            pkg = json.loads((mdir / "package.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        scripts = pkg.get("scripts") or {}
+        test = scripts.get("test", "")
+        has_test = bool(test) and "no test specified" not in test
+        has_lock = (mdir / "package-lock.json").exists()
+        return {"kind": "node", "cwd": mdir,
+                "install": ["npm", "ci" if has_lock else "install", "--ignore-scripts", "--no-audit", "--no-fund"],
+                "build": ["npm", "run", "build"] if "build" in scripts else None,
+                "test": ["npm", "test", "--silent"] if has_test else None}
+    venv_py = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    reqs = [p.name for p in sorted(mdir.glob("requirements*.txt"))]
+    has_tests = any((mdir / d).is_dir() for d in ("tests", "test")) or any(mdir.glob("test_*.py"))
+    install = [["{venv}/" + venv_py, "-m", "pip", "install", "-q", "-r", r] for r in reqs]
+    if not install and (mdir / "pyproject.toml").exists():
+        install = [["{venv}/" + venv_py, "-m", "pip", "install", "-q", "-e", "."]]
+    return {"kind": "python", "cwd": mdir, "venv_py": venv_py,
+            "install": install,
+            "build": ["{venv}/" + venv_py, "-m", "compileall", "-q", "."],
+            "test": (["{venv}/" + venv_py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--maxfail=50"] if has_tests else None),
+            "needs_pytest": has_tests}
+
+
+# --- reading results ---------------------------------------------------------------------
+
+_PY = re.compile(r"(\d+) (passed|failed|error|errors)\b")
+_FAILED_NAMES = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M)
+_NODE_PASS, _NODE_FAIL = re.compile(r"^# pass (\d+)", re.M), re.compile(r"^# fail (\d+)", re.M)
+_JEST = re.compile(r"Tests:\s+(?:(\d+) failed, )?(?:\d+ skipped, )?(\d+) passed", re.I)
+_VITEST = re.compile(r"Tests\s+(?:(\d+) failed \| )?(\d+) passed", re.I)
+
+
+def parse_tests(out: str) -> Dict[str, Any]:
+    passed = failed = None
+    if _PY.search(out or ""):
+        passed = failed = 0
+        for n, word in _PY.findall(out):
+            if word == "passed":
+                passed += int(n)
+            else:
+                failed += int(n)
+    elif _NODE_PASS.search(out or ""):
+        passed = int(_NODE_PASS.findall(out)[-1])
+        failed = int((_NODE_FAIL.findall(out) or ["0"])[-1])
+    else:
+        m = _JEST.search(out or "") or _VITEST.search(out or "")
+        if m:
+            failed, passed = int(m.group(1) or 0), int(m.group(2))
+    names = _FAILED_NAMES.findall(out or "")[:20]
+    return {"passed": passed, "failed": failed, "failed_names": names}
+
+
+def verdict(before: Dict[str, Any], after: Dict[str, Any]) -> Tuple[str, str]:
+    """Rule-based verdict word + one plain sentence explaining it."""
+    if after.get("install_rc", 0) != 0:
+        return "Review needed", "The upgraded version could not be installed in a clean copy, so HERMES could not test it."
+    if after.get("timed_out") or before.get("timed_out"):
+        return "Review needed", f"The tests took longer than {TIMEOUT_S // 60} minutes, so HERMES stopped them."
+    if after.get("build_rc", 0) != 0:
+        return "Breaks tests", "The project no longer builds after the upgrade."
+    bt, at = before.get("tests") or {}, after.get("tests") or {}
+    if at.get("passed") is None:
+        if after.get("test_cmd") is None:
+            return "Review needed", "The project has no automated tests, so only install and build were checked (both passed)."
+        return "Review needed", "The tests ran but HERMES could not read their results."
+    if bt.get("passed") is not None and (bt.get("failed") or 0) > 0 and (at.get("failed") or 0) >= (bt.get("failed") or 0):
+        newly = sorted(set(at.get("failed_names") or []) - set(bt.get("failed_names") or []))
+        if newly:
+            return "Breaks tests", f"{len(newly)} test{'s' if len(newly) != 1 else ''} that passed before now fail."
+        return "Review needed", "Some tests were already failing before the upgrade; none got worse."
+    if (at.get("failed") or 0) > 0 or (bt.get("passed") is not None and (at.get("passed") or 0) < (bt.get("passed") or 0)):
+        n = at.get('failed') or 0
+        return "Breaks tests", (f"{n} test{'s' if n != 1 else ''} {'fail' if n != 1 else 'fails'} after the upgrade." if n
+                                else "Fewer tests pass after the upgrade than before.")
+    return "Safe to merge", "Installs, builds and passes every test, the same as before."
+
+
+# --- the proof run --------------------------------------------------------------------------
+
+def _resolve(cmd: Optional[List[str]], venv: Path) -> Optional[List[str]]:
+    return [c.replace("{venv}", str(venv)) for c in cmd] if cmd else None
+
+
+def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner, progress, label: str) -> Dict[str, Any]:
+    res: Dict[str, Any] = {"install_rc": 0, "build_rc": 0, "timed_out": False}
+    online = clean_env(home, offline=False)
+    offline = clean_env(home, offline=True)
+    if plan["kind"] == "python":
+        if not venv.exists():
+            progress(f"Creating a clean Python environment ({label})")
+            rc, out = run([sys.executable, "-m", "venv", str(venv)], cwd, online, TIMEOUT_S)
+            if rc != 0:
+                res["install_rc"], res["install_log"] = rc, out[-2000:]
+                return res
+        installs = [_resolve(c, venv) for c in plan["install"]]
+        if plan.get("needs_pytest"):
+            installs.append(_resolve(["{venv}/" + plan["venv_py"], "-m", "pip", "install", "-q", "pytest"], venv))
+    else:
+        installs = [plan["install"]]
+    for cmd in installs:
+        progress(f"Installing packages ({label})")
+        rc, out = run(cmd, cwd, online, TIMEOUT_S)
+        if rc != 0:
+            res.update(install_rc=rc, install_log=out[-2000:], timed_out=rc == 124)
+            return res
+    if plan.get("build"):
+        progress(f"Building ({label}, network off)")
+        rc, out = run(_resolve(plan["build"], venv), cwd, offline, TIMEOUT_S)
+        res.update(build_rc=rc, build_log=out[-2000:])
+        if rc == 124:
+            res["timed_out"] = True
+            return res
+    res["test_cmd"] = plan.get("test")
+    if plan.get("test"):
+        progress(f"Running your tests ({label}, network off)")
+        rc, out = run(_resolve(plan["test"], venv), cwd, offline, TIMEOUT_S)
+        res.update(test_rc=rc, tests=parse_tests(out), test_log=out[-4000:], timed_out=rc == 124)
+    return res
+
+
+def prove_fix(project_root: str | Path, card: Dict[str, Any], run: Runner = default_runner,
+              progress: Callable[[str], None] = lambda _m: None) -> Dict[str, Any]:
+    patch = card.get("patch")
+    if not patch:
+        return {"ok": False, "verdict": "Review needed", "reason": "This card has no automatic fix to test."}
+    src = Path(project_root)
+    t0 = time.time()
+    before_hash = tree_hash(src)
+    tmp = Path(tempfile.mkdtemp(prefix="hermes-proof-"))
+    try:
+        work, home = tmp / "project", tmp / "home"
+        home.mkdir()
+        progress("Copying your project to a private folder")
+        copy_project(src, work)
+        facts = card.get("facts") or {}
+        plan = plan_commands(work, facts.get("ecosystem", ""), patch.get("file", ""))
+        cwd = plan["cwd"]
+        before = _phase(plan, cwd, tmp / "venv-before", home, run, progress, "before the fix")
+        target = work / patch["file"]
+        try:
+            target.write_text(apply_patch_text(target.read_text(encoding="utf-8"), patch), encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "verdict": "Review needed", "reason": f"Could not apply the fix: {exc}"}
+        if plan["kind"] == "node" and (cwd / "package-lock.json").exists():
+            progress("Updating the lockfile for the new version")
+            run(["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], cwd, clean_env(home, False), TIMEOUT_S)
+            plan = {**plan, "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]}
+        after = _phase(plan, cwd, tmp / "venv-after", home, run, progress, "after the fix")
+        word, why = verdict(before, after)
+        untouched = tree_hash(src) == before_hash
+        bt, at = before.get("tests") or {}, after.get("tests") or {}
+        return {
+            "ok": True, "verdict": word, "reason": why, "package": patch["package"], "version": patch["version"],
+            "file": patch["file"], "seconds": round(time.time() - t0, 1), "original_untouched": untouched,
+            "tests_before": {"passed": bt.get("passed"), "failed": bt.get("failed")},
+            "tests_after": {"passed": at.get("passed"), "failed": at.get("failed")},
+            "newly_failing": sorted(set(at.get("failed_names") or []) - set(bt.get("failed_names") or [])),
+            "build_after": "passed" if after.get("build_rc", 0) == 0 else "failed",
+            "install_after": "passed" if after.get("install_rc", 0) == 0 else "failed",
+            "log_tail": (after.get("test_log") or after.get("build_log") or after.get("install_log") or "")[-3000:],
+            "commands": {"install": plan["install"], "build": plan.get("build"), "test": plan.get("test")},
+        }
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def report_markdown(card: Dict[str, Any], proof: Dict[str, Any]) -> str:
+    """Plain-English proof report used as the fix branch's commit body / pull request description."""
+    tb, ta = proof.get("tests_before") or {}, proof.get("tests_after") or {}
+    def t(x):
+        return "no tests" if x.get("passed") is None else f"{x['passed']} passed, {x.get('failed') or 0} failed"
+    lines = [f"Update {proof.get('package')} to {proof.get('version')}", "",
+             f"Why: {card.get('headline', '')}. {card.get('why_it_matters', '')}", "",
+             f"Verdict: {proof.get('verdict')}: {proof.get('reason')}",
+             f"Tests: {t(tb)} before, {t(ta)} after", f"Build after the change: {proof.get('build_after')}",
+             "Checked by HERMES in a private copy with no API keys and the network turned off for build and tests."]
+    if proof.get("newly_failing"):
+        lines += ["", "Tests that now fail:"] + [f"- {n}" for n in proof["newly_failing"]]
+    for e in (card.get("evidence") or [])[:4]:
+        lines.append(f"Source: {e.get('title', '')} {e.get('url', '')}")
+    return "\n".join(lines)

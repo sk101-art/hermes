@@ -45,6 +45,21 @@ export function renderProofTrail(c) {
   return `<details class="v2-proof"><summary>How HERMES checked this</summary><ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>`;
 }
 
+const VERDICT_TONE = { 'Safe to merge': 'good', 'Review needed': 'fair', 'Breaks tests': 'poor' };
+
+/** Pure: result of testing a card's fix in a private copy of the project. */
+export function renderProof(p) {
+  if (!p) return '';
+  const t = (x) => (!x || x.passed === null || x.passed === undefined ? 'no tests' : `${x.passed} passed${x.failed ? `, ${x.failed} failed` : ''}`);
+  const tone = VERDICT_TONE[p.verdict] || 'fair';
+  return `<div class="v2-proofres v2-proofres-${tone}" role="status">
+    <p><b class="v2-verdict">${escapeHtml(p.verdict || 'Review needed')}</b> ${escapeHtml(p.reason || '')}</p>
+    ${p.ok ? `<p class="v2-muted">Tests: ${escapeHtml(t(p.tests_before))} before → ${escapeHtml(t(p.tests_after))} after · build ${escapeHtml(p.build_after || '')} · ${escapeHtml(String(p.seconds || ''))} s · your folder was not touched</p>` : ''}
+    ${ensureArray(p.newly_failing).length ? `<p>Now failing: ${ensureArray(p.newly_failing).map((n) => `<code>${escapeHtml(n)}</code>`).join(' ')}</p>` : ''}
+    ${p.log_tail ? `<details><summary>See the test output</summary><pre class="v2-log">${escapeHtml(p.log_tail)}</pre></details>` : ''}
+  </div>`;
+}
+
 /** Pure: one contract card. */
 export function renderContractCard(c, { compact = false, index = 0 } = {}) {
   const sev = ['critical', 'high', 'plan', 'fyi'].includes(c.severity) ? c.severity : 'plan';
@@ -52,7 +67,8 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
   const sites = [...new Set(ensureArray(c.call_sites).map((x) => String(x)))].filter((x) => !String(c.why_it_matters || '').includes(x.split(':')[0])).slice(0, 4).map((s) => `<code>${escapeHtml(s)}</code>`).join(' ');
   const since = relDays(c.first_seen);
   const actions = compact ? '' : `<div class="v2-card-actions">
-      ${c.patch ? `<button class="btn btn-primary v2-approve" data-card="${escapeHtml(c.id)}" type="button">Create fix branch</button>` : ''}
+      ${c.patch ? `<button class="btn btn-secondary v2-prove" data-card="${escapeHtml(c.id)}" type="button">${c.proof ? 'Test the fix again' : 'Test this fix'}</button>
+      <button class="btn btn-primary v2-approve" data-card="${escapeHtml(c.id)}" type="button">Create fix branch</button>` : ''}
       <button class="btn btn-secondary v2-copy" data-copy="${escapeHtml(c.do_this)}" type="button">Copy action</button>
       <button class="btn btn-ghost v2-dismiss" data-card="${escapeHtml(c.id)}" type="button">Dismiss</button>
       <span class="v2-action-status" aria-live="polite"></span>
@@ -73,6 +89,7 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
       <div><dt>Why it matters to you</dt><dd>${escapeHtml(c.why_it_matters)}${sites ? `<span class="v2-sites">${sites}</span>` : ''}</dd></div>
       <div class="v2-do"><dt>What to do</dt><dd><code class="v2-cmd">${escapeHtml(c.do_this)}</code></dd></div>
     </dl>
+    ${compact ? '' : `<div class="v2-proof-slot" data-card="${escapeHtml(c.id)}">${renderProof(c.proof)}</div>`}
     ${compact ? '' : renderProofTrail(c)}
     ${evidence ? `<details class="v2-evidence"><summary>Sources (${ensureArray(c.evidence).length})</summary><ul>${evidence}</ul></details>` : ''}
     ${actions}
@@ -118,6 +135,28 @@ export function renderBriefBody(b) {
 }
 
 function bindCardActions(root, onChange) {
+  root.querySelectorAll('.v2-prove').forEach((btn) => btn.addEventListener('click', async () => {
+    const id = btn.getAttribute('data-card');
+    const slot = root.querySelector(`.v2-proof-slot[data-card="${CSS.escape ? CSS.escape(id) : id}"]`);
+    btn.disabled = true;
+    const show = (stage) => { if (slot) slot.innerHTML = `<div class="v2-proofres v2-proofres-fair" role="status"><p><b>Testing the fix…</b> ${escapeHtml(stage || '')}</p><p class="v2-muted">HERMES copies your project to a private folder, installs the new version and runs your tests before and after. Your folder is never changed.</p></div>`; };
+    try {
+      let job = await api.proveFix(id);
+      show(job.stage);
+      while (job && job.state === 'running') {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!btn.isConnected) return;
+        job = await api.getProof(id);
+        show(job.stage);
+      }
+      if (slot) slot.innerHTML = renderProof(job && job.result);
+    } catch (e) {
+      if (slot) slot.innerHTML = renderProof({ verdict: 'Review needed', reason: `Could not start the test: ${e.message}` });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Test the fix again';
+    }
+  }));
   root.querySelectorAll('.v2-copy').forEach((btn) => btn.addEventListener('click', async () => {
     const status = btn.parentElement.querySelector('.v2-action-status');
     try { await navigator.clipboard.writeText(btn.getAttribute('data-copy')); if (status) status.textContent = 'Copied.'; } catch { if (status) status.textContent = 'Copy failed: select the text instead.'; }

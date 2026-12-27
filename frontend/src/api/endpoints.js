@@ -255,6 +255,8 @@ export const api = {
   getSyncStatus: (options = {}) => requestManager.request('/v2/sync/status', { viewKey: 'sync', ...options }),
   syncTick: (options = {}) => requestManager.request('/v2/sync/tick', { method: 'POST', body: {}, viewKey: 'sync', timeoutMs: 300000, ...options }),
   approveCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/approve`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
+  proveFix: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/prove`, { method: 'POST', body: {}, viewKey: 'proof', ...options }),
+  getProof: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/proof`, { viewKey: `proof-${cardId}`, ...options }),
   dismissCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/dismiss`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
 };
 

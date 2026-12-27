@@ -32,7 +32,7 @@ def apply_patch_text(text: str, patch: Dict[str, Any]) -> str:
     return new
 
 
-def create_fix_branch(project_root: str | Path, card: Dict[str, Any]) -> Dict[str, Any]:
+def create_fix_branch(project_root: str | Path, card: Dict[str, Any], proof: Dict[str, Any] | None = None) -> Dict[str, Any]:
     patch = card.get("patch")
     if not patch:
         return {"ok": False, "error": "this card has no automatic patch"}
@@ -53,11 +53,16 @@ def create_fix_branch(project_root: str | Path, card: Dict[str, Any]) -> Dict[st
         target.write_text(apply_patch_text(target.read_text(encoding="utf-8"), patch), encoding="utf-8")
         _git(wt, "add", patch["file"])
         msg = f"chore(deps): {patch['package']} to {patch['version']} (HERMES card {card.get('id')})"
+        if proof and proof.get("ok"):
+            from app.agents.prover import report_markdown
+
+            msg += "\n\n" + report_markdown(card, proof)
         c = _git(wt, "-c", "user.name=HERMES", "-c", "user.email=hermes@localhost", "commit", "-m", msg)
         if c.returncode != 0:
             _git(root, "branch", "-D", branch)
             return {"ok": False, "error": c.stderr.strip()[:300] or c.stdout.strip()[:300]}
-        return {"ok": True, "branch": branch, "file": patch["file"], "note": "local branch only; nothing was pushed"}
+        return {"ok": True, "branch": branch, "file": patch["file"], "verdict": (proof or {}).get("verdict"),
+                "note": "local branch only; nothing was pushed"}
     except ValueError as exc:
         _git(root, "branch", "-D", branch)
         return {"ok": False, "error": str(exc)}

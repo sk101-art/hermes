@@ -4,6 +4,7 @@ All v2 state lives in ``agents.db`` / ``cache.db`` next to the operational DB
 (never in the immutable ``data/tech_intel.db``)."""
 from __future__ import annotations
 
+import json
 import os
 import threading
 import uuid
@@ -133,6 +134,8 @@ def brief_today():
                     c["first_seen"] = open_ids[c["id"]].get("first_seen")
                     c["status"] = open_ids[c["id"]].get("status")
                     c["patch"] = open_ids[c["id"]].get("patch")
+                    if c["patch"]:
+                        c["proof"] = _load_proof(store, c)
         return b
     finally:
         store.close()
@@ -161,7 +164,11 @@ def v2_project(name: str):
         rejected = [m for m in store.matches_for(name) if m.get("rejected")]
         metas = store.metas_for(name)
         _annotate_health(d, store.open_cards(name))
-        return {"dossier": d, "cards": sorted(store.open_cards(name), key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
+        pcards = store.open_cards(name)
+        for c in pcards:
+            if c.get("patch"):
+                c["proof"] = _load_proof(store, c)
+        return {"dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
                 "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:
@@ -338,12 +345,85 @@ def approve_action(card_id: str, request: Request):
         root = roots.get(card["project"])
         if not root:
             raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
-        res = create_fix_branch(root, card)
+        proof = _load_proof(store, card)
+        res = create_fix_branch(root, card, proof=proof)
         store.record_approval(card_id, card["project"], "created" if res.get("ok") else "failed",
                               res.get("branch"), res.get("error") or res.get("note") or "")
         if res.get("ok"):
             store.set_card_status(card_id, "approved")
         return res
+    finally:
+        store.close()
+
+
+_PROOFS: Dict[str, Dict[str, Any]] = {}
+_PROOF_LOCK = threading.Lock()
+
+
+def _load_proof(store, card: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    f = store.get_fact(card["project"], f"proof:{card['id']}")
+    try:
+        return json.loads(f["note"]) if f.get("note") else None
+    except ValueError:
+        return None
+
+
+@router.post("/actions/{card_id}/prove", summary="Test the card's fix in a private copy of the project (never touches your folder)")
+def prove_action(card_id: str, request: Request):
+    require_loopback(request)
+    require_client_header(request)
+    from app.agents.daily import list_projects
+    from app.agents.prover import prove_fix
+
+    store = _store()
+    try:
+        card = store.get_card(card_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="card not found")
+        if not card.get("patch"):
+            raise HTTPException(status_code=422, detail="This card has no automatic fix to test.")
+        root = dict(list_projects(_paths()["db"])).get(card["project"])
+        if not root:
+            raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
+    finally:
+        store.close()
+    with _PROOF_LOCK:
+        job = _PROOFS.get(card_id)
+        if job and job["state"] == "running":
+            return job
+        job = _PROOFS[card_id] = {"card_id": card_id, "state": "running", "stage": "Starting", "result": None}
+
+    def work():
+        st = _store()
+        try:
+            def progress(msg: str) -> None:
+                job["stage"] = msg
+                st.add_sync_event(card["project"], "proof", f"Testing the fix for {card['patch']['package']}: {msg}.")
+            res = prove_fix(root, card, progress=progress)
+            job.update(state="done", stage="Finished", result=res)
+            st.put_fact(card["project"], f"proof:{card_id}", note=json.dumps(res), computed_at=datetime.now(timezone.utc).isoformat())
+            st.add_sync_event(card["project"], "proof", f"Fix for {card['patch']['package']} tested: {res.get('verdict')}. {res.get('reason', '')}")
+        except Exception as exc:  # report, never crash the server
+            job.update(state="done", stage="Finished", result={"ok": False, "verdict": "Review needed", "reason": f"The test run failed: {type(exc).__name__}"})
+        finally:
+            st.close()
+
+    threading.Thread(target=work, daemon=True, name=f"hermes-proof-{card_id}").start()
+    return job
+
+
+@router.get("/actions/{card_id}/proof", summary="Progress or result of a fix test")
+def proof_status(card_id: str):
+    job = _PROOFS.get(card_id)
+    if job:
+        return job
+    store = _store()
+    try:
+        card = store.get_card(card_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="card not found")
+        res = _load_proof(store, card)
+        return {"card_id": card_id, "state": "done" if res else "none", "stage": "", "result": res}
     finally:
         store.close()
 

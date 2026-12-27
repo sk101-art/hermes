@@ -312,3 +312,12 @@
 .hq-composer { position: sticky; bottom: 0; display: flex; gap: var(--space-2); align-items: flex-end; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: 18px; background: var(--bg-panel); box-shadow: 0 8px 24px rgba(80,60,20,.10); }
 .hq-composer textarea { flex: 1; border: 0 !important; box-shadow: none !important; padding: 6px 4px; resize: none; background: transparent; font: inherit; min-height: 28px; max-height: 160px; outline: none; }
 .hq-foot { text-align: center; font-size: var(--text-xs); margin-top: var(--space-2); }
+
+/* Proven Fix result */
+.v2-proofres { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.v2-proofres p { margin: 0 0 var(--space-1); }
+.v2-proofres-good { background: #e9f6ee; border-color: #9fd3b2; }
+.v2-proofres-fair { background: #fbf3e0; border-color: #e5c98a; }
+.v2-proofres-poor { background: #fbe9e7; border-color: #e3a49c; }
+.v2-verdict { margin-right: var(--space-2); }
+.v2-log { max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: #fffdf7; padding: var(--space-2); border-radius: var(--radius-sm); }
