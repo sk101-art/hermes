@@ -52,6 +52,48 @@ class HttpCache:
         self.conn.close()
 
 
+TTL_ADVISORIES = 6 * 3600
+TTL_RELEASES = 12 * 3600
+TTL_SIMILAR = 7 * 24 * 3600
+
+
+def fetch_osv_batch(
+    packages: List[Dict[str, str]],
+    cache: Optional[HttpCache] = None,
+    timeout_s: float = 10.0,
+) -> Optional[List[Dict[str, Any]]]:
+    """Query OSV querybatch for PyPI / npm / Maven packages.
+
+    Each entry: {"ecosystem": "PyPI"|"npm"|"Maven", "name": "...", "version": "..."}.
+    Returns None if api.osv.dev is unreachable so callers can fall back to PyPI.
+    """
+    if not packages:
+        return []
+    key = "osv_batch:" + json.dumps(packages, sort_keys=True)
+    if cache:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+    try:
+        resp = requests.post(
+            "https://api.osv.dev/v1/querybatch",
+            json={"queries": [{"package": {"name": p["name"], "ecosystem": p["ecosystem"]}, "version": p["version"]} for p in packages]},
+            timeout=timeout_s,
+        )
+        if resp.status_code != 200:
+            return None
+        results = resp.json().get("results") or []
+        if cache:
+            cache.set(key, results, ttl_seconds=TTL_ADVISORIES)
+        return results
+    except Exception:
+        return None
+
+
+def strip_local_version(version: str) -> str:
+    return version.split("+", 1)[0].strip()
+
+
 def fetch_pypi_advisories(
     package: str,
     version: str,
@@ -59,8 +101,9 @@ def fetch_pypi_advisories(
     timeout_s: float = 8.0,
 ) -> Optional[Signal]:
     """Fetch OSV advisories from PyPI JSON API (fallback when api.osv.dev is blocked)."""
-    url = f"https://pypi.org/pypi/{package}/{version}/json"
-    cache_key = f"pypi:{package}=={version}"
+    clean_ver = strip_local_version(version)
+    url = f"https://pypi.org/pypi/{package}/{clean_ver}/json"
+    cache_key = f"pypi:{package}=={clean_ver}"
     if cache:
         hit = cache.get(cache_key)
         if hit is not None:

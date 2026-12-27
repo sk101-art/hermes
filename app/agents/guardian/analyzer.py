@@ -2,51 +2,99 @@
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Literal, Optional, Tuple
+from typing import Dict, Iterable, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.agents.scout.fetcher import Signal
+
+_PRERELEASE_RE = re.compile(r"(rc|alpha|beta|dev|a\d+|b\d+|post)", re.I)
 
 
 class RiskFinding(BaseModel):
     package: str
-    ecosystem: Literal["pypi", "npm"]
+    ecosystem: Literal["pypi", "npm", "maven"]
     checked_version: Optional[str] = None
     version_kind: Literal["installed", "locked", "floor"] = "floor"
-    severity: Literal["critical", "high", "plan", "fyi"] = "high"
+    severity: Literal["critical", "high", "plan", "fyi", "unrated", "unverified"] = "unrated"
     advisory_id: str
     summary: str
     safe_version: Optional[str] = None
+    crosses_major: bool = False
+    action: Optional[str] = None
     source_url: Optional[str] = None
     source: str
     direct: bool = True
 
 
 def _ver_key(ver: str) -> Tuple[int, ...]:
-    nums = [int(n) for n in re.findall(r"\d+", ver)]
+    base = ver.split("+", 1)[0]
+    nums = [int(n) for n in re.findall(r"\d+", base)]
     return tuple(nums[:4]) if nums else (0,)
 
 
-def min_safe_version(fixed_in_lists: Iterable[Iterable[str]]) -> Optional[str]:
-    """Return the lowest version covering every advisory's fixed_in list, or None."""
+def _is_final(ver: str) -> bool:
+    return not bool(_PRERELEASE_RE.search(ver))
+
+
+def crosses_major(current: Optional[str], safe: Optional[str]) -> bool:
+    if not current or not safe:
+        return False
+    c_parts = _ver_key(current)
+    s_parts = _ver_key(safe)
+    return bool(c_parts and s_parts and s_parts[0] > c_parts[0])
+
+
+def min_safe_version(
+    fixed_in_lists: Iterable[Iterable[str]],
+    current_version: Optional[str] = None,
+) -> Optional[str]:
+    """Return the lowest final-release version covering every advisory's fixed_in list.
+
+    Prefers a fix within the current major version when one exists; otherwise falls
+    back to the lowest final fix in a higher major.
+    """
+    cur_major = _ver_key(current_version)[0] if current_version else None
     per_adv: List[str] = []
     for fixes in fixed_in_lists:
-        clean = [str(f).strip() for f in fixes if str(f).strip()]
-        if not clean:
+        finals = [str(f).strip() for f in fixes if str(f).strip() and _is_final(str(f).strip())]
+        if not finals:
             continue
-        per_adv.append(max(clean, key=_ver_key))
+        if cur_major is not None:
+            same_major = [f for f in finals if _ver_key(f)[0] == cur_major]
+            if same_major:
+                per_adv.append(min(same_major, key=_ver_key))
+                continue
+        per_adv.append(min(finals, key=_ver_key))
     if not per_adv:
         return None
     return max(per_adv, key=_ver_key)
 
 
-def analyze_pypi_signal(signal: Signal, version_kind: Literal["installed", "locked", "floor"] = "floor") -> List[RiskFinding]:
+def _severity_from_advisory(v: Dict) -> Literal["critical", "high", "plan", "fyi", "unrated"]:
+    db_sev = str((v.get("database_specific") or {}).get("severity") or v.get("severity") or "").upper()
+    if "CRITICAL" in db_sev:
+        return "critical"
+    if "HIGH" in db_sev:
+        return "high"
+    if "MODERATE" in db_sev or "MEDIUM" in db_sev:
+        return "plan"
+    if "LOW" in db_sev:
+        return "fyi"
+    return "unrated"
+
+
+def analyze_pypi_signal(
+    signal: Signal,
+    version_kind: Literal["installed", "locked", "floor"] = "floor",
+) -> List[RiskFinding]:
     vulns = signal.payload.get("vulnerabilities") or []
     if not vulns:
         return []
     all_fixed = [v.get("fixed_in") or [] for v in vulns]
-    safe = min_safe_version(all_fixed)
+    safe = min_safe_version(all_fixed, current_version=signal.version)
+    cm = crosses_major(signal.version, safe)
+    action = f"upgrade {signal.subject} to >={safe}" if safe else "no fix released: pin, isolate, or replace"
     findings: List[RiskFinding] = []
     for v in vulns:
         adv_id = str(v.get("id") or "PYPI-ADVISORY")
@@ -56,10 +104,12 @@ def analyze_pypi_signal(signal: Signal, version_kind: Literal["installed", "lock
             ecosystem="pypi",
             checked_version=signal.version,
             version_kind=version_kind,
-            severity="high",
+            severity=_severity_from_advisory(v),
             advisory_id=adv_id,
             summary=summary,
             safe_version=safe,
+            crosses_major=cm,
+            action=action,
             source_url=v.get("link") or signal.url,
             source="pypi",
             direct=True,
@@ -67,31 +117,45 @@ def analyze_pypi_signal(signal: Signal, version_kind: Literal["installed", "lock
     return findings
 
 
-def analyze_npm_audit(signal: Signal) -> List[RiskFinding]:
+def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] = None) -> List[RiskFinding]:
     vulns = signal.payload.get("vulnerabilities") or {}
+    locked = locked_versions or {}
     findings: List[RiskFinding] = []
     sev_map = {"critical": "critical", "high": "high", "moderate": "plan", "low": "fyi"}
     for pkg, meta in vulns.items():
         if not isinstance(meta, dict):
             continue
-        raw_sev = str(meta.get("severity") or "moderate").lower()
+        raw_sev = str(meta.get("severity") or "").lower()
         fix = meta.get("fixAvailable")
-        safe_ver = fix.get("version") if isinstance(fix, dict) and fix.get("version") else None
+        is_direct = bool(meta.get("isDirect", False))
+        cm = False
+        safe_ver = None
+        action = "no fix released: pin, isolate, or replace"
+        if isinstance(fix, dict) and fix.get("version"):
+            fix_name = str(fix.get("name") or pkg)
+            safe_ver = str(fix["version"])
+            cm = bool(fix.get("isSemVerMajor", False))
+            if fix_name != pkg:
+                action = f"upgrade {fix_name} to {safe_ver} (fixes {pkg})"
+            else:
+                action = f"upgrade {pkg} to {safe_ver}"
         via = meta.get("via") or []
         first_via = next((x for x in via if isinstance(x, dict)), {})
-        title = str(first_via.get("title") or f"{raw_sev} advisory in {pkg}")
+        title = str(first_via.get("title") or f"{raw_sev or 'unrated'} advisory in {pkg}")
         url = first_via.get("url")
         findings.append(RiskFinding(
             package=pkg,
             ecosystem="npm",
-            checked_version=str(meta.get("range") or "") or None,
+            checked_version=locked.get(pkg) or str(meta.get("range") or "") or None,
             version_kind="locked",
-            severity=sev_map.get(raw_sev, "plan"),
+            severity=sev_map.get(raw_sev, "unrated"),
             advisory_id=str(first_via.get("source") or f"NPM-{pkg}"),
             summary=title[:240],
-            safe_version=str(safe_ver) if safe_ver else None,
+            safe_version=safe_ver,
+            crosses_major=cm,
+            action=action,
             source_url=str(url) if url else None,
             source="npm_audit",
-            direct=bool(meta.get("isDirect", False)),
+            direct=is_direct,
         ))
     return findings
