@@ -208,6 +208,7 @@ def run_pipeline(
                     "why_it_matters": f"{reach} — {f.summary}",
                     "reason": reason,
                     "reach": reach,
+                    "is_shipped": is_shipped,
                 })
                 flagged_pkgs.append(f.package)
 
@@ -247,16 +248,18 @@ def run_pipeline(
                 })
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
-        # Merge cards sharing the same normalised action AND shipped/dev status.
+        # Merge cards sharing the same normalised action AND shipped/dev status (single source of truth).
         import re as _re
         merged_cards: Dict[tuple[str, bool], Dict[str, Any]] = {}
         for c in cards:
             act_key = _re.sub(r"\s*\([^)]*\)", "", c["action"]).strip().lower()
-            is_dev = c.get("reason") == "build/test tool, not shipped"
-            key = (act_key, is_dev)
-            tagged = f"{c['title']} [{c['severity']}]"
+            is_ship = bool(c.get("is_shipped", True))
+            key = (act_key, is_ship)
+            reach_tag = f" ({c['reach']})" if c.get("reach") else ""
+            tagged = f"{c['title']} [{c['severity']}]{reach_tag}"
             if key not in merged_cards:
                 merged_cards[key] = dict(c)
+                merged_cards[key]["is_shipped"] = is_ship
                 merged_cards[key]["action"] = _re.sub(r"\s*\(fixes [^)]*\)", "", _re.sub(r"\s*\(updates [^)]*\)", "", c["action"])).strip()
                 merged_cards[key]["title"] = tagged
                 merged_cards[key]["evidence"] = list(c.get("evidence") or [])
@@ -269,7 +272,12 @@ def run_pipeline(
                 for ev in c.get("evidence") or []:
                     if ev not in existing["evidence"]:
                         existing["evidence"].append(ev)
+        # Dev cap applied after merging: no dev card may exceed plan.
         cards = list(merged_cards.values())
+        for c in cards:
+            if not c.get("is_shipped", True) and c["severity"] in ("critical", "high"):
+                c["severity"] = "plan"
+                c["reason"] = "build/test tool, not shipped"
         cards.sort(key=lambda c: (sev_rank.get(c["severity"], 9), -len(c.get("call_sites") or [])))
         sev_counts = Counter(c["severity"] for c in cards)
         store.record_step(
