@@ -24,18 +24,12 @@
 - **data/runtime** (`data/runtime`) — worker
 
 ## Capabilities
-- AgentStore: Agent class AgentStore *(source: `app/agents/store.py:60`)*
-- Dependency: Agent class Dependency *(source: `app/agents/cartographer/models.py:9`)*
-- SubProject: Agent class SubProject *(source: `app/agents/cartographer/models.py:21`)*
-- Component: Agent class Component *(source: `app/agents/cartographer/models.py:29`)*
-- CapabilityItem: Agent class CapabilityItem *(source: `app/agents/cartographer/models.py:35`)*
-- FlowEdge: Agent class FlowEdge *(source: `app/agents/cartographer/models.py:40`)*
-- ModuleSummary: Agent class ModuleSummary *(source: `app/agents/cartographer/models.py:46`)*
-- ProjectDossier: Agent class ProjectDossier *(source: `app/agents/cartographer/models.py:53`)*
-- RiskFinding: Agent class RiskFinding *(source: `app/agents/guardian/analyzer.py:14`)*
-- Signal: Agent class Signal *(source: `app/agents/scout/fetcher.py:16`)*
+- /projects endpoints (8 routes: GET /projects, GET /projects/{project_id}, GET /projects/{project_id}/intelligence, ...) *(source: `app/api/routes.py:362`)*
+- /local endpoints (6 routes: POST /local/session, POST /local/folder-selection, GET /local/folder-approvals, ...) *(source: `app/api/routes.py:629`)*
+- /runtime endpoints (5 routes: GET /runtime, GET /runtime/overview, GET /runtime/failures, ...) *(source: `app/api/routes.py:170`)*
+- / endpoints (1 routes: GET /) *(source: `app/api/server.py:56`)*
+- AgentStore: methods: close, start_run, finish_run *(source: `app/agents/store.py:60`)*
 - HttpCache: SQLite TTL cache in data/cache.db (never touches data/tech_intel.db). *(source: `app/agents/scout/fetcher.py:26`)*
-- HTTP endpoint GET /health *(source: `app/api/routes.py:120`)*
 
 ## Data flow
 ```mermaid

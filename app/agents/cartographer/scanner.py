@@ -326,11 +326,26 @@ _SPRING_ROUTE_RE = re.compile(r"@(Get|Post|Put|Delete|Request)Mapping\(\s*(?:val
 _ARGPARSE_DESC_RE = re.compile(r"ArgumentParser\([^)]*description\s*=\s*[\"']([^\"']+)[\"']", re.S)
 
 
+_DATA_BASES = {"BaseModel", "TypedDict", "Enum", "IntEnum", "StrEnum", "NamedTuple"}
+
+
+def _is_data_class(node: ast.ClassDef) -> bool:
+    for base in node.bases:
+        bname = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else "")
+        if bname in _DATA_BASES:
+            return True
+    for dec in node.decorator_list:
+        dname = dec.id if isinstance(dec, ast.Name) else (dec.attr if isinstance(dec, ast.Attribute) else "")
+        if dname == "dataclass":
+            return True
+    return False
+
+
 def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[str], Optional[str]]:
-    caps: List[CapabilityItem] = []
+    agent_caps: List[CapabilityItem] = []
+    route_groups: Dict[Tuple[str, str], List[Tuple[str, str, int]]] = {}
     agent_names: List[str] = []
     main_doc: Optional[str] = None
-    seen_caps = set()
     for dirpath, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
         for fn in sorted(files):
@@ -357,24 +372,21 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                     try:
                         tree = ast.parse(text)
                         for node in tree.body:
-                            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
-                                agent_names.append(node.name)
+                            if isinstance(node, ast.ClassDef) and not node.name.startswith("_") and not _is_data_class(node):
+                                methods = [m.name for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name != "__init__"]
                                 doc = ast.get_docstring(node) or ""
-                                desc = _trim_sentence(doc, 100) if doc else f"Agent class {node.name}"
-                                key = f"agent:{node.name}"
-                                if key not in seen_caps and len(caps) < 12:
-                                    seen_caps.add(key)
-                                    caps.append(CapabilityItem(text=f"{node.name}: {desc}", source=f"{rel}:{node.lineno}"))
+                                if methods or doc:
+                                    agent_names.append(node.name)
+                                    desc = _trim_sentence(doc, 100) if doc else f"methods: {', '.join(methods[:3])}"
+                                    agent_caps.append(CapabilityItem(text=f"{node.name}: {desc}", source=f"{rel}:{node.lineno}"))
                     except SyntaxError:
                         pass
                 for i, line in enumerate(text.splitlines(), 1):
                     rm = _PY_ROUTE_RE.search(line)
-                    if rm and len(caps) < 12:
+                    if rm:
                         method, rpath = rm.group(1).upper(), rm.group(2)
-                        key = f"{method} {rpath}"
-                        if key not in seen_caps:
-                            seen_caps.add(key)
-                            caps.append(CapabilityItem(text=f"HTTP endpoint {method} {rpath}", source=f"{rel}:{i}"))
+                        prefix = "/" + (rpath.strip("/").split("/")[0] if rpath.strip("/") else "")
+                        route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
             elif low.endswith(".java"):
                 try:
                     text = p.read_text(encoding="utf-8", errors="ignore")
@@ -382,12 +394,30 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                     continue
                 for i, line in enumerate(text.splitlines(), 1):
                     sm = _SPRING_ROUTE_RE.search(line)
-                    if sm and len(caps) < 12:
+                    if sm:
                         method, rpath = sm.group(1).upper(), sm.group(2)
-                        key = f"SPRING {method} {rpath}"
-                        if key not in seen_caps:
-                            seen_caps.add(key)
-                            caps.append(CapabilityItem(text=f"Spring endpoint {method} {rpath}", source=f"{rel}:{i}"))
+                        prefix = "/" + (rpath.strip("/").split("/")[0] if rpath.strip("/") else "")
+                        route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
+
+    caps: List[CapabilityItem] = []
+    per_file: Dict[str, int] = {}
+    for (rel, prefix), items in sorted(route_groups.items(), key=lambda kv: -len(kv[1])):
+        if per_file.get(rel, 0) >= 3 or len(caps) >= 6:
+            continue
+        sample = ", ".join(f"{m} {rp}" for m, rp, _ in items[:3])
+        if len(items) > 3:
+            sample += ", ..."
+        caps.append(CapabilityItem(
+            text=f"{prefix} endpoints ({len(items)} routes: {sample})",
+            source=f"{rel}:{items[0][2]}",
+        ))
+        per_file[rel] = per_file.get(rel, 0) + 1
+    for ac in agent_caps:
+        f = ac.source.split(":", 1)[0]
+        if per_file.get(f, 0) >= 2 or len(caps) >= 12:
+            continue
+        caps.append(ac)
+        per_file[f] = per_file.get(f, 0) + 1
     return caps, sorted(set(agent_names)), main_doc
 
 

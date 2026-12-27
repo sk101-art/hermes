@@ -23,18 +23,12 @@
 - **ui/server** (`ui/server`) — api
 
 ## Capabilities
-- Spring endpoint REQUEST /chaos *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
-- Spring endpoint GET /slow *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:53`)*
-- Spring endpoint GET /throw *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:69`)*
-- Spring endpoint GET /memory-leak *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:87`)*
-- Spring endpoint GET /memory-leak/clear *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:109`)*
-- Spring endpoint GET /deadlock *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:120`)*
-- Spring endpoint GET /deadlock/clear *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:179`)*
-- Spring endpoint GET /sql-lock *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:210`)*
-- Spring endpoint GET /exhaust-pool *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:233`)*
-- Spring endpoint GET /latency *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:284`)*
-- Spring endpoint GET /errors *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:295`)*
-- Spring endpoint GET /cpu-burn *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:306`)*
+- /memory-leak endpoints (2 routes: GET /memory-leak, GET /memory-leak/clear) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:87`)*
+- /deadlock endpoints (2 routes: GET /deadlock, GET /deadlock/clear) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:120`)*
+- /memory-leak endpoints (2 routes: GET /memory-leak, GET /memory-leak/clear) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/chaos/ChaosController.java:87`)*
+- /deadlock endpoints (2 routes: GET /deadlock, GET /deadlock/clear) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/chaos/ChaosController.java:120`)*
+- /chaos endpoints (2 routes: GET /chaos/timeout, GET /chaos/error) *(source: `laptop1/order-service/src/main/java/com/autosre/orderservice/OrderController.java:23`)*
+- /memory-leak endpoints (2 routes: GET /memory-leak, GET /memory-leak/clear) *(source: `laptop1/order-service/src/main/java/com/autosre/orderservice/chaos/ChaosController.java:87`)*
 
 ## Data flow
 ```mermaid
