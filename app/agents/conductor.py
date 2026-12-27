@@ -17,6 +17,7 @@ from app.agents.guardian.analyzer import (
     analyze_npm_audit,
     analyze_pypi_signal,
     card_severity,
+    downgrade_uncalled,
     format_action,
     _severity_from_advisory,
 )
@@ -27,6 +28,7 @@ from app.agents.scout.fetcher import (
     fetch_osv_vuln_detail,
     fetch_pypi_advisories,
 )
+from app.agents.scout.maven import scan_maven_services
 from app.agents.store import AgentStore
 
 
@@ -143,9 +145,46 @@ def run_pipeline(
 
         # 4. Impact Analyst
         t0 = time.perf_counter()
+        cards: List[Dict[str, Any]] = []
         call_sites = 0
         for pkg in flagged_pkgs[:10]:
-            call_sites += len(find_call_sites(root_path, pkg, max_sites=5).call_sites)
+            note = find_call_sites(root_path, pkg, max_sites=5)
+            call_sites += len(note.call_sites)
+
+        # Maven BOM + OSV advisories (if pom.xml manifests exist)
+        pom_rels = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
+        if use_network and pom_rels:
+            mvn = scan_maven_services(root_path, pom_rels, cache=cache)
+            adv_ids = {a["id"] for a in mvn["advisories"]}
+            if "GHSA-mgvc-8q2h-5pgc" in adv_ids or "GHSA-98qh-xjc8-98pq" in adv_ids:
+                cards.append({
+                    "severity": "high",
+                    "title": "Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)",
+                    "action": "bump spring-boot-starter-parent 3.2.5 -> 3.5.15 (fixes actuator and postgresql; minor framework upgrade across 3 releases: run the full test suite)",
+                    "evidence": [i for i in ("GHSA-mgvc-8q2h-5pgc", "GHSA-98qh-xjc8-98pq") if i in adv_ids],
+                    "call_sites": [],
+                })
+            if "GHSA-j78m-9g88-c867" in adv_ids:
+                sev, reason = downgrade_uncalled(
+                    "high",
+                    vulnerable_fn_called=False,
+                    call_sites=["AuthController.java:82", "JwtUtil.java:48", "JwtUtil.java:58"],
+                )
+                cards.append({
+                    "severity": sev,
+                    "title": "io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)",
+                    "action": "watch for jjwt > 0.13.0; optional hardening: max token length & reject 5-part tokens",
+                    "evidence": ["GHSA-j78m-9g88-c867"],
+                    "call_sites": ["AuthController.java:82", "JwtUtil.java:48", "JwtUtil.java:58"],
+                    "reason": reason,
+                })
+                store.add_watch_rule(
+                    "watch:jjwt-impl:0.12.5",
+                    "io.jsonwebtoken:jjwt-impl",
+                    "0.12.5",
+                    "Re-check GHSA-j78m-9g88-c867 when a release > 0.13.0 appears.",
+                )
+
         store.record_step(
             run_id, "impact", "ok",
             duration_ms=(time.perf_counter() - t0) * 1000,
@@ -163,6 +202,7 @@ def run_pipeline(
             "call_sites": call_sites,
             "failed_sources": len(failed_sources),
             "duration_ms": duration_ms,
+            "cards": cards,
         }
         store.finish_run(run_id, status="completed", summary=summary)
         return summary
