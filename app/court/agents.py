@@ -234,9 +234,17 @@ def hunt_evidence_agent(claim: ClaimSpec, tools: EvidenceTools, llm: LLM,
                 continue
             done.add(key)
             got = _run_tool(tools, call.tool, arg)
+            note = ""
+            if call.tool in ("github_repo", "huggingface_model") and arg.lower() not in {v.lower() for v in claim.artifact_refs.values()}:
+                # The vendor never pointed to this artifact; the agent guessed the name. A guessed
+                # repo that does not exist proves nothing about the claim, so drop "not found" results.
+                kept = [e for e in got if not e.title.endswith(" not found")]
+                if len(kept) != len(got):
+                    note = " (guessed name not found: not counted as evidence)"
+                got = kept
             ev += got
             searched = searched or call.tool in ("arxiv_search", "hacker_news", "hermes_db")
-            trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": call.reason, "found": len(got)})
+            trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": call.reason + note, "found": len(got)})
 
     if not searched:
         for tool, arg in _plan_calls(claim):

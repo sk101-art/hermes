@@ -392,3 +392,21 @@ def test_daily_stage_reports_n8n_status(tmp_path, monkeypatch):
     db = _FakeDB(tmp_path / "ops.db", [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro")])
     tools = EvidenceTools(fixtures=[fx("a", "We could not reproduce the reported 71.2% on SWE-bench Pro for Nova-7B. We got 58.4% on SWE-bench Pro.")])
     assert run_court_audit(db, llm=NoLLM(), tools=tools)["n8n"] == "disabled"
+
+
+def test_agent_guessed_missing_repo_is_not_evidence():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = EvidenceTools(http_get=lambda url, p: {"status": 404, "json": {}, "text": ""})
+    llm = _script({"tool": "github_repo", "arg": "NovaCoder/NovaCoder-7B", "reason": "maybe this repo"},
+                  {"tool": "finish", "reason": ""})
+    ev, trace = hunt_evidence_agent(claim, tools, llm)
+    assert not any(e.title.endswith(" not found") for e in ev)
+    assert "not counted" in [t for t in trace if t["tool"] == "github_repo"][0]["why"]
+
+
+def test_vendor_pointed_missing_repo_still_counts():
+    claim = extract_claims_rules("Quark-2 is fully open-source.", "Quark-2")[0]
+    claim.artifact_refs = {"github": "quark/quark-2"}
+    tools = EvidenceTools(http_get=lambda url, p: {"status": 404, "json": {}, "text": ""})
+    ev, _ = hunt_evidence_agent(claim, tools, NoLLM())
+    assert any(e.title.endswith(" not found") for e in ev)
