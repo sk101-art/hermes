@@ -37,3 +37,4 @@ __pycache__/
 config/llm.env
 data/agents.db
 data/cache.db
+eval/bench/out/
