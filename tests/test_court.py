@@ -458,3 +458,42 @@ def test_llm_can_add_skeptical_finding_rules_missed():
             "Mira-2 results used a private prompt set unavailable to others.",
             {"stance": "narrows", "quote": "Mira-2 results used a private prompt set unavailable to others."})
     assert e.stance == "narrows"
+
+
+def test_hunter_looks_up_real_names_instead_of_guessing():
+    claim = extract_claims_rules("DeepSeek-V3 outperforms DeepSeek-V2 on MMLU.", "DeepSeek-V3")[0]
+
+    def http(url, params):
+        if "search/repositories" in url:
+            return {"status": 200, "json": {"items": [{"full_name": "deepseek-ai/DeepSeek-V3", "stargazers_count": 99000}]}, "text": ""}
+        return {"status": 200, "json": {"full_name": "deepseek-ai/DeepSeek-V3", "stargazers_count": 99000, "license": {"spdx_id": "MIT"}}, "text": ""}
+
+    tools = EvidenceTools(http_get=http)
+    seen_prompts = []
+
+    def responder(role, user):
+        seen_prompts.append(user)
+        if len(seen_prompts) == 1:
+            return {"tool": "find_repo", "arg": "DeepSeek-V3", "reason": "find the real repo"}
+        if len(seen_prompts) == 2:
+            return {"tool": "github_repo", "arg": "deepseek-ai/DeepSeek-V3", "reason": "check it"}
+        return {"tool": "finish", "reason": "done"}
+
+    ev, trace = hunt_evidence_agent(claim, tools, ScriptedLLM(lambda r, u: responder(r, u)))
+    assert trace[0]["tool"] == "find_repo" and trace[0]["leads"][0].startswith("deepseek-ai/DeepSeek-V3")
+    assert "deepseek-ai/DeepSeek-V3 (99000 stars)" in seen_prompts[1]  # the lead is shown to the model
+    assert [t["tool"] for t in trace][:2] == ["find_repo", "github_repo"]
+
+
+def test_hunter_stops_after_two_refusals_in_a_row():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = _SpyTools()
+    llm = ScriptedLLM(lambda role, user: {"tool": "github_repo", "arg": "", "reason": ""})
+    _, trace = hunt_evidence_agent(claim, tools, llm, max_steps=6)
+    assert [t["tool"] for t in trace if t["by"] == "guard"][:3] == ["github_repo", "github_repo", "stop"]
+
+
+def test_empty_reason_is_recorded_honestly():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    _, trace = hunt_evidence_agent(claim, _SpyTools(), _script({"tool": "arxiv_search", "arg": "Nova-7B", "reason": ""}, {"tool": "finish", "reason": ""}))
+    assert trace[0]["why"] == "(no reason given)"

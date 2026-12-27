@@ -82,6 +82,7 @@ export function renderCourtCard(v, index = 0) {
           <code>${escapeHtml(t.tool)}${t.arg ? `(${escapeHtml(t.arg)})` : ''}</code>
           <span class="court-step-found">${t.tool === 'finish' || t.tool === 'stop' ? '' : `${Number(t.found) || 0} found`}</span>
           ${t.why ? `<small>${escapeHtml(t.why)}</small>` : ''}
+          ${ensureArray(t.leads).length ? `<small class="court-leads">found: ${ensureArray(t.leads).map((l) => escapeHtml(l)).join(' · ')}</small>` : ''}
         </li>`).join('')}</ol>` : '';
   const kind = String(claim.kind || '').replace('ClaimKind.', '').toLowerCase();
   return `

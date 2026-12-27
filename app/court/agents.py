@@ -160,7 +160,9 @@ HUNTER_SYS = (
     "huggingface_model(owner/name): weights public or gated, license. "
     "arxiv_search(query): papers. hacker_news(query): community discussion. "
     "hermes_db(query): everything HERMES already ingested. finish: stop when evidence is sufficient or searches are "
-    "exhausted. Never repeat a call. Keep queries short and specific."
+    "exhausted. find_repo(query) / find_model(query): look up REAL owner/name candidates. Never guess an owner/name: "
+    "look it up first, then check it. Never repeat a call. Keep queries short (2-4 words). "
+    "Always give a one-line reason."
 )
 _OWNER_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
 
@@ -215,11 +217,13 @@ def hunt_evidence_agent(claim: ClaimSpec, tools: EvidenceTools, llm: LLM,
     if claim.kind == ClaimKind.AVAILABILITY or tools.fixtures:
         return _dedupe(ev)[:24], trace
 
-    done, searched = set(), False
+    done, searched, refusals = set(), False, 0
     if not isinstance(llm, NoLLM):
         for _ in range(max_steps):
             seen_txt = "\n".join(f"- [{e.party}] {e.title}: {e.excerpt[:160]}" for e in _dedupe(ev)[-10:]) or "(nothing yet)"
-            steps_txt = "\n".join(f"- {t['tool']}({t['arg']}) -> {t['found']} results" for t in trace) or "(none)"
+            steps_txt = "\n".join(
+                f"- {t['tool']}({t['arg']}) -> {t['found']} results" + (f": {', '.join(t['leads'])}" if t.get("leads") else "")
+                for t in trace) or "(none)"
             call = llm.structured("evidence_hunter", HUNTER_SYS,
                                   f"CLAIM: {claim.text}\nSUBJECT: {claim.subject}\nKIND: {claim.kind.value}\n\n"
                                   f"CALLS SO FAR:\n{steps_txt}\n\nEVIDENCE SO FAR:\n{seen_txt}\n\nNext tool call?", ToolCall)
@@ -234,8 +238,20 @@ def hunt_evidence_agent(claim: ClaimSpec, tools: EvidenceTools, llm: LLM,
             if not arg or key in done or (call.tool in ("github_repo", "huggingface_model") and not _OWNER_NAME.match(arg)):
                 trace.append({"step": len(trace), "by": "guard", "tool": call.tool, "arg": arg,
                               "why": "refused: repeated, empty or malformed argument", "found": 0})
+                refusals += 1
+                if refusals >= 2:
+                    trace.append({"step": len(trace), "by": "guard", "tool": "stop", "arg": "",
+                                  "why": "two refused calls in a row: ending the search", "found": 0})
+                    break
                 continue
+            refusals = 0
             done.add(key)
+            why = call.reason.strip() or "(no reason given)"
+            if call.tool in ("find_repo", "find_model"):
+                leads = (tools.find_repos if call.tool == "find_repo" else tools.find_models)(arg)
+                trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": why,
+                              "found": len(leads), "leads": leads})
+                continue
             got = _run_tool(tools, call.tool, arg)
             note = ""
             if call.tool in ("github_repo", "huggingface_model") and arg.lower() not in {v.lower() for v in claim.artifact_refs.values()}:
@@ -247,7 +263,7 @@ def hunt_evidence_agent(claim: ClaimSpec, tools: EvidenceTools, llm: LLM,
                 got = kept
             ev += got
             searched = searched or call.tool in ("arxiv_search", "hacker_news", "hermes_db")
-            trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": call.reason + note, "found": len(got)})
+            trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": why + note, "found": len(got)})
 
     if not searched:
         for tool, arg in _plan_calls(claim):

@@ -72,3 +72,11 @@ test('agent trace shows who decided each step and escapes arguments', () => {
   assert.ok(html.includes('org/&lt;x&gt;') && !html.includes('org/<x>'));
   assert.ok(html.includes('2 found'));
 });
+
+test('lookup steps show the real names the agent found', () => {
+  const html = renderCourtCard({ ...verdict, tool_trace: [
+    { step: 0, by: 'llm', tool: 'find_repo', arg: 'DeepSeek-V3', why: 'look it up', found: 1, leads: ['deepseek-ai/DeepSeek-V3 (99000 stars)', '<b>x</b>'] },
+  ] }, 0);
+  assert.ok(html.includes('found: deepseek-ai/DeepSeek-V3 (99000 stars)'));
+  assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;') && !html.includes('<b>x</b>'));
+});

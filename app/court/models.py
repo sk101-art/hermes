@@ -90,13 +90,13 @@ class Verdict(BaseModel):
         return list(dict.fromkeys(v))
 
 
-AGENT_TOOLS = ("github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish")
+AGENT_TOOLS = ("find_repo", "find_model", "github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish")
 
 
 class ToolCall(BaseModel):
     """One decision of the Evidence Hunter agent."""
 
-    tool: Literal["github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish"]
+    tool: Literal["find_repo", "find_model", "github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish"]
     arg: str = Field("", max_length=160, description="owner/name for github_repo and huggingface_model, a search query otherwise")
     reason: str = Field("", max_length=300)
 
