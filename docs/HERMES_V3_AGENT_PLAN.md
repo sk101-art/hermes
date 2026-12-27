@@ -33,7 +33,7 @@ Model: commits Poisson 0.8/day/project (20% touch a manifest), advisories 0.15/d
 requests; conditional poll = 1; incremental re-scan = 3. Script: `eval/sim/sync_sim.py`. The win comes from
 three ideas the literature has already proven elsewhere: **early cutoff** (re-run only what an input change
 actually affects, as in Salsa and build systems), **conditional requests** (ETag/304 instead of refetching),
-and **risk-tiered cadence** (check what you ship more often than what you don't).
+and **risk tiered cadence** (check what you ship more often than what you don't).
 
 ---
 

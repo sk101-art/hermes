@@ -49,7 +49,7 @@ def simulate(policy, rng):
             else:
                 lat_code.append(2 / 60); runs += 1; req += 65; llm += 2
         runs += H * PROJECTS; req += H * PROJECTS * 65; llm += 0
-    elif policy == "synchronizer":  # proposed: watch + debounce, early cutoff, conditional polls, risk-tiered cadence
+    elif policy == "synchronizer":  # proposed: watch + debounce, early cutoff, conditional polls, risk tiered cadence
         for t, p, k in ev:
             if k == "advisory":
                 # shipped critical packages: hourly conditional check; others: every 6h
