@@ -750,8 +750,15 @@ def test_playwright_exact_route_focus_restoration(test_servers):
 
             # Click to enter dossier
             initiating_link.click()
-            page.wait_for_selector("h1", timeout=15000)
-            page.wait_for_timeout(300)
+            # The list page already has an h1, so wait for the story route and its loaded heading,
+            # not just "any h1" plus a fixed delay (that raced on slow shared CI runners).
+            page.wait_for_url("**#/story/**", timeout=15000)
+            try:
+                page.wait_for_function(
+                    "() => document.activeElement && document.activeElement.tagName === 'H1' && location.hash.includes('/story/')",
+                    timeout=10000)
+            except Exception:
+                pass
 
             # Assert dossier h1 itself receives focus
             h1_focused = page.evaluate("() => document.activeElement && document.activeElement.tagName === 'H1'")
