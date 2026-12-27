@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -327,6 +328,7 @@ class Synchronizer:
         radar_fact = store.get_fact("*", "matchmaker")
         return {
             "enabled": os.environ.get("HERMES_SYNC", "1") != "0",
+            "mode": "instant (file watcher)" if getattr(self, "watching", False) else "every few seconds",
             "brief": freshness_word((brief.get("run") or {}).get("finished_at"), PAGE_BUDGET_H["brief"], now),
             "radar": freshness_word(radar_fact.get("computed_at"), PAGE_BUDGET_H["radar"], now),
             "projects": projects,
@@ -341,16 +343,80 @@ _thread: Optional[threading.Thread] = None
 _stop = threading.Event()
 
 
+_wake = threading.Event()
+_observer = None
+WATCH_IGNORE = re.compile(r"(^|[\\/])(\.[^\\/]+|node_modules|__pycache__|venv|env|dist|build|out|coverage|target)([\\/]|$)")
+
+
+def wake(reason: str = "") -> None:
+    """Ask the Synchronizer to look right now (file saved, project added or removed)."""
+    _wake.set()
+
+
+def _start_watcher(sync: "Synchronizer") -> bool:
+    """Instant updates via OS file events when the optional ``watchdog`` package is installed; else polling only."""
+    global _observer
+    try:
+        from watchdog.events import FileSystemEventHandler
+        from watchdog.observers import Observer
+    except Exception:
+        return False
+
+    class _Handler(FileSystemEventHandler):
+        def on_any_event(self, event):  # noqa: D401
+            path = str(getattr(event, "dest_path", "") or getattr(event, "src_path", ""))
+            if path and not WATCH_IGNORE.search(path):
+                _wake.set()
+
+    obs = Observer()
+    watched = 0
+    for _name, path in sync.projects_fn():
+        if os.path.isdir(path):
+            try:
+                obs.schedule(_Handler(), path, recursive=True)
+                watched += 1
+            except Exception:
+                continue
+    if not watched:
+        return False
+    obs.daemon = True
+    obs.start()
+    _observer = obs
+    return True
+
+
 def start_background(sync: Synchronizer, interval_s: int = 10) -> bool:
-    """Start the watch loop once per process (polling fingerprints is cheap and dependency-free)."""
+    """Start the watch loop once per process.
+
+    With ``watchdog``: a file save wakes the loop at once; events are gathered for up to 2 s of quiet
+    (a burst of saves = one re-scan), then the change is processed with no extra debounce wait.
+    Without it: fingerprints are polled every ``interval_s`` seconds (cheap, dependency-free)."""
     global _thread
     if _thread and _thread.is_alive():
         return False
     _stop.clear()
+    watching = _start_watcher(sync)
+    if watching:
+        sync.debounce_s = 0  # the quiet window below is the debounce
+    sync.watching = watching
+    known = {n for n, _ in sync.projects_fn()}
 
     def loop() -> None:
-        while not _stop.wait(interval_s):
+        nonlocal known
+        while not _stop.is_set():
+            woke = _wake.wait(interval_s)
+            if _stop.is_set():
+                break
+            if woke:
+                t_end = time.time() + 10  # never hold a change back more than 10 s
+                _wake.clear()
+                while time.time() < t_end and _wake.wait(2):
+                    _wake.clear()
             try:
+                now_known = {n for n, _ in sync.projects_fn()}
+                if watching and now_known - known:  # a new project folder: start watching it too
+                    _restart_watcher(sync)
+                known = now_known
                 sync.tick()
             except Exception:
                 pass
@@ -360,5 +426,24 @@ def start_background(sync: Synchronizer, interval_s: int = 10) -> bool:
     return True
 
 
+def _restart_watcher(sync: "Synchronizer") -> None:
+    global _observer
+    try:
+        if _observer:
+            _observer.stop()
+    except Exception:
+        pass
+    _observer = None
+    _start_watcher(sync)
+
+
 def stop_background() -> None:
+    global _observer
     _stop.set()
+    _wake.set()
+    try:
+        if _observer:
+            _observer.stop()
+    except Exception:
+        pass
+    _observer = None

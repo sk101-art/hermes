@@ -262,7 +262,7 @@ function goLive(container, rerender) {
     try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { /* offline: keep last */ }
   };
   refreshChip();
-  timer = setInterval(refreshChip, 30000);
+  timer = setInterval(refreshChip, 10000);
   if (liveSource) { liveSource.close(); liveSource = null; }
   if (typeof EventSource !== 'undefined') {
     try {

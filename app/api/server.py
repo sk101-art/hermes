@@ -32,6 +32,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def _wake_synchronizer_on_project_change(request, call_next):
+    """Adding, archiving or rescanning a project wakes the Synchronizer at once, so every page updates in seconds."""
+    response = await call_next(request)
+    if request.method in ("POST", "DELETE", "PUT", "PATCH") and request.url.path.startswith("/projects") and response.status_code < 400:
+        from app.agents.synchronizer import wake
+
+        wake("project list changed")
+    return response
+
+
 app.include_router(router)
 app.include_router(v2_router)
 
