@@ -23,6 +23,7 @@ class TrialState(TypedDict, total=False):
     claim: ClaimSpec
     checks: List[CheckResult]
     evidence: List[EvidenceItem]
+    tool_trace: List[Dict[str, Any]]
     verdict: Verdict
     human_decision: Optional[str]
     trace: List[str]
@@ -33,8 +34,8 @@ def build_trial_graph(llm: LLM, tools: EvidenceTools, human_review: bool = False
         return {"checks": agents.build_checklist(s["claim"]), "trace": ["plan"]}
 
     def hunt(s: TrialState) -> TrialState:
-        ev = agents.hunt_evidence(s["claim"], tools, llm)
-        return {"evidence": ev, "trace": s["trace"] + [f"hunt:{len(ev)}"]}
+        ev, steps = agents.hunt_evidence_agent(s["claim"], tools, llm)
+        return {"evidence": ev, "tool_trace": steps, "trace": s["trace"] + [f"hunt:{len(ev)}:{len(steps)}steps"]}
 
     def examine(s: TrialState) -> TrialState:
         ev = agents.cross_examine(s["claim"], s["evidence"], llm)
@@ -42,6 +43,7 @@ def build_trial_graph(llm: LLM, tools: EvidenceTools, human_review: bool = False
 
     def decide(s: TrialState) -> TrialState:
         v = agents.judge(s["claim"], s["checks"], s["evidence"], llm)
+        v = v.model_copy(update={"tool_trace": s.get("tool_trace", [])})
         return {"verdict": v, "trace": s["trace"] + [f"judge:{v.label.value}"]}
 
     def gate(s: TrialState) -> TrialState:

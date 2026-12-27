@@ -279,3 +279,116 @@ def test_github_adapter_filters_low_quality_repos(monkeypatch):
     assert any("stars:>=50 pushed:>=2026-11-27" in q for q in qs)
     assert any("created:>=2026-12-13" in q for q in qs)
     assert all(p["sort"] == "stars" and "fork:false" in p["q"] for p in seen_params)
+
+
+# ---------------------------------------------------------------- agentic Evidence Hunter
+from app.court.agents import hunt_evidence_agent
+
+
+class _SpyTools(EvidenceTools):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def _hit(self, tool, arg, text):
+        self.calls.append((tool, arg))
+        from app.court.models import EvidenceItem
+        return [EvidenceItem(id=f"ev:{tool}:{len(self.calls)}", tool=tool, url="https://x", title=f"{tool} {arg}",
+                             excerpt=text, party="independent")]
+
+    def arxiv_search(self, q, n=5): return self._hit("arxiv_search", q, "Nova-7B replication paper.")
+    def hacker_news(self, q, n=5): return self._hit("hacker_news", q, "Discussion of Nova-7B.")
+    def hermes_db(self, q, limit=5): return self._hit("hermes_db", q, "Indexed note on Nova-7B.")
+    def github_repo(self, r): return self._hit("github_repo", r, "Repository exists.")
+    def huggingface_model(self, m): return self._hit("huggingface_model", m, "Model is listed.")
+
+
+def _script(*calls):
+    it = iter(calls)
+    return ScriptedLLM(lambda role, user: next(it) if role == "evidence_hunter" else {})
+
+
+def test_hunter_agent_chooses_tools_and_records_trace():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = _SpyTools()
+    llm = _script({"tool": "arxiv_search", "arg": "Nova-7B SWE-bench Pro replication", "reason": "look for replications"},
+                  {"tool": "hacker_news", "arg": "Nova-7B SWE-bench", "reason": "community checks"},
+                  {"tool": "finish", "reason": "enough"})
+    ev, trace = hunt_evidence_agent(claim, tools, llm)
+    assert [c[0] for c in tools.calls] == ["arxiv_search", "hacker_news"]
+    assert [t["tool"] for t in trace] == ["arxiv_search", "hacker_news", "finish"]
+    assert all(t["by"] == "llm" for t in trace) and len(ev) == 2
+
+
+def test_hunter_guards_refuse_repeats_and_malformed_args():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = _SpyTools()
+    llm = _script({"tool": "arxiv_search", "arg": "Nova-7B", "reason": ""},
+                  {"tool": "arxiv_search", "arg": "nova-7b", "reason": "repeat"},
+                  {"tool": "github_repo", "arg": "not a repo; rm -rf", "reason": "bad"},
+                  {"tool": "finish", "reason": ""})
+    _, trace = hunt_evidence_agent(claim, tools, llm)
+    assert tools.calls == [("arxiv_search", "Nova-7B")]
+    assert sum(1 for t in trace if t["by"] == "guard" and t["why"].startswith("refused")) == 2
+
+
+def test_hunter_budget_is_hard():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = _SpyTools()
+    llm = ScriptedLLM(lambda role, user: {"tool": "hermes_db", "arg": f"q{len(user)}", "reason": "again"})
+    _, trace = hunt_evidence_agent(claim, tools, llm, max_steps=3)
+    assert sum(1 for t in trace if t["by"] == "llm") == 3
+
+
+def test_hunter_safety_net_when_model_never_searches():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    tools = _SpyTools()
+    _, trace = hunt_evidence_agent(claim, tools, _script({"tool": "finish", "reason": "lazy"}))
+    assert {t["tool"] for t in trace if t["by"] == "plan"} == {"arxiv_search", "hacker_news", "hermes_db"}
+
+
+def test_vendor_artifacts_always_checked_first():
+    claim = extract_claims_rules("Kite-7B released with open weights.", "Kite-7B")[0]
+    claim.artifact_refs = {"huggingface": "kite/kite-7b"}
+    tools = _SpyTools()
+    _, trace = hunt_evidence_agent(claim, tools, NoLLM())
+    assert trace[0]["by"] == "guard" and trace[0]["tool"] == "huggingface_model"
+
+
+def test_verdict_carries_tool_trace():
+    claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
+    v = run_trial(claim, NoLLM(), _SpyTools(), thread_id="trace")["verdict"]
+    assert v.tool_trace and v.tool_trace[0]["by"] == "plan"
+
+
+# ---------------------------------------------------------------- n8n push
+from app.court.daily import notify_n8n
+
+
+def test_n8n_push_sends_only_flagged_and_never_raises():
+    sent = {}
+
+    class R:
+        status_code = 200
+
+    def post(url, json=None, timeout=None):
+        sent.update(url=url, body=json)
+        return R()
+
+    v = {"label": "contradicted", "confidence": 0.7, "rationale": "x [ev:a]",
+         "claim": {"text": "Nova scores 71%", "subject": "Nova", "source_url": "https://s"}}
+    assert notify_n8n([], {}, url="http://n8n/x", post=post) == "nothing_flagged"
+    assert notify_n8n([v], {"audited": 1}, url="http://n8n/x", post=post) == "sent"
+    assert sent["body"]["flagged"] == 1 and sent["body"]["verdicts"][0]["source_url"] == "https://s"
+    assert notify_n8n([v], {}, url=None, post=post) == "disabled"
+
+    def boom(*a, **k):
+        raise ConnectionError("n8n down")
+    assert notify_n8n([v], {}, url="http://n8n/x", post=boom).startswith("failed:")
+
+
+def test_daily_stage_reports_n8n_status(tmp_path, monkeypatch):
+    monkeypatch.delenv("HERMES_N8N_WEBHOOK", raising=False)
+    db = _FakeDB(tmp_path / "ops.db", [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro")])
+    tools = EvidenceTools(fixtures=[fx("a", "We could not reproduce the reported 71.2% on SWE-bench Pro for Nova-7B. We got 58.4% on SWE-bench Pro.")])
+    assert run_court_audit(db, llm=NoLLM(), tools=tools)["n8n"] == "disabled"

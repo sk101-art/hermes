@@ -57,3 +57,18 @@ test('summary counts flagged verdicts', () => {
 test('Claim Court is reachable from navigation', () => {
   assert.ok(NAV_ITEMS.some((n) => n.id === 'court' && n.icon === 'court'));
 });
+
+test('agent trace shows who decided each step and escapes arguments', () => {
+  const html = renderCourtCard({
+    ...verdict,
+    tool_trace: [
+      { step: 0, by: 'guard', tool: 'huggingface_model', arg: 'org/<x>', why: 'vendor artifact', found: 1 },
+      { step: 1, by: 'llm', tool: 'arxiv_search', arg: 'Nova replication', why: 'find papers', found: 2 },
+      { step: 2, by: 'llm', tool: 'finish', arg: '', why: 'enough', found: 0 },
+    ],
+  }, 0);
+  assert.ok(html.includes('How the agent investigated'));
+  assert.ok(html.includes('court-step-guard') && html.includes('court-step-llm'));
+  assert.ok(html.includes('org/&lt;x&gt;') && !html.includes('org/<x>'));
+  assert.ok(html.includes('2 found'));
+});

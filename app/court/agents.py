@@ -13,10 +13,11 @@ and the final label comes from transparent rules so it can be audited and evalua
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.court.llm import LLM, NoLLM
 from app.court.models import (
+    ToolCall,
     CheckResult,
     ClaimKind,
     ClaimSpec,
@@ -148,25 +149,109 @@ def build_checklist(claim: ClaimSpec) -> List[CheckResult]:
 
 # ----------------------------------------------------------------------------- 3. hunter
 
-def hunt_evidence(claim: ClaimSpec, tools: EvidenceTools, llm: LLM) -> List[EvidenceItem]:
-    """Deterministic tool plan, optionally extended by model-proposed search queries."""
-    ev: List[EvidenceItem] = list(tools.fixture_docs(claim))
-    refs = claim.artifact_refs
-    if "github" in refs:
-        ev += tools.github_repo(refs["github"])
-    if "huggingface" in refs:
-        ev += tools.huggingface_model(refs["huggingface"])
-    if claim.kind != ClaimKind.AVAILABILITY and not tools.fixtures:
-        q = " ".join(x for x in [claim.subject, claim.benchmark or claim.metric or ""] if x)
-        ev += tools.arxiv_search(q, 4)
-        ev += tools.hacker_news(f"{claim.subject} {claim.benchmark or ''}".strip(), 4)
-        ev += tools.hermes_db(q, 4)
-    seen, unique = set(), []
+HUNTER_SYS = (
+    "You are an evidence-hunting agent auditing an AI release claim. Each turn, choose ONE tool call that is most "
+    "likely to find INDEPENDENT evidence for or against the claim (replications, leaderboards, papers, the actual "
+    "repository or model card, critical discussion). Vendor posts prove nothing. Tools: "
+    "github_repo(owner/name): repo exists, license, stars. "
+    "huggingface_model(owner/name): weights public or gated, license. "
+    "arxiv_search(query): papers. hacker_news(query): community discussion. "
+    "hermes_db(query): everything HERMES already ingested. finish: stop when evidence is sufficient or searches are "
+    "exhausted. Never repeat a call. Keep queries short and specific."
+)
+_OWNER_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
+
+
+def _dedupe(ev: List[EvidenceItem]) -> List[EvidenceItem]:
+    seen, out = set(), []
     for e in ev:
         if e.id not in seen:
             seen.add(e.id)
-            unique.append(e)
-    return unique[:24]
+            out.append(e)
+    return out
+
+
+def _plan_calls(claim: ClaimSpec) -> List[Tuple[str, str]]:
+    q = " ".join(x for x in [claim.subject, claim.benchmark or claim.metric or ""] if x)
+    return [("arxiv_search", q), ("hacker_news", f"{claim.subject} {claim.benchmark or ''}".strip()), ("hermes_db", q)]
+
+
+def _run_tool(tools: EvidenceTools, name: str, arg: str) -> List[EvidenceItem]:
+    if name == "github_repo":
+        return tools.github_repo(arg)
+    if name == "huggingface_model":
+        return tools.huggingface_model(arg)
+    if name == "arxiv_search":
+        return tools.arxiv_search(arg, 4)
+    if name == "hacker_news":
+        return tools.hacker_news(arg, 4)
+    if name == "hermes_db":
+        return tools.hermes_db(arg, 4)
+    return []
+
+
+def hunt_evidence_agent(claim: ClaimSpec, tools: EvidenceTools, llm: LLM,
+                        max_steps: int = 6) -> Tuple[List[EvidenceItem], List[Dict[str, Any]]]:
+    """Evidence Hunter as a tool-using agent loop.
+
+    Guards (code decides): the vendor's own artifacts are always checked first; unknown tools,
+    malformed owner/name arguments and repeated calls are refused; the step budget is hard;
+    if the model never searched for independent evidence, the deterministic plan runs as a
+    safety net. Every step is returned as a trace for the UI and audits.
+    """
+    trace: List[Dict[str, Any]] = []
+    ev: List[EvidenceItem] = list(tools.fixture_docs(claim))
+    if ev:
+        trace.append({"step": 0, "by": "guard", "tool": "fixture_docs", "arg": "", "why": "offline evaluation evidence", "found": len(ev)})
+    for kind, tool in (("github", "github_repo"), ("huggingface", "huggingface_model")):
+        if kind in claim.artifact_refs:
+            got = _run_tool(tools, tool, claim.artifact_refs[kind])
+            ev += got
+            trace.append({"step": len(trace), "by": "guard", "tool": tool, "arg": claim.artifact_refs[kind],
+                          "why": "the vendor points to this artifact, so it is always checked", "found": len(got)})
+    if claim.kind == ClaimKind.AVAILABILITY or tools.fixtures:
+        return _dedupe(ev)[:24], trace
+
+    done, searched = set(), False
+    if not isinstance(llm, NoLLM):
+        for _ in range(max_steps):
+            seen_txt = "\n".join(f"- [{e.party}] {e.title}: {e.excerpt[:160]}" for e in _dedupe(ev)[-10:]) or "(nothing yet)"
+            steps_txt = "\n".join(f"- {t['tool']}({t['arg']}) -> {t['found']} results" for t in trace) or "(none)"
+            call = llm.structured("evidence_hunter", HUNTER_SYS,
+                                  f"CLAIM: {claim.text}\nSUBJECT: {claim.subject}\nKIND: {claim.kind.value}\n\n"
+                                  f"CALLS SO FAR:\n{steps_txt}\n\nEVIDENCE SO FAR:\n{seen_txt}\n\nNext tool call?", ToolCall)
+            if call is None:
+                trace.append({"step": len(trace), "by": "guard", "tool": "stop", "arg": "", "why": "model output invalid", "found": 0})
+                break
+            if call.tool == "finish":
+                trace.append({"step": len(trace), "by": "llm", "tool": "finish", "arg": "", "why": call.reason, "found": 0})
+                break
+            arg = call.arg.strip()
+            key = (call.tool, arg.lower())
+            if not arg or key in done or (call.tool in ("github_repo", "huggingface_model") and not _OWNER_NAME.match(arg)):
+                trace.append({"step": len(trace), "by": "guard", "tool": call.tool, "arg": arg,
+                              "why": "refused: repeated, empty or malformed argument", "found": 0})
+                continue
+            done.add(key)
+            got = _run_tool(tools, call.tool, arg)
+            ev += got
+            searched = searched or call.tool in ("arxiv_search", "hacker_news", "hermes_db")
+            trace.append({"step": len(trace), "by": "llm", "tool": call.tool, "arg": arg, "why": call.reason, "found": len(got)})
+
+    if not searched:
+        for tool, arg in _plan_calls(claim):
+            if (tool, arg.lower()) in done or not arg:
+                continue
+            got = _run_tool(tools, tool, arg)
+            ev += got
+            trace.append({"step": len(trace), "by": "plan", "tool": tool, "arg": arg,
+                          "why": "safety net: independent sources must be searched", "found": len(got)})
+    return _dedupe(ev)[:24], trace
+
+
+def hunt_evidence(claim: ClaimSpec, tools: EvidenceTools, llm: LLM) -> List[EvidenceItem]:
+    """Backward-compatible wrapper: evidence only."""
+    return hunt_evidence_agent(claim, tools, llm)[0]
 
 
 # ----------------------------------------------------------------------------- 4. cross-examiner

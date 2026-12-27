@@ -110,6 +110,34 @@ def last_run(path: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def notify_n8n(flagged: List[Dict[str, Any]], summary: Dict[str, Any], url: Optional[str] = None,
+               post=None) -> str:
+    """Push newly flagged verdicts to an n8n webhook (HERMES_N8N_WEBHOOK). Never raises."""
+    url = url or os.getenv("HERMES_N8N_WEBHOOK")
+    if not url:
+        return "disabled"
+    if not flagged:
+        return "nothing_flagged"
+    try:
+        if post is None:
+            import requests
+            post = requests.post
+        payload = {
+            "source": "hermes-claim-court",
+            "flagged": len(flagged),
+            "summary": {k: summary.get(k) for k in ("audited", "skipped_fresh", "failed", "labels", "finished_at")},
+            "verdicts": [{
+                "label": v["label"], "confidence": v["confidence"], "claim": v["claim"]["text"],
+                "subject": v["claim"].get("subject"), "source_url": v["claim"].get("source_url"),
+                "rationale": v["rationale"],
+            } for v in flagged],
+        }
+        r = post(url, json=payload, timeout=5)
+        return "sent" if getattr(r, "status_code", 500) < 300 else f"http_{r.status_code}"
+    except Exception as e:
+        return f"failed:{type(e).__name__}"
+
+
 def run_court_audit(db, dry_run: bool = False, now: Optional[datetime] = None, days: int = 3,
                     max_claims: int = 25, recheck_days: int = 7, llm: Optional[LLM] = None,
                     tools: Optional[EvidenceTools] = None, store: Optional[VerdictStore] = None) -> Dict[str, Any]:
@@ -131,6 +159,7 @@ def run_court_audit(db, dry_run: bool = False, now: Optional[datetime] = None, d
             return summary
         tools = tools or EvidenceTools(db=db)
         summary["model"] = llm.name
+        flagged: List[Dict[str, Any]] = []
         for ev, claim in pairs:
             if summary["audited"] >= max_claims:
                 break
@@ -140,11 +169,14 @@ def run_court_audit(db, dry_run: bool = False, now: Optional[datetime] = None, d
             try:
                 v = run_trial(claim, llm, tools, thread_id=f"daily-{ev.id}")["verdict"]
                 store.save(v)
+                if v.label.value in ("overstated", "contradicted"):
+                    flagged.append(v.model_dump(mode="json"))
                 summary["audited"] += 1
                 summary["labels"][v.label.value] = summary["labels"].get(v.label.value, 0) + 1
             except Exception as e:  # one bad claim never stops the rest
                 summary["failed"] += 1
                 logger.warning("Claim Court failed on %s: %s", ev.id, type(e).__name__)
+        summary["n8n"] = notify_n8n(flagged, summary)
         if summary["failed"] and not summary["audited"]:
             summary["status"] = "failed"
         elif summary["failed"]:

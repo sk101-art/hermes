@@ -112,7 +112,10 @@ def main():
     a = ap.parse_args()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     summary = {}
-    for split in ("gold_dev.jsonl", "gold_heldout.jsonl", "gold_real.jsonl"):
+    splits = ["gold_dev.jsonl", "gold_heldout.jsonl", "gold_real.jsonl"]
+    if (HERE / "gold_blind.jsonl").exists():  # labelled by someone who never saw the rules
+        splits.append("gold_blind.jsonl")
+    for split in splits:
         r = run(split, a.llm)
         tag = split.replace("gold_", "").replace(".jsonl", "")
         summary[tag] = r

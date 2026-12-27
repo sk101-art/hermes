@@ -72,6 +72,17 @@ export function renderCourtCard(v, index = 0) {
         <i aria-hidden="true"></i><b>${escapeHtml(String(c.check || '').replace(/_/g, ' '))}</b><span>${escapeHtml(c.note)}</span>
       </li>`).join('');
 
+  const BY = { llm: 'agent', guard: 'guard', plan: 'safety net' };
+  const steps = ensureArray(v.tool_trace);
+  const trace = steps.length ? `
+      <h3>How the agent investigated</h3>
+      <ol class="court-trace">${steps.map((t) => `
+        <li class="court-step court-step-${escapeHtml(t.by)}">
+          <span class="court-step-by">${escapeHtml(BY[t.by] || t.by)}</span>
+          <code>${escapeHtml(t.tool)}${t.arg ? `(${escapeHtml(t.arg)})` : ''}</code>
+          <span class="court-step-found">${t.tool === 'finish' || t.tool === 'stop' ? '' : `${Number(t.found) || 0} found`}</span>
+          ${t.why ? `<small>${escapeHtml(t.why)}</small>` : ''}
+        </li>`).join('')}</ol>` : '';
   const kind = String(claim.kind || '').replace('ClaimKind.', '').toLowerCase();
   return `
   <article class="court-card" data-label="${label}" data-testid="court-card" style="--i:${index};--conf:${conf.toFixed(2)}">
@@ -92,6 +103,7 @@ export function renderCourtCard(v, index = 0) {
     <div class="court-drawer" id="court-drawer-${index}"><div class="court-drawer-inner">
       <h3>Evidence</h3><ul class="court-evs">${evidence}</ul>
       <h3>Skeptic checklist</h3><ul class="court-checks">${checks}</ul>
+      ${trace}
     </div></div>
   </article>`;
 }

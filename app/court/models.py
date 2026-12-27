@@ -6,7 +6,7 @@ field, a missing citation or a malformed verdict is rejected instead of stored.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -82,11 +82,23 @@ class Verdict(BaseModel):
     citations: List[str] = Field(default_factory=list, description="Evidence IDs the rationale relies on")
     rationale: str
     method: Literal["agent+llm", "agent+rules"] = "agent+rules"
+    tool_trace: List[Dict[str, Any]] = Field(default_factory=list, description="Evidence Hunter steps: tool, arg, why, what it found")
 
     @field_validator("citations")
     @classmethod
     def _no_dupes(cls, v: List[str]) -> List[str]:
         return list(dict.fromkeys(v))
+
+
+AGENT_TOOLS = ("github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish")
+
+
+class ToolCall(BaseModel):
+    """One decision of the Evidence Hunter agent."""
+
+    tool: Literal["github_repo", "huggingface_model", "arxiv_search", "hacker_news", "hermes_db", "finish"]
+    arg: str = Field("", max_length=160, description="owner/name for github_repo and huggingface_model, a search query otherwise")
+    reason: str = Field("", max_length=300)
 
 
 class ExtractedClaims(BaseModel):

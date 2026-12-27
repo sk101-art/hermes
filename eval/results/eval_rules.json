@@ -2,7 +2,7 @@
   "dev": {
     "split": "gold_dev.jsonl",
     "model": "rules",
-    "elapsed_s": 0.21,
+    "elapsed_s": 0.19,
     "legacy": {
       "n": 12,
       "accuracy": 0.333,
@@ -186,7 +186,7 @@
   "heldout": {
     "split": "gold_heldout.jsonl",
     "model": "rules",
-    "elapsed_s": 0.19,
+    "elapsed_s": 0.12,
     "legacy": {
       "n": 12,
       "accuracy": 0.417,
@@ -370,7 +370,7 @@
   "real": {
     "split": "gold_real.jsonl",
     "model": "rules",
-    "elapsed_s": 0.32,
+    "elapsed_s": 0.22,
     "legacy": {
       "n": 20,
       "accuracy": 0.45,

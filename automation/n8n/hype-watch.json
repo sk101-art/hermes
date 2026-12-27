@@ -1,37 +1,57 @@
 {
-  "name": "HERMES Hype Watch",
+  "name": "HERMES Claim Court alerts",
   "nodes": [
-    {"parameters": {"rule": {"interval": [{"field": "hours", "hoursInterval": 6}]}},
-     "id": "a1", "name": "Every 6 hours", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [0, 0]},
-    {"parameters": {"httpMethod": "POST", "path": "hermes-claim", "responseMode": "lastNode"},
-     "id": "a2", "name": "Claim webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 220], "webhookId": "hermes-claim"},
-    {"parameters": {"url": "https://hn.algolia.com/api/v1/search_by_date",
-       "sendQuery": true, "queryParameters": {"parameters": [
-         {"name": "query", "value": "SOTA OR benchmark OR \"open weights\""}, {"name": "tags", "value": "story"},
-         {"name": "hitsPerPage", "value": "10"}]}},
-     "id": "a3", "name": "Fetch launch posts", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [240, 0]},
-    {"parameters": {"fieldToSplitOut": "hits", "options": {}},
-     "id": "a4", "name": "One per post", "type": "n8n-nodes-base.splitOut", "typeVersion": 1, "position": [460, 0]},
-    {"parameters": {"method": "POST", "url": "={{ $env.HERMES_URL || 'http://127.0.0.1:8765' }}/court/audit",
-       "sendBody": true, "specifyBody": "json",
-       "jsonBody": "={{ JSON.stringify({ text: $json.title || $json.body.text, subject: $json.body ? $json.body.subject : null, source_url: $json.url, llm: 'auto', save: true }) }}"},
-     "id": "a5", "name": "HERMES Claim Court", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [700, 110]},
-    {"parameters": {"conditions": {"options": {"caseSensitive": true, "typeValidation": "loose"},
-       "conditions": [{"leftValue": "={{ $json.alert }}", "rightValue": true, "operator": {"type": "boolean", "operation": "true"}}],
-       "combinator": "and"}},
-     "id": "a6", "name": "Overstated or contradicted?", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [920, 110]},
-    {"parameters": {"chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-       "text": "={{ '⚖️ HERMES flagged ' + $json.flagged + ' claim(s)\\n' + $json.verdicts.filter(v => ['overstated','contradicted'].includes(v.label)).map(v => v.label.toUpperCase() + ': ' + v.claim.text + '\\n' + v.rationale).join('\\n\\n') }}",
-       "additionalFields": {}},
-     "id": "a7", "name": "Telegram alert", "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "position": [1140, 40]}
+    {
+      "parameters": {"httpMethod": "POST", "path": "hermes-verdicts", "responseMode": "onReceived", "options": {}},
+      "id": "n1", "name": "HERMES verdicts webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+      "position": [0, 0], "webhookId": "hermes-verdicts"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": true, "typeValidation": "loose"},
+          "conditions": [{"leftValue": "={{ $json.body.flagged }}", "rightValue": 0, "operator": {"type": "number", "operation": "gt"}}],
+          "combinator": "and"
+        }
+      },
+      "id": "n2", "name": "Anything flagged?", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [{
+            "id": "a1", "name": "message", "type": "string",
+            "value": "={{ '⚖️ HERMES Claim Court flagged ' + $json.body.flagged + ' claim(s)\\n\\n' + $json.body.verdicts.map(v => v.label.toUpperCase() + ' (' + Math.round(v.confidence * 100) + '%): ' + v.claim + '\\n' + v.rationale.replace(/\\s*\\[ev:[^\\]]+\\]/g, '') + '\\n' + (v.source_url || '')).join('\\n\\n') }}"
+          }]
+        },
+        "options": {}
+      },
+      "id": "n3", "name": "Format alert", "type": "n8n-nodes-base.set", "typeVersion": 3.4, "position": [480, -80]
+    },
+    {
+      "parameters": {"chatId": "={{ $env.TELEGRAM_CHAT_ID }}", "text": "={{ $json.message }}", "additionalFields": {"disable_web_page_preview": true}},
+      "id": "n4", "name": "Telegram alert", "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "position": [720, -80]
+    },
+    {
+      "parameters": {"httpMethod": "POST", "path": "hermes-claim", "responseMode": "lastNode", "options": {}},
+      "id": "n5", "name": "Audit a claim (manual webhook)", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+      "position": [0, 260], "webhookId": "hermes-claim"
+    },
+    {
+      "parameters": {
+        "method": "POST", "url": "={{ ($env.HERMES_URL || 'http://127.0.0.1:8765') + '/court/audit' }}",
+        "sendBody": true, "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.body.text, subject: $json.body.subject || null, source_url: $json.body.source_url || null, github: $json.body.github || null, huggingface: $json.body.huggingface || null, llm: 'auto', save: true }) }}",
+        "options": {"timeout": 120000}
+      },
+      "id": "n6", "name": "HERMES Claim Court", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [240, 260]
+    }
   ],
   "connections": {
-    "Every 6 hours": {"main": [[{"node": "Fetch launch posts", "type": "main", "index": 0}]]},
-    "Fetch launch posts": {"main": [[{"node": "One per post", "type": "main", "index": 0}]]},
-    "One per post": {"main": [[{"node": "HERMES Claim Court", "type": "main", "index": 0}]]},
-    "Claim webhook": {"main": [[{"node": "HERMES Claim Court", "type": "main", "index": 0}]]},
-    "HERMES Claim Court": {"main": [[{"node": "Overstated or contradicted?", "type": "main", "index": 0}]]},
-    "Overstated or contradicted?": {"main": [[{"node": "Telegram alert", "type": "main", "index": 0}], []]}
+    "HERMES verdicts webhook": {"main": [[{"node": "Anything flagged?", "type": "main", "index": 0}]]},
+    "Anything flagged?": {"main": [[{"node": "Format alert", "type": "main", "index": 0}], []]},
+    "Format alert": {"main": [[{"node": "Telegram alert", "type": "main", "index": 0}]]},
+    "Audit a claim (manual webhook)": {"main": [[{"node": "HERMES Claim Court", "type": "main", "index": 0}]]}
   },
   "settings": {"executionOrder": "v1"}
 }
