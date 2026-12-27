@@ -281,7 +281,20 @@ def interpret(dossier: Dict[str, Any], client=None, previous: Optional[Dict[str,
         return previous
     base = deterministic(dossier)
     base.update({"repo_hash": rh, "version": 2})
-    if client is None or not client.available() or os.environ.get("HERMES_LLM_CODE_SNIPPETS", "1") == "0" or not base["features"]:
+    if client is None or not client.available() or os.environ.get("HERMES_LLM_CODE_SNIPPETS", "1") == "0":
+        return base
+    if not base["features"]:
+        # No features found by rules: still give a person a plain one-sentence answer to "what is this?".
+        if not (dossier.get("summary") or dossier.get("capabilities")):
+            return base
+        caps = "; ".join(c.get("text", "") for c in (dossier.get("capabilities") or [])[:8])
+        res0, prov0 = client.structured("fast", (
+            f"Project: {dossier.get('project_name')}\nREADME: {wrap_untrusted_content(dossier.get('summary', ''), 'README', 700)}\n"
+            f"README points: {wrap_untrusted_content(caps, 'README', 900)}\nStack: {', '.join(dossier.get('infra') or [])}\n\n"
+            "Write summary = one plain sentence (max 30 words) a non-developer understands about what this project is for. "
+            "No buzzwords. Return features = [] ."), Interpretation, run_id=run_id)
+        if res0 is not None and res0.summary and not BANNED.search(res0.summary) and len(res0.summary) < 300:
+            base["summary"], base["produced_by"] = res0.summary.strip(), f"interpreter:{prov0}"
         return base
     listing = "\n".join(f"{f['id']}: {f['name']} | {wrap_untrusted_content(f['description'], f['evidence'][0] if f['evidence'] else 'code', 260)}"
                         for f in base["features"])

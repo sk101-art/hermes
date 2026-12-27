@@ -257,12 +257,14 @@ def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[CapabilityItem],
             paras = [
                 re.sub(r"\s+", " ", b).strip()
                 for b in re.split(r"\n\s*\n", no_code)
-                if b.strip() and not b.strip().startswith(("#", "!", "|", "<", "-", "*", "[!", ">"))
-                and not re.match(r"^\s*\d+\.\s", b)
+                if b.strip() and not b.strip().startswith(("#", "!", "|", "<", "[!", ">", "---", "==="))
+                and not re.match(r"^\s*(?:[-*+]\s|\d+\.\s)", b)  # list items are features, not the summary; **bold** openers are prose
+                and not re.match(r"^\s*\[!\[|^\s*!\[", b)  # badge rows
             ]
             joined = re.sub(r"<[^>]+>", " ", " ".join(paras[:2]))
             joined = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", joined)
-            summary = _trim_sentence(re.sub(r"\s+", " ", joined).strip(), 320) if paras else ""
+            from app.agents.text import plain as _plain
+            summary = _trim_sentence(_plain(joined), 320) if paras else ""
             preferred: List[CapabilityItem] = []
             others: List[CapabilityItem] = []
             section = ""

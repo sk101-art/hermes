@@ -141,9 +141,14 @@ def heat_row(project: str, cards: List[Dict[str, Any]], metas: Dict[str, Dict[st
     return {"project": project, "security": worst("security"), "freshness": fresh,
             "maintenance": worst("maintenance"), "license": worst("license"),
             "why": {"security": why("security"), "freshness": stale_list[:6], "maintenance": why("maintenance"), "license": why("license")},
-            "counts": {"security": sum(1 for c in cards if c.get("kind") == "security"), "freshness": stale,
-                       "maintenance": sum(1 for c in cards if c.get("kind") == "maintenance"),
-                       "license": sum(1 for c in cards if c.get("kind") == "license"), "dependencies": len(metas)}}
+            # One counting rule everywhere: a cell counts only the problems that set its rating (what ships);
+            # build/test-only problems are counted separately so "Healthy" never sits next to "2 findings".
+            "counts": {**{k: sum(1 for c in cards if c.get("kind") == k and c.get("exposure") != "dev")
+                          for k in ("security", "maintenance", "license")},
+                       "freshness": stale, "dependencies": len(metas),
+                       "dev": {k: sum(1 for c in cards if c.get("kind") == k and c.get("exposure") == "dev")
+                               for k in ("security", "maintenance", "license")}},
+            "checked": True}
 
 
 def notify_n8n(brief: Dict[str, Any], base_url: str = "http://127.0.0.1:5173") -> bool:
@@ -235,7 +240,12 @@ def build_and_save_brief(store: AgentStore, client: LLMClient, projs: List[Tuple
     # Projects not re-run in this pass keep their last known status (never claim "all checked" by omission).
     unchecked = list(unchecked) + [u for u in prev_run.get("unchecked") or [] if u.split(":", 1)[0] not in fresh_names]
     per_project = list(per_project) + [p for p in prev_run.get("projects") or [] if p.get("project") not in fresh_names]
-    all_cards = [Card(**{k: v for k, v in c.items() if k in Card.model_fields}) for c in store.open_cards()]
+    live = {n for n, _ in projs}
+    # A deleted or removed project disappears everywhere at once: its cards never reach the brief again.
+    per_project = [p for p in per_project if p.get("project") in live]
+    unchecked = [u for u in unchecked if u.split(":", 1)[0] in live]
+    all_cards = [Card(**{k: v for k, v in c.items() if k in Card.model_fields})
+                 for c in store.open_cards() if c.get("project") in live]
     rows = [heat_row(n, [c.model_dump() for c in all_cards if c.project == n], store.metas_for(n)) for n, _ in projs]
     charts = [visualizer.health_heatmap(rows).model_dump()]
     if radar is not None:

@@ -23,7 +23,8 @@ CODE_EXT = {
 
 def _walk(root: Path, exts: Tuple[str, ...]):
     for dp, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith((".venv", "venv")))
+        # hidden tool folders (.agent, .claude, .venv) are never part of the product
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith((".", "venv")))
         for fn in sorted(files):
             if fn.endswith(exts):
                 p = Path(dp) / fn
@@ -238,14 +239,15 @@ def impact_from_releases(root_path: str | Path, ecosystem: str, package: str, cu
     if not current or not releases:
         note.summary = "no release notes available" if not releases else "current version unknown"
         return note
-    lo, hi = _vkey(current), _vkey(target) if target else (10 ** 6,)
-    window = [r for r in releases if lo < _vkey(r.get("tag", "")) <= hi]
+    releases = [r for r in releases if isinstance(r, dict)]
+    lo, hi = _vkey(str(current)), _vkey(str(target)) if target else (10 ** 6,)
+    window = [r for r in releases if lo < _vkey(str(r.get("tag") or "")) <= hi]
     note.releases_read = len(window)
     for r in window:
-        for sym in changed_symbols_from_notes(r.get("body") or ""):
+        for sym in changed_symbols_from_notes(str(r.get("body") or "")):
             if sym not in note.changed_symbols:
                 note.changed_symbols.append(sym)
-            for site in symbol_sites(root_path, ecosystem, import_sites, [sym], max_sites=3):
+            for site in symbol_sites(root_path, ecosystem, [str(x) for x in (import_sites or [])], [sym], max_sites=3):
                 if not any(m.site == site and m.symbol == sym for m in note.matches):
                     note.matches.append(ImpactMatch(symbol=sym, site=site, release=r.get("tag", ""), release_url=r.get("url")))
     if note.matches:

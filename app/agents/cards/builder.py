@@ -7,6 +7,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from app.agents.cards.models import SEV_RANK, Card, CardItem, Evidence, Finding
+from app.agents.text import plain, short
 
 _PAREN_RE = re.compile(r"\s*\((?:fixes|updates)[^)]*\)")
 
@@ -29,7 +30,7 @@ def advisory_evidence(adv_id: str, title: str, source: str) -> Optional[Evidence
     if not url:
         return None
     label = adv_id if not adv_id.startswith("http") else re.sub(r"^https?://", "", adv_id)[:60]
-    return Evidence(title=f"{label}: {title}"[:200] if title else label, url=url, source=source)
+    return Evidence(title=f"{label}: {short(title, 180)}" if title else label, url=url, source=source)
 
 
 def _vparts(v: Optional[str]) -> Tuple[int, ...]:
@@ -72,6 +73,21 @@ def _join(names: List[str], limit: int = 4) -> str:
     return f"{', '.join(names[:limit])} and {len(names) - limit} more"
 
 
+_UPG_RE = re.compile(r"^upgrade (\S+) to (?:>=)?\s*(\S+)$", re.I)
+
+
+def humane_action(action: str, ecosystem: str = "") -> str:
+    """'upgrade gitpython to >=3.2.1' -> 'Update gitpython to 3.2.1 or newer: pip install -U "gitpython>=3.2.1"'."""
+    m = _UPG_RE.match((action or "").strip())
+    if not m:
+        return action
+    pkg, ver = m.group(1), m.group(2)
+    eco = (ecosystem or "").lower()
+    cmd = (f'pip install -U "{pkg}>={ver}"' if eco in ("pypi", "python") else
+           f"npm install {pkg}@{ver}" if eco in ("npm", "node", "javascript") else "")
+    return f"Update {pkg} to {ver} or newer" + (f": {cmd}" if cmd else "")
+
+
 def build_cards(findings: List[Finding]) -> List[Card]:
     groups: Dict[Tuple[str, str, str, str], List[Finding]] = {}
     for f in findings:
@@ -107,7 +123,9 @@ def build_cards(findings: List[Finding]) -> List[Card]:
 
         if kind == "security":
             n_adv = len({a for f in fs for a in f.advisory_ids})
-            headline = f"{lead.package}@{lead.version or 'unknown'}" + (f" and {len(fs) - 1} more package(s)" if len(fs) > 1 else "")
+            names = [f"{f.package} {f.version}" if f.version else f.package for f in fs]
+            headline = (f"{names[0]} has a known security hole" if len(fs) == 1
+                        else f"{_join(names, 2)} have known security holes")
             if lead.floor_only and len(fs) == 1:
                 your = f"{project}: {lead.manifest or 'the manifest'} allows {lead.package} {lead.version} on a fresh install"
                 why = (f"Your installed version is not affected, but anyone installing from {lead.manifest or 'the manifest'} "
@@ -121,8 +139,14 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                 loaders = [f for f in fs if f.call_sites]
                 if loaders:
                     lf = loaders[0]
-                    why = (f"Your code imports {lf.package} at {_join(lf.call_sites, 3)}, so this runs in your app"
-                           + ("." if lf.package == lead.package else f" and pulls in {lead.package}."))
+                    files = []
+                    for site in lf.call_sites:
+                        fname = site.rsplit(":", 1)[0]
+                        if fname not in files:
+                            files.append(fname)
+                    where_txt = files[0] if len(files) == 1 else f"{files[0]} and {len(files) - 1} other file{'s' if len(files) > 2 else ''}"
+                    why = (f"Your app loads {lf.package} in {where_txt}, so the flaw can be reached through your app"
+                           + ("." if lf.package == lead.package else f" ({lf.package} brings in {lead.package})."))
                 else:
                     why = "It is part of what your app installs and runs in production."
             impacts = [f.impact for f in fs if f.impact]
@@ -132,10 +156,11 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             if notes:
                 why = f"{why} {notes[0]}"
             titles = [e.title.split(": ", 1)[1] for e in evidence if ": " in e.title]
+            worst = short(titles[0] if titles else (lead.found or "A published security problem."), 200)
             if n_adv <= 1:
-                found = titles[0] if titles else (lead.found or "Published security advisory.")
+                found = worst
             else:
-                found = f"{n_adv} published advisories; the most severe ({lead.severity}): {titles[0] if titles else lead.found}"
+                found = f"{n_adv} known security problems affect this version. The worst: {worst}"
             do_this = _PAREN_RE.sub("", lead.action).strip() if len(fs) > 1 else lead.action
             if len(fs) > 1 and lead.action.lower().startswith("run `npm audit fix`"):
                 do_this = f"run `npm audit fix` (updates {_join([f.package for f in fs], 6)})"
@@ -151,7 +176,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
         elif kind == "license":
             headline = f"{lead.package} license: {lead.facts.get('license', 'unknown')}"
             your = f"{project} ({lead.facts.get('project_license') or 'no license file'}) ships {lead.package}@{lead.version or '?'}"
-            found = lead.found
+            found = short(lead.found, 220)
             why = lead.severity_note or "The dependency's license places conditions on how you distribute your project."
             do_this = lead.action
         else:
@@ -161,6 +186,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             why = lead.impact or lead.severity_note or ""
             do_this = lead.action
 
+        do_this = humane_action(do_this, lead.ecosystem)
         effort = max((effort_for(f) for f in fs), key=lambda e: _EFFORT_RANK[e])
         words = [f.facts.get("exploitation") for f in fs if f.facts.get("exploitation")]
         order = ["Exploited in the wild", "Likely to be exploited", "Some exploitation risk", "Unlikely to be exploited soon"]
@@ -168,6 +194,9 @@ def build_cards(findings: List[Finding]) -> List[Card]:
         n_adv_all = len({a for f in fs for a in f.advisory_ids})
         counts = {len(fs), n_adv_all, len(call_sites), len(evidence)}
         counts |= {len(fs) - k for k in (1, 3, 4, 6)} | {len(call_sites) - 3}
+        for f in fs:
+            nfiles = len({c.rsplit(":", 1)[0] for c in f.call_sites})
+            counts |= {nfiles, nfiles - 1}
         facts = {
             "counts": sorted(c for c in counts if c >= 0),
             "exploitation": exploit_word,

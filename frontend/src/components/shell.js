@@ -7,23 +7,23 @@ import { getIcon } from '../icons/index.js';
 import { escapeHtml } from '../utils/adapters.js';
 
 export const NAV_ITEMS = [
-  { id: 'today', label: 'Today', icon: 'today', hint: 'Daily incoming intelligence' },
-  { id: 'briefing', label: 'Morning Briefing', icon: 'briefing', hint: 'Distilled executive read' },
-  { id: 'search', label: 'Search', icon: 'search', hint: 'Query intelligence corpus' },
-  { id: 'projects', label: 'My Projects', icon: 'projects', hint: 'Contextual project matches' },
-  { id: 'saved', label: 'Saved Library', icon: 'saved', hint: 'Longitudinal saved items' },
-  { id: 'court', label: 'Claim Court', icon: 'court', hint: 'Audited AI release claims' },
-  { id: 'changes', label: 'Changes', icon: 'changes', hint: 'Intelligence delta tracking' },
-  { id: 'runtime', label: 'Runtime', icon: 'runtime', hint: 'Engine & source health' },
+  { id: 'today', label: 'Today', icon: 'today', hint: 'New stories about the tools you use' },
+  { id: 'briefing', label: 'Morning Briefing', icon: 'briefing', hint: 'A short read of today’s most important news' },
+  { id: 'search', label: 'Search', icon: 'search', hint: 'Search every story HERMES has collected' },
+  { id: 'projects', label: 'My Projects', icon: 'projects', hint: 'The projects HERMES watches for you' },
+  { id: 'saved', label: 'Saved Library', icon: 'saved', hint: 'Stories you saved' },
+  { id: 'court', label: 'Claim Court', icon: 'court', hint: 'AI release claims, checked against evidence' },
+  { id: 'changes', label: 'Changes', icon: 'changes', hint: 'What changed this week' },
+  { id: 'runtime', label: 'Runtime', icon: 'runtime', hint: 'Is HERMES running, and can it reach its sources' },
 ];
 
 /** HERMES v2 companion pages (rendered as their own nav group above Workspace). */
 export const V2_NAV_ITEMS = [
   { id: 'brief', label: 'Daily Brief', icon: 'brief', hint: 'At most three things to do today' },
-  { id: 'health', label: 'Project Health', icon: 'health', hint: 'Dependencies, advisories, freshness' },
+  { id: 'health', label: 'Project Health', icon: 'health', hint: 'Security, outdated packages and licences per project' },
   { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
-  { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Answers grounded in your cards' },
-  { id: 'agents', label: 'Agent Trace', icon: 'agents', hint: 'Which agent ran and what failed' },
+  { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Ask a question about your projects' },
+  { id: 'agents', label: 'Agent Trace', icon: 'agents', hint: 'What each agent did and what changed' },
 ];
 
 function renderNavList(items, state) {
@@ -65,15 +65,15 @@ export function renderShell(state) {
         </button>
       </div>
 
-      <nav class="nav-section" aria-label="Companion Navigation">
-        <div class="nav-label">Companion</div>
+      <nav class="nav-section nav-section-top" aria-label="Your projects">
+        <div class="nav-label">Your projects</div>
         <ul class="nav-list" role="list">
           ${renderNavList(V2_NAV_ITEMS, state)}
         </ul>
       </nav>
 
-      <nav class="nav-section" aria-label="Primary Navigation">
-        <div class="nav-label">Workspace</div>
+      <nav class="nav-section" aria-label="Tech news and research">
+        <div class="nav-label">Tech news &amp; research</div>
         <ul class="nav-list" role="list">
           ${NAV_ITEMS.map((item) => {
             const isActive = state.view === item.id;

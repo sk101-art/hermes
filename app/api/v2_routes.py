@@ -276,17 +276,47 @@ class AskRequest(BaseModel):
     project: Optional[str] = None
 
 
+@router.get("/v2/ask/suggestions", summary="Starter questions built from the projects' current state")
+def ask_suggestions():
+    store = _store()
+    try:
+        cards = store.open_cards()
+        worst = {}
+        rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3}
+        for c in cards:
+            if c.get("kind") == "match":
+                continue
+            p = c.get("project")
+            worst[p] = min(worst.get(p, 9), rank.get(c.get("severity"), 9))
+        names = sorted(worst, key=lambda n: worst[n]) or store.list_dossier_projects()
+        out = []
+        if names:
+            out.append(f"What is wrong with {names[0]}?")
+            out.append(f"What should I fix first in {names[0]}?")
+        if len(names) > 1:
+            out.append(f"Is {names[1]} safe to deploy?")
+        out.append("Which project needs attention most?")
+        return {"suggestions": out[:4], "projects": store.list_dossier_projects()}
+    finally:
+        store.close()
+
+
 @router.post("/ask", summary="Ask HERMES (grounded in dossiers and cards; cites card ids)")
 def ask_hermes(req: AskRequest):
-    from app.agents.ask import ask
+    import time as _t
+
+    from app.agents.ask import ask, enrich
     from app.agents.daily import make_client
 
     q = (req.question or "").strip()
     if not q:
         raise HTTPException(status_code=422, detail="Ask a question.")
     store = _store()
+    t0 = _t.perf_counter()
     try:
-        return ask(store, q[:1000], client=make_client(store), project=req.project)
+        res = enrich(store, ask(store, q[:1000], client=make_client(store), project=req.project), q)
+        res["latency_ms"] = round((_t.perf_counter() - t0) * 1000)
+        return res
     finally:
         store.close()
 
@@ -347,7 +377,7 @@ def _start_synchronizer() -> None:
         return
     from app.agents.synchronizer import start_background
 
-    start_background(make_synchronizer(), interval_s=int(os.environ.get("HERMES_SYNC_INTERVAL", "60")))
+    start_background(make_synchronizer(), interval_s=int(os.environ.get("HERMES_SYNC_INTERVAL", "10")))
 
 
 @router.get("/v2/sync/status", summary="What is fresh, what is pending, what the Synchronizer did")

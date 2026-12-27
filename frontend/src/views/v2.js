@@ -29,11 +29,27 @@ function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
+/** Pure: "How HERMES checked this" - the proof trail, built only from the card's own fields. */
+export function renderProofTrail(c) {
+  const f = c.facts || {};
+  const steps = [];
+  const pk = ensureArray(f.packages);
+  if (pk.length) steps.push(`Read your project's package list and found ${pk.slice(0, 3).join(', ')}${pk.length > 3 ? ` and ${pk.length - 3} more` : ''}.`);
+  const srcs = [...new Set(ensureArray(c.evidence).map((e) => e.source || hostOf(e.url)).filter(Boolean))];
+  if (ensureArray(c.evidence).length) steps.push(`Looked up ${ensureArray(c.evidence).length} public record${ensureArray(c.evidence).length === 1 ? '' : 's'} (${srcs.join(', ')}) for the exact version you use.`);
+  if (c.exposure === 'shipped' && ensureArray(c.call_sites).length) steps.push(`Found the code in your project that loads it: ${ensureArray(c.call_sites)[0]}.`);
+  else if (c.exposure === 'dev') steps.push('Checked where it is used: only by build or test tools, not by your running app.');
+  if (f.exploitation) steps.push(`Checked the US government list of flaws being exploited (CISA KEV) and the EPSS likelihood score: ${f.exploitation}.`);
+  if (f.impact_summary) steps.push(`Read the release notes up to the safe version: ${f.impact_summary}.`);
+  steps.push('A separate checker (the Critic) confirmed every number and claim on this card comes from those records.');
+  return `<details class="v2-proof"><summary>How HERMES checked this</summary><ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>`;
+}
+
 /** Pure: one contract card. */
 export function renderContractCard(c, { compact = false, index = 0 } = {}) {
   const sev = ['critical', 'high', 'plan', 'fyi'].includes(c.severity) ? c.severity : 'plan';
   const evidence = ensureArray(c.evidence).slice(0, 6).map((e) => `<li><a href="${escapeHtml(e.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.title)}</a><span class="v2-src">${escapeHtml(e.source || hostOf(e.url))}</span></li>`).join('');
-  const sites = ensureArray(c.call_sites).filter((x) => !String(c.why_it_matters || '').includes(x)).slice(0, 4).map((s) => `<code>${escapeHtml(s)}</code>`).join(' ');
+  const sites = [...new Set(ensureArray(c.call_sites).map((x) => String(x)))].filter((x) => !String(c.why_it_matters || '').includes(x.split(':')[0])).slice(0, 4).map((s) => `<code>${escapeHtml(s)}</code>`).join(' ');
   const since = relDays(c.first_seen);
   const actions = compact ? '' : `<div class="v2-card-actions">
       ${c.patch ? `<button class="btn btn-primary v2-approve" data-card="${escapeHtml(c.id)}" type="button">Create fix branch</button>` : ''}
@@ -46,18 +62,19 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
       <span class="v2-sev">${sevWord(sev)}</span>
       <span class="v2-kind">${escapeHtml(KIND_WORDS[c.kind] || 'Finding')}</span>
       <span class="v2-project">${escapeHtml(c.project)}</span>
-      <span class="v2-effort" title="Estimated effort">${escapeHtml(c.effort || '')}</span>
+      ${c.effort ? `<span class="v2-effort" title="Estimated time to fix">${escapeHtml(c.effort.replace('~', 'about '))} to fix</span>` : ''}
       ${since ? `<span class="v2-since">${escapeHtml(since)}</span>` : ''}
       ${(c.facts || {}).exploitation ? `<span class="v2-exploit v2-exploit-${escapeHtml(String((c.facts || {}).exploitation).split(' ')[0].toLowerCase())}">${escapeHtml(c.facts.exploitation)}</span>` : ''}
     </header>
     <h3 class="v2-card-title">${escapeHtml(c.headline)}</h3>
     <dl class="v2-contract">
-      <div><dt>Your project</dt><dd>${escapeHtml(c.your_project)}</dd></div>
-      <div><dt>Found</dt><dd>${escapeHtml(c.found)}</dd></div>
-      <div><dt>Why it matters</dt><dd>${escapeHtml(c.why_it_matters)}${sites ? `<span class="v2-sites">${sites}</span>` : ''}</dd></div>
-      <div class="v2-do"><dt>Do this</dt><dd><code class="v2-cmd">${escapeHtml(c.do_this)}</code></dd></div>
+      <div><dt>Where</dt><dd>${escapeHtml(c.your_project)}</dd></div>
+      <div><dt>What is wrong</dt><dd>${escapeHtml(c.found)}</dd></div>
+      <div><dt>Why it matters to you</dt><dd>${escapeHtml(c.why_it_matters)}${sites ? `<span class="v2-sites">${sites}</span>` : ''}</dd></div>
+      <div class="v2-do"><dt>What to do</dt><dd><code class="v2-cmd">${escapeHtml(c.do_this)}</code></dd></div>
     </dl>
-    ${evidence ? `<details class="v2-evidence"${compact ? '' : ' open'}><summary>Evidence (${ensureArray(c.evidence).length})</summary><ul>${evidence}</ul></details>` : ''}
+    ${compact ? '' : renderProofTrail(c)}
+    ${evidence ? `<details class="v2-evidence"><summary>Sources (${ensureArray(c.evidence).length})</summary><ul>${evidence}</ul></details>` : ''}
     ${actions}
   </article>`;
 }
@@ -186,13 +203,18 @@ let liveSource = null;
 /** Keep the page live: update the chip, and re-render when the Synchronizer changes something. */
 function goLive(container, rerender) {
   const chip = container.querySelector('.v2-live');
+  let timer = null;
+  let pendingRender = null;
+  const startHash = typeof location !== 'undefined' ? location.hash : '';
+  // A page may only redraw itself while it is still the page on screen (prevents one tab painting over another).
+  const stillHere = () => container.isConnected !== false && (typeof location === 'undefined' || location.hash === startHash);
   const refreshChip = async () => {
+    if (!stillHere()) { stop(); return; }
     try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { /* offline: keep last */ }
   };
   refreshChip();
-  const timer = setInterval(refreshChip, 30000);
+  timer = setInterval(refreshChip, 30000);
   if (liveSource) { liveSource.close(); liveSource = null; }
-  let pendingRender = null;
   if (typeof EventSource !== 'undefined') {
     try {
       const base = (typeof localStorage !== 'undefined' && localStorage.getItem('hermes_api_url')) || 'http://127.0.0.1:8765';
@@ -204,6 +226,7 @@ function goLive(container, rerender) {
         if (['change_seen', 'early_cutoff'].includes(e.kind)) return;  // nothing visible changed
         clearTimeout(pendingRender);
         pendingRender = setTimeout(() => {
+          if (!stillHere()) { stop(); return; }
           const note = document.createElement('div');
           note.className = 'v2-toast';
           note.setAttribute('role', 'status');
@@ -215,10 +238,14 @@ function goLive(container, rerender) {
       });
     } catch { /* EventSource unavailable: the chip still polls */ }
   }
-  return () => { clearInterval(timer); clearTimeout(pendingRender); if (liveSource) { liveSource.close(); liveSource = null; } };
+  function stop() { clearInterval(timer); clearTimeout(pendingRender); if (liveSource) { liveSource.close(); liveSource = null; } }
+  return stop;
 }
 
 function failState(err) {
+  if (err && err.isTimeout) {
+    return renderErrorState('HERMES is taking longer than usual', 'It is still connected, but this answer took too long (usually a slow free AI model). Try again in a moment.', 'h2');
+  }
   if (err && (err.isNetworkError || err.status === 0)) return renderOfflineState('http://127.0.0.1:8765', err.message, 'h2');
   return renderErrorState('Could not load this page', err && err.message ? err.message : 'Something went wrong.', 'h2');
 }
@@ -250,7 +277,7 @@ export function renderTiles(projects) {
     const state = t.critical ? 'critical' : t.high ? 'high' : 'ok';
     return `<a class="v2-tile v2-tile-${state}" href="#/health?project=${encodeURIComponent(t.project)}">
       <span class="v2-tile-name">${escapeHtml(t.project)}</span>
-      <span class="v2-tile-counts">${ratingChip(t.critical ? { word: 'Poor', tone: 'poor' } : t.high ? { word: 'Fair', tone: 'fair' } : { word: 'Good', tone: 'good' })} <b>${Number(t.critical) || 0}</b> critical · <b>${Number(t.high) || 0}</b> high · ${Number(t.cards) || 0} cards</span>
+      <span class="v2-tile-counts">${ratingChip(projectGrade([t.critical ? 'critical' : '', t.high ? 'high' : '', t.cards ? 'plan' : 'ok']))} <b>${Number(t.critical) || 0}</b> fix now · <b>${Number(t.high) || 0}</b> fix soon · ${Number(t.cards) || 0} to review</span>
       <span class="v2-tile-summary">${escapeHtml(summary.slice(0, 180))}</span>
       ${t.last_scan ? `<span class="v2-tile-scan">scanned ${escapeHtml(new Date(t.last_scan).toLocaleDateString())}</span>` : ''}
     </a>`;
@@ -262,7 +289,8 @@ export function renderDossier(d) {
   const interp = d.interpretation || {};
   const syn = ensureArray(d.synthesis && d.synthesis.sentences);
   const what = interp.summary ? escapeHtml(interp.summary)
-    : (syn.length ? syn.map((s) => escapeHtml(s.text)).join(' ') : escapeHtml(d.summary || 'No README summary found.'));
+    : (syn.length ? syn.map((s) => escapeHtml(s.text)).join(' ')
+      : (d.summary ? escapeHtml(d.summary) : 'HERMES could not find a description. Add a short first paragraph to the README and it will appear here within seconds.'));
   const feats = ensureArray(interp.features);
   const KINDW = { feature: 'Feature', api: 'API', ui: 'Interface', data: 'Data', agent: 'Agent', integration: 'Integration' };
   const featHtml = feats.length
@@ -271,15 +299,17 @@ export function renderDossier(d) {
         <h4>${escapeHtml(f.name)}</h4><p>${escapeHtml(f.description)}</p>
         ${ensureArray(f.evidence).length ? `<details><summary>Where in the code</summary>${ensureArray(f.evidence).map((e) => `<code>${escapeHtml(e)}</code>`).join(' ')}</details>` : ''}
       </article>`).join('')}</div>`
-    : '<p class="v2-muted">No features could be identified.</p>';
+    : (ensureArray(d.capabilities).length
+      ? `<p class="v2-muted">From the README (HERMES could not yet tie these to code):</p><ul class="v2-readme-points">${ensureArray(d.capabilities).slice(0, 6).map((c) => `<li>${escapeHtml(c.text)}</li>`).join('')}</ul>`
+      : '<p class="v2-muted">HERMES could not list features yet: there are no README bullet points and no recognisable routes, screens or agents in the code.</p>');
   const chips = [...ensureArray(d.infra), ...ensureArray(d.stack)].filter((v, i, a) => a.indexOf(v) === i)
     .map((x) => `<span class="v2-chip">${escapeHtml(x)}</span>`).join('');
-  const unknowns = ensureArray(d.unknowns).map((u) => `<li>${escapeHtml(u)}</li>`).join('');
-  const by = String(interp.produced_by || '').includes('deterministic') || !interp.produced_by ? 'named by rules (add an LLM key for plainer names)' : `named by ${escapeHtml(interp.produced_by.split(':')[1] || 'LLM')}`;
+  const unknowns = ensureArray(d.unknowns).map((u) => `<li>${escapeHtml(String(u).replace(/`/g, ''))}</li>`).join('');
+  const by = String(interp.produced_by || '').includes('deterministic') || !interp.produced_by ? 'read from the code' : `written by ${escapeHtml(interp.produced_by.split(':')[1] || 'AI')} and checked against the code`;
   return `<section class="v2-dossier"><h2 class="v2-section-title">What it is</h2>
       <p class="v2-what">${what}</p><div class="v2-chips">${chips}</div>
       <h3>What it does <span class="v2-by">${by}</span></h3>${featHtml}
-      <h3>How it fits together</h3>${renderTopology(interp.architecture)}
+      <h3>How it fits together</h3>${ensureArray((interp.architecture || {}).edges).length >= 1 ? renderTopology(interp.architecture) : '<p class="v2-muted">Not enough structure in the code to draw a trustworthy diagram, so HERMES draws none rather than guess.</p>'}
       ${unknowns ? `<details class="v2-unknowns"><summary>What HERMES could not determine</summary><ul>${unknowns}</ul></details>` : ''}
     </section>`;
 }
@@ -340,12 +370,37 @@ async function renderProjectPage(container, name) {
 }
 
 const DIMS = [
-  { key: 'security', label: 'Security', help: 'Known vulnerabilities in what each project ships' },
-  { key: 'freshness', label: 'Freshness', help: 'Dependencies with no release in over a year' },
-  { key: 'maintenance', label: 'Maintenance', help: 'Deprecated or abandoned packages' },
-  { key: 'license', label: 'License', help: 'Licenses that limit how you can share the project' },
+  { key: 'security', label: 'Security', help: 'Known security holes in packages your app uses' },
+  { key: 'freshness', label: 'Up to date', help: 'Packages that have not had a new version in over a year' },
+  { key: 'maintenance', label: 'Still supported', help: 'Packages their authors have stopped looking after' },
+  { key: 'license', label: 'Licence', help: 'Licences that limit how you can share your project' },
 ];
-const LEVEL_WORD = { ok: 'Healthy', fyi: 'Note', plan: 'Plan', high: 'High', critical: 'Critical' };
+const LEVEL_WORD = { ok: 'All clear', fyi: 'Worth a look', plan: 'Plan a fix', high: 'Fix soon', critical: 'Fix now' };
+const LEVEL_ORDER = ['critical', 'high', 'plan', 'fyi', 'ok'];
+
+/** Pure: the one project grade used on every page (worst problem in what ships decides it). */
+export function projectGrade(levels) {
+  const worst = LEVEL_ORDER.find((l) => ensureArray(levels).includes(l)) || 'ok';
+  return {
+    critical: { word: 'At risk', tone: 'poor', note: 'Something your app ships has a serious, reachable problem. Fix it today.' },
+    high: { word: 'Needs attention', tone: 'fair', note: 'A real problem in what your app ships. Fix it this week.' },
+    plan: { word: 'Fine for now', tone: 'good', note: 'Nothing urgent. A few things to plan.' },
+    fyi: { word: 'Healthy', tone: 'excellent', note: 'Nothing to fix. Only notes.' },
+    ok: { word: 'Healthy', tone: 'excellent', note: 'Nothing to fix.' },
+  }[worst];
+}
+
+function cellText(r, key) {
+  const c = r.counts || {};
+  if (!r.checked && c.dependencies === undefined) return 'not checked yet';
+  const n = Number(c[key]) || 0;
+  const dev = Number((c.dev || {})[key]) || 0;
+  if (n) return key === 'freshness' ? `${n} old package${n === 1 ? '' : 's'}` : `${n} problem${n === 1 ? '' : 's'}`;
+  if (dev) return `${dev} in build tools only`;
+  // Never show a warning colour next to "nothing found": the rating came from data the count does not cover.
+  if (r[key] && r[key] !== 'ok') return 'select to see why';
+  return 'nothing found';
+}
 
 /** Pure: interactive health matrix (click a cell for the reasons). */
 export function renderHealthMatrix(table) {
@@ -354,12 +409,11 @@ export function renderHealthMatrix(table) {
   return `<section class="v2-matrix-card" aria-label="Project health matrix">
     <div class="v2-hm-head"><span></span>${DIMS.map((d) => `<span title="${escapeHtml(d.help)}">${d.label}<small>${escapeHtml(d.help)}</small></span>`).join('')}</div>
     ${rows.map((r, ri) => `<div class="v2-hm-row">
-      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${ratingChip(rateDependencyHealth((r.counts || {}).security || 0, (r.counts || {}).dependencies || 0), `${Number((r.counts || {}).dependencies) || 0} deps`)}</small></a>
+      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${ratingChip(projectGrade(DIMS.map((d) => r[d.key])), Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet')}</small></a>
       ${DIMS.map((d) => {
         const lvl = r[d.key] || 'ok';
-        const n = Number((r.counts || {})[d.key]) || 0;
         return `<button type="button" class="v2-hm-cell v2-lvl-${escapeHtml(lvl)}" data-row="${ri}" data-dim="${d.key}" aria-expanded="false">
-          <b>${LEVEL_WORD[lvl] || lvl}</b><span>${n ? `${n} finding${n === 1 ? '' : 's'}` : 'nothing found'}</span></button>`;
+          <b>${LEVEL_WORD[lvl] || lvl}</b><span>${escapeHtml(cellText(r, d.key))}</span></button>`;
       }).join('')}
       <div class="v2-hm-detail" id="v2-hm-detail-${ri}" hidden></div>
     </div>`).join('')}
@@ -493,34 +547,113 @@ export async function renderRadarView(container) {
 }
 
 /** Pure: an answer with citations linked to cards. */
-export function renderAnswer(a) {
-  if (!a) return '';
-  const cites = ensureArray(a.citations).map((c) => c.startsWith('dossier:')
-    ? `<a href="#/health?project=${encodeURIComponent(c.slice(8))}">${escapeHtml(c)}</a>`
-    : `<code>${escapeHtml(c)}</code>`).join(' ');
-  return `<div class="v2-answer"><p>${escapeHtml(a.answer).replace(/\n/g, '<br>')}</p>
-    <p class="v2-muted">Sources: ${cites || 'none'} · answered by ${escapeHtml(a.produced_by || 'rules')}</p></div>`;
+const ASK_STAGES = ['Working out which project you mean', 'Reading what HERMES found', 'Checking the sources', 'Writing the answer'];
+const SEV_DOT = { critical: 'Fix now', high: 'Fix soon', plan: 'Plan a fix', fyi: 'Worth knowing' };
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** Pure: one assistant answer, chat style (worked-for line, answer, source chips, follow-ups). */
+export function renderAnswer(a) {
+  if (!a) return '';
+  const sources = ensureArray(a.sources).length ? ensureArray(a.sources)
+    : ensureArray(a.citations).map((c) => (String(c).startsWith('dossier:') ? { id: c, label: `${c.slice(8)}: project description`, project: c.slice(8), kind: 'project' } : { id: c, label: c }));
+  const chips = sources.map((s) => {
+    const href = s.project ? `#/health?project=${encodeURIComponent(s.project)}` : '#/brief';
+    return `<a class="hq-src" href="${href}">${s.severity ? `<span class="v2-sev-dot v2-sevbg-${escapeHtml(s.severity)}" title="${escapeHtml(SEV_DOT[s.severity] || '')}"></span>` : ''}${escapeHtml(s.label)}</a>`;
+  }).join('');
+  const steps = ensureArray(a.steps);
+  const worked = a.latency_ms != null || steps.length
+    ? `<details class="hq-worked"><summary>${a.latency_ms != null ? `Worked for ${(Number(a.latency_ms) / 1000).toFixed(1)} s` : 'How this was answered'} · read ${sources.length} record${sources.length === 1 ? '' : 's'} · ${escapeHtml(a.produced_by && a.produced_by !== 'rules' ? `answered by ${a.produced_by}` : 'answered by rules')}</summary>
+        <ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>` : '';
+  const follow = ensureArray(a.follow_ups).map((q) => `<button type="button" class="hq-follow" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
+  return `<div class="v2-answer hq-msg hq-ai"><div class="hq-avatar" aria-hidden="true">H</div><div class="hq-body">
+    ${worked}
+    <div class="hq-text">${escapeHtml(a.answer).replace(/\n/g, '<br>')}</div>
+    ${chips ? `<div class="hq-sources"><span class="v2-muted">Sources</span>${chips}</div>` : '<p class="v2-muted">Sources: none</p>'}
+    <div class="hq-tools"><button type="button" class="btn btn-ghost hq-copy" data-copy="${escapeHtml(a.answer)}">Copy</button></div>
+    ${follow ? `<div class="hq-follows">${follow}</div>` : ''}
+  </div></div>`;
+}
+
+function renderUserMsg(q) {
+  return `<div class="hq-msg hq-user"><div class="hq-bubble">${escapeHtml(q)}</div></div>`;
+}
+
+const ASK_KEY = 'hermes_ask_history';
+function loadHistory() { try { return JSON.parse(localStorage.getItem(ASK_KEY) || '[]'); } catch { return []; } }
+function saveHistory(h) { try { localStorage.setItem(ASK_KEY, JSON.stringify(h.slice(-30))); } catch { /* storage unavailable */ } }
+
 export async function renderAskView(container) {
-  container.innerHTML = `<div class="v2-view">${header('Grounded in your cards', 'Ask HERMES', 'Answers come only from your projects\u2019 dossiers and findings, and cite them.', false)}
-    <form class="v2-ask" id="v2-question-form"><label for="v2-q">Question</label>
-      <textarea id="v2-q" rows="3" placeholder="Is anything in CivicPulse exposed through login?"></textarea>
-      <button class="btn btn-primary" type="submit">Ask</button></form>
-    <div id="v2-region" aria-live="polite"></div></div>`;
-  const form = container.querySelector('#v2-question-form');
-  form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const q = container.querySelector('#v2-q').value.trim();
-    const region = container.querySelector('#v2-region');
+  let history = loadHistory();
+  container.innerHTML = `<div class="v2-view hq-view">
+    <div class="hq-top"><span class="eyebrow">Ask about your projects</span>
+      <div class="hq-top-actions"><label class="hq-scope">Project <select id="hq-project"><option value="">All projects</option></select></label>
+      <button type="button" class="btn btn-secondary" id="hq-new">New chat</button></div></div>
+    <h1 class="sr-only">Ask HERMES</h1>
+    <div class="hq-thread" id="hq-thread" aria-live="polite"></div>
+    <form class="hq-composer" id="v2-question-form">
+      <label for="v2-q" class="sr-only">Question</label>
+      <textarea id="v2-q" rows="1" placeholder="Ask anything about your projects… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button class="btn btn-primary" type="submit" aria-label="Send">Send</button>
+    </form>
+    <p class="hq-foot v2-muted">HERMES only answers from what it found in your projects and shows the source for each answer.</p>
+  </div>`;
+  const thread = container.querySelector('#hq-thread');
+  const input = container.querySelector('#v2-q');
+  const scope = container.querySelector('#hq-project');
+  let suggestions = ['Which project needs attention most?'];
+  try {
+    const s = await api.getAskSuggestions();
+    suggestions = ensureArray(s.suggestions).length ? s.suggestions : suggestions;
+    scope.innerHTML += ensureArray(s.projects).map((p) => `<option>${escapeHtml(p)}</option>`).join('');
+  } catch { /* offline: keep defaults */ }
+
+  const empty = () => `<div class="hq-empty"><h2 class="hq-hello">${greeting()}.</h2>
+      <p class="v2-muted">Ask what is wrong with a project, what to fix first, or whether it is safe to deploy.</p>
+      <div class="hq-suggest">${suggestions.map((q) => `<button type="button" class="hq-card" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div></div>`;
+  const draw = () => {
+    thread.innerHTML = history.length ? history.map((m) => (m.role === 'user' ? renderUserMsg(m.q) : renderAnswer(m.a))).join('') : empty();
+    thread.scrollTop = thread.scrollHeight;
+  };
+  const send = async (q) => {
+    q = (q || '').trim();
     if (!q) return;
-    region.innerHTML = renderLoadingState('Looking through your cards…', 'h2');
+    input.value = '';
+    history.push({ role: 'user', q });
+    draw();
+    const wait = document.createElement('div');
+    wait.className = 'hq-msg hq-ai hq-wait';
+    wait.innerHTML = `<div class="hq-avatar" aria-hidden="true">H</div><div class="hq-body"><span class="hq-stage">${ASK_STAGES[0]}…</span></div>`;
+    thread.appendChild(wait);
+    let i = 0;
+    const tick = setInterval(() => { i = Math.min(ASK_STAGES.length - 1, i + 1); const el = wait.querySelector('.hq-stage'); if (el) el.textContent = `${ASK_STAGES[i]}…`; }, 900);
     try {
-      region.innerHTML = renderAnswer(await api.askHermes(q));
+      const a = await api.askHermes(q, scope.value || null);
+      history.push({ role: 'ai', a });
     } catch (err) {
-      region.innerHTML = failState(err);
+      const msg = err && err.isTimeout ? 'That took too long (usually a slow free AI model). Please ask again.'
+        : err && (err.isNetworkError || err.status === 0) ? 'HERMES is not running. Start it with start.bat and ask again.'
+          : `Something went wrong: ${(err && err.message) || 'unknown error'}`;
+      history.push({ role: 'ai', a: { answer: msg, citations: [], produced_by: 'rules' } });
+    } finally {
+      clearInterval(tick);
+      saveHistory(history);
+      draw();
     }
+  };
+  thread.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-q]');
+    if (b) { send(b.getAttribute('data-q')); return; }
+    const c = ev.target.closest('.hq-copy');
+    if (c && navigator.clipboard) navigator.clipboard.writeText(c.getAttribute('data-copy')).catch(() => {});
   });
+  container.querySelector('#v2-question-form').addEventListener('submit', (ev) => { ev.preventDefault(); send(input.value); });
+  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send(input.value); } });
+  container.querySelector('#hq-new').addEventListener('click', () => { history = []; saveHistory(history); draw(); input.focus(); });
+  draw();
 }
 
 export const AGENT_ROSTER = [

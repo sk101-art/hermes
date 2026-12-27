@@ -600,9 +600,9 @@ test('active navigation link carries aria-current="page"', () => {
   const rendered = renderShell(state);
   
   // briefing should be marked current
-  assert.ok(rendered.includes(`data-nav-id="briefing"\n                 title="Distilled executive read"\n                 aria-current="page"`));
+  assert.ok(rendered.includes(`data-nav-id="briefing"\n                 title="A short read of today’s most important news"\n                 aria-current="page"`));
   // today should not be marked current
-  assert.ok(rendered.includes(`data-nav-id="today"\n                 title="Daily incoming intelligence"\n                 >`));
+  assert.ok(rendered.includes(`data-nav-id="today"\n                 title="New stories about the tools you use"\n                 >`));
 });
 
 test('loading state renders spinner and description', () => {
@@ -4154,7 +4154,7 @@ test('Phase 11: Project Detail View renders aggregated intelligence in single re
     // Breadcrumb and header
     assert.ok(html.includes('← Back to Projects'));
     assert.ok(html.includes('CUDA Compiler Lab'));
-    assert.ok(html.includes('Active Profile'));
+    assert.ok(html.includes('Being watched'));
 
     // Cross-surface navigation links
     assert.ok(html.includes('href="#/today?project=project%3Acuda-compiler-lab"'));
@@ -4277,8 +4277,8 @@ test('Phase 11: Project Detail View renders truthful empty intelligence state wh
   try {
     await renderProjectsView(container, testStore, { projectId: 'project:clean_slate' });
     const html = container.innerHTML;
-    assert.ok(html.includes('No Project Intelligence Recorded Yet'));
-    assert.ok(html.includes('No matching intelligence items, engineering concerns, or recent changes'));
+    assert.ok(html.includes('Nothing to report yet'));
+    assert.ok(html.includes('HERMES has not found any news or problems for this project'));
   } finally {
     api.getProjectIntelligence = originalGetIntel;
   }
@@ -7106,7 +7106,7 @@ test('Phase 15: 2. Landmark structure satisfies WCAG 2.2 AA', async () => {
   const rendered = renderShell({ view: 'today', connectionStatus: 'healthy', isOffline: false });
 
   assert.ok(rendered.includes('<aside class="sidebar" id="app-sidebar" aria-label="Sidebar">'));
-  assert.ok(rendered.includes('<nav class="nav-section" aria-label="Primary Navigation">'));
+  assert.ok(rendered.includes('<nav class="nav-section" aria-label="Tech news and research">'));
   assert.ok(rendered.includes('<header class="topbar" role="banner">'));
   assert.ok(rendered.includes('<main class="content-area" id="main-content" role="main" tabindex="-1">'));
 });
@@ -7246,7 +7246,7 @@ test('Phase 15: 8. Document titles map cleanly to all view keys', async () => {
   assert.strictEqual(VIEW_TITLES.today, "Today's Intelligence");
   assert.strictEqual(VIEW_TITLES.briefing, "Morning Intelligence Briefing");
   assert.strictEqual(VIEW_TITLES.search, "Corpus Search & Discovery");
-  assert.strictEqual(VIEW_TITLES.projects, "Project Intelligence Alignment");
+  assert.strictEqual(VIEW_TITLES.projects, "My Projects");
   assert.strictEqual(VIEW_TITLES.saved, "Saved Intelligence Library");
   assert.strictEqual(VIEW_TITLES.changes, "Intelligence Changes & Transitions");
   assert.strictEqual(VIEW_TITLES.runtime, "Engine Runtime & Telemetry");

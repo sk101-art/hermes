@@ -599,7 +599,7 @@ async function renderProjectIndexView(container, store) {
                 </h3>
 
                 <p class="text-sm text-muted" style="margin-top:var(--space-1);min-height:38px;">
-                  ${escapeHtml(p.description || 'Local engineering project profile')}
+                  ${escapeHtml(p.description || 'No description yet. HERMES writes one after reading the README.')}
                 </p>
 
                 <div class="chip-group" style="margin-top:var(--space-3);min-height:28px;">
@@ -865,7 +865,7 @@ async function renderProjectDetailView(container, store, projectId) {
 
     const canonicalId = intel.project_id || projectId;
     const name = intel.name || canonicalId;
-    const desc = intel.description || 'Local engineering project profile';
+    const desc = intel.description || 'No description yet. HERMES writes one after reading the README.';
     const isActive = intel.is_active !== false;
     const lastIndexed = intel.last_indexed_at;
     const narrative = intel.narrative || null;
@@ -900,18 +900,17 @@ async function renderProjectDetailView(container, store, projectId) {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--space-3);">
           <div>
             <div style="display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-1);">
-              <span class="eyebrow">Project Intelligence</span>
-              <span class="badge ${isActive ? 'badge-neutral' : 'badge-warning'}">${isActive ? 'Active Profile' : 'Inactive Profile'}</span>
+              <span class="eyebrow">Project</span>
+              <span class="badge ${isActive ? 'badge-neutral' : 'badge-warning'}">${isActive ? 'Being watched' : 'Paused'}</span>
             </div>
             <h1 style="font-size:var(--text-xl);margin:0 0 var(--space-2) 0;">${escapeHtml(name)}</h1>
-            <span class="mono text-xs text-muted" style="display:inline-block;margin-bottom:var(--space-2);">${escapeHtml(canonicalId)}</span>
-            <p class="lead" style="margin:0 0 var(--space-3) 0;max-width:720px;">${escapeHtml(desc)}</p>
+                        <p class="lead" style="margin:0 0 var(--space-3) 0;max-width:720px;">${escapeHtml(desc)}</p>
           </div>
 
           <div class="project-header-meta" style="text-align:right;">
             <div id="project-detail-refresh-container" style="margin-bottom:var(--space-2);"></div>
-            <div class="mono text-xs text-muted">${lastIndexed ? `Indexed · ${formatDate(lastIndexed)}` : 'Never indexed'}</div>
-            <div class="mono text-xs text-faint" style="margin-top:var(--space-1);">${topMatches.length} matched intelligence items</div>
+            <div class="mono text-xs text-muted">${lastIndexed ? `Last read · ${formatDate(lastIndexed)}` : 'Not read yet'}</div>
+            <div class="mono text-xs text-faint" style="margin-top:var(--space-1);">${topMatches.length} related news stories</div>
           </div>
         </div>
 
@@ -974,18 +973,17 @@ async function renderProjectDetailView(container, store, projectId) {
       <!-- 3. Potential Engineering Concerns (severity-oriented) -->
       <section class="project-section" style="margin-bottom:var(--space-6);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-2);">
-          <h2 style="font-size:var(--text-lg);margin:0;">Potential Engineering Concerns</h2>
-          <span class="mono text-xs text-muted">${risks.length} detected</span>
+          <h2 style="font-size:var(--text-lg);margin:0;">Problems that could affect this project</h2>
+          <span class="mono text-xs text-muted">${risks.length} found</span>
         </div>
         <p class="text-sm text-muted" style="margin-bottom:var(--space-4);">
-          Vulnerabilities, breaking changes, deprecations, incompatible dependencies, removed features,
-          operational incompatibilities, evidence-backed regressions, and verified canonical risks.
-          High impact score alone is never treated as a concern.
+          Security holes, updates that would break your code, and features being removed from tools you use.
+          A story only shows up here if there is evidence it affects this project.
         </p>
 
         ${
           risks.length === 0
-            ? '<div class="empty-sub-section" style="padding:var(--space-4);background:var(--bg-panel-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-md);"><p class="text-sm text-muted" style="margin:0;">No verified engineering concerns detected for this project profile.</p></div>'
+            ? '<div class="empty-sub-section" style="padding:var(--space-4);background:var(--bg-panel-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-md);"><p class="text-sm text-muted" style="margin:0;">Nothing found that affects this project.</p></div>'
             : `
               <div class="concerns-list" style="display:flex;flex-direction:column;gap:var(--space-3);">
                 ${risks.map((r) => renderConcernCard(r, canonicalId)).join('')}
@@ -997,17 +995,16 @@ async function renderProjectDetailView(container, store, projectId) {
       <!-- 4. Relevant Intelligence Story Matches (explained) -->
       <section class="project-section" style="margin-bottom:var(--space-6);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-2);">
-          <h2 style="font-size:var(--text-lg);margin:0;">Relevant Intelligence Matches</h2>
-          <span class="mono text-xs text-muted">${topMatches.length} matches</span>
+          <h2 style="font-size:var(--text-lg);margin:0;">News about the tools this project uses</h2>
+          <span class="mono text-xs text-muted">${topMatches.length} stories</span>
         </div>
         <p class="text-sm text-muted" style="margin-bottom:var(--space-4);">
-          Current intelligence stories matching this project's technology stack and engineering context,
-          each with a grounded explanation of why it was matched.
+          Recent stories about the languages and libraries in this project, each with the reason it was picked.
         </p>
 
         ${
           topMatches.length === 0
-            ? '<div class="empty-sub-section" style="padding:var(--space-4);background:var(--bg-panel-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-md);"><p class="text-sm text-muted" style="margin:0;">No intelligence matches currently recorded for this project profile.</p></div>'
+            ? '<div class="empty-sub-section" style="padding:var(--space-4);background:var(--bg-panel-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-md);"><p class="text-sm text-muted" style="margin:0;">No related news yet.</p></div>'
             : `
               <div class="matches-list" style="display:flex;flex-direction:column;gap:var(--space-3);">
                 ${topMatches.map((m) => renderExplainedMatchCard(m, canonicalId)).join('')}
@@ -1076,9 +1073,9 @@ async function renderProjectDetailView(container, store, projectId) {
         !intelAvailable && topMatches.length === 0 && risks.length === 0 && changes.length === 0
           ? `
             <div class="empty-intelligence-banner" style="margin-top:var(--space-6);padding:var(--space-5);background:var(--bg-panel-subtle);border:1px dashed var(--border-strong);border-radius:var(--radius-lg);text-align:center;">
-              <h3 style="margin:0 0 var(--space-2) 0;font-size:var(--text-md);">No Project Intelligence Recorded Yet</h3>
+              <h3 style="margin:0 0 var(--space-2) 0;font-size:var(--text-md);">Nothing to report yet</h3>
               <p class="text-sm text-muted" style="margin:0;max-width:540px;display:inline-block;">
-                No matching intelligence items, engineering concerns, or recent changes are currently recorded for this project profile. As HERMES ingests developments matching its detected technologies, they will automatically appear here.
+                HERMES has not found any news or problems for this project. New stories about its tools will appear here on their own.
               </p>
             </div>
           `

@@ -20,7 +20,8 @@ const card = {
 
 test('contract card shows the four lines, a severity word and escapes text', () => {
   const html = renderContractCard(card);
-  for (const label of ['Your project', 'Found', 'Why it matters', 'Do this']) assert.ok(html.includes(`<dt>${label}</dt>`));
+  for (const label of ['Where', 'What is wrong', 'Why it matters to you', 'What to do']) assert.ok(html.includes(`<dt>${label}</dt>`));
+  assert.ok(html.includes('How HERMES checked this') && html.includes('the Critic'));
   assert.ok(html.includes('>Critical<'));
   assert.ok(html.includes('&lt;script&gt;') && !html.includes('<script>alert'));
   assert.ok(html.includes('Create fix branch'));
@@ -47,18 +48,18 @@ test('brief renders at most what the API gave, empty state explains next step', 
 
 test('tiles, dossier and matches render from data without inventing numbers', () => {
   const tiles = renderTiles([{ project: 'civic', critical: 2, high: 1, cards: 7, summary: [{ text: 'Pothole ledger.' }] }]);
-  assert.ok(tiles.includes('#/health?project=civic') && tiles.includes('<b>2</b> critical'));
+  assert.ok(tiles.includes('#/health?project=civic') && tiles.includes('<b>2</b> fix now') && tiles.includes('At risk'));
   assert.ok(renderTiles([]).includes('No projects'));
   const dossier = renderDossier({ summary: 'S', infra: ['Next.js'], stack: ['node'], mermaid: 'flowchart LR',
     capabilities: [{ text: 'web pages (3: /)', source: 'src/app/page.tsx:1', status: 'code' }, { text: 'Auction', source: 'README.md#What', status: 'readme' }],
     synthesis: { sentences: [{ text: 'A ledger.', evidence_ids: ['E1'] }], evidence: [{ id: 'E1', source: 'README summary' }] } });
-  assert.ok(dossier.includes('A ledger.') && dossier.includes('No features could be identified'));
+  assert.ok(dossier.includes('A ledger.') && dossier.includes('From the README') && dossier.includes('Auction'));
   const named = renderDossier({ interpretation: { summary: 'Plain summary.', produced_by: 'interpreter:groq',
     features: [{ id: 'F1', name: 'Skills management', description: 'Lets the app manage skills.', kind: 'api', evidence: ['api.py:10'] }],
     architecture: { layers: ['People', 'Interface', 'API', 'Logic', 'Data & services'],
       nodes: [{ id: 'ui', label: 'Web app', kind: 'ui', layer: 1 }, { id: 'F1', label: 'Skills management', kind: 'api', layer: 2, health: 'critical', issues: 2 }],
       edges: [{ src: 'ui', dst: 'F1', label: 'calls', evidenced: false }] } } });
-  assert.ok(named.includes('Skills management') && named.includes('Where in the code') && named.includes('named by groq'));
+  assert.ok(named.includes('Skills management') && named.includes('Where in the code') && named.includes('written by groq'));
   assert.ok(named.includes('topo-h-critical') && named.includes('is-risk') && named.includes('is-inferred') && named.includes('Critical'));
   assert.ok(!named.includes('<h4>api.py'));
   const m = renderMatches([{ candidate: { name: 'fixmystreet', url: 'https://github.com/x/y', source: 'github' }, your_side: ['photo evidence'],
@@ -70,7 +71,10 @@ test('tiles, dossier and matches render from data without inventing numbers', ()
 
 test('answers cite sources; elapsed time format', () => {
   const html = renderAnswer({ answer: 'Yes.\nSee card.', citations: ['c1', 'dossier:civic'], produced_by: 'rules' });
-  assert.ok(html.includes('<code>c1</code>') && html.includes('#/health?project=civic') && html.includes('<br>'));
+  assert.ok(html.includes('>c1<') && html.includes('#/health?project=civic') && html.includes('<br>'));
+  const rich = renderAnswer({ answer: 'forex is fine.', produced_by: 'gemini', latency_ms: 1200, steps: ['Worked out which project you mean'],
+    sources: [{ id: 'x', label: 'next 16.2.9 has a known security hole', project: 'forex', severity: 'critical' }], follow_ups: ['Is forex safe to deploy?'] });
+  assert.ok(rich.includes('Worked for 1.2 s') && rich.includes('answered by gemini') && rich.includes('data-q="Is forex safe to deploy?"') && rich.includes('v2-sevbg-critical'));
   assert.equal(formatElapsed(75), '1:15');
   assert.equal(formatElapsed(-3), '0:00');
 });
@@ -92,7 +96,7 @@ test('companion nav group renders every v2 page with an icon', () => {
     assert.ok(html.includes(`href="#/${item.id}"`));
     assert.ok(getIcon(item.icon).startsWith('<svg'));
   }
-  assert.ok(html.includes('aria-current="page"') && html.includes('Companion'));
+  assert.ok(html.includes('aria-current="page"') && html.includes('Your projects'));
   assert.ok(NAV_ITEMS.every((n) => !V2_NAV_ITEMS.some((v) => v.id === n.id)));
 });
 
@@ -100,7 +104,7 @@ test('health matrix cells explain themselves; radar has numbered dots and a plai
   const rows = [{ project: 'civic', security: 'critical', freshness: 'ok', maintenance: 'plan', license: 'ok',
     counts: { security: 3, dependencies: 40 }, why: { security: [{ severity: 'critical', headline: 'next-auth@4', do_this: 'npm audit fix' }] } }];
   const m = renderHealthMatrix(rows);
-  assert.ok(m.includes('data-dim="security"') && m.includes('Critical') && m.includes('3 findings') && m.includes('Select any cell'));
+  assert.ok(m.includes('data-dim="security"') && m.includes('Fix now') && m.includes('3 problems') && m.includes('At risk') && m.includes('Select any cell'));
   assert.ok(renderHealthDetail(rows[0], 'security').includes('next-auth@4'));
   assert.ok(renderHealthDetail(rows[0], 'license').includes('nothing found'));
   const entries = [{ name: 'fixmystreet', ring: 'trial', quadrant: 'projects', project: 'civic', what: 'A civic reporting app.', why: 'Both deal with potholes.', next_step: 'Compare dedupe.', url: 'https://github.com/x/y' }];
@@ -131,4 +135,16 @@ test('live sync chip and synchronizer panel speak in words', async () => {
     projects: [{ project: 'civic', freshness: { word: 'Current', tone: 'good' }, last_reason: 'code changed', advisory_cadence: 'hourly check', failures: 0 }],
     events: [{ created_at: '2026-12-27T10:00:00Z', project: 'civic', message: 'Code changed, but nothing visible changed.' }] });
   for (const s of ['Synchronizer', 'Current', 'hourly check', 'What just happened', 'Plenty left']) assert.ok(panel.includes(s));
+});
+
+test('one grade everywhere and honest cell text', async () => {
+  const { projectGrade, renderHealthMatrix } = await import('../src/views/v2.js');
+  assert.equal(projectGrade(['critical', 'ok']).word, 'At risk');
+  assert.equal(projectGrade(['plan', 'ok']).word, 'Fine for now');
+  assert.equal(projectGrade(['ok', 'fyi']).word, 'Healthy');
+  const m = renderHealthMatrix([{ project: 'f', security: 'ok', freshness: 'ok', maintenance: 'ok', license: 'ok', checked: true,
+    counts: { security: 0, dependencies: 9, dev: { security: 2 } } }]);
+  assert.ok(m.includes('2 in build tools only') && !m.includes('2 problems'));
+  const old = renderHealthMatrix([{ project: 'g', security: 'critical', counts: {} }]);
+  assert.ok(old.includes('not checked yet') && !/Fix now<\/b><span>nothing found/.test(old));
 });

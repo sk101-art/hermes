@@ -7,6 +7,7 @@ from typing import Dict, Iterable, List, Literal, Optional, Tuple
 from pydantic import BaseModel
 
 from app.agents.scout.fetcher import Signal
+from app.agents.text import short
 
 _PRERELEASE_RE = re.compile(r"(rc|alpha|beta|dev|a\d+|b\d+|post)", re.I)
 
@@ -19,6 +20,7 @@ class RiskFinding(BaseModel):
     severity: Literal["critical", "high", "plan", "fyi", "unrated", "unverified"] = "unrated"
     advisory_id: str
     summary: str
+    detail: str = ""  # raw advisory text, kept for symbol matching (never shown)
     safe_version: Optional[str] = None
     crosses_major: bool = False
     action: Optional[str] = None
@@ -152,11 +154,28 @@ def _severity_from_advisory(v: Dict) -> Literal["critical", "high", "plan", "fyi
     return "unrated"
 
 
+def already_fixed(fixed_in: Iterable[str], current: Optional[str]) -> bool:
+    """True when the installed version already contains the fix (so the advisory must not count against it).
+
+    Universal rule for any versioned advisory feed: the advisory is fixed for you if every listed fix is at or
+    below your version, or a fix in your own major line is at or below your version.
+    """
+    if not current:
+        return False
+    fixes = [str(f).strip() for f in fixed_in if str(f).strip() and _is_final(str(f).strip())]
+    if not fixes:
+        return False
+    cur = _ver_key(current)
+    if all(_ver_key(f) <= cur for f in fixes):
+        return True
+    return any(_ver_key(f)[0] == cur[0] and _ver_key(f) <= cur for f in fixes)
+
+
 def analyze_pypi_signal(
     signal: Signal,
     version_kind: Literal["installed", "locked", "floor"] = "floor",
 ) -> List[RiskFinding]:
-    vulns = signal.payload.get("vulnerabilities") or []
+    vulns = [v for v in (signal.payload.get("vulnerabilities") or []) if not already_fixed(v.get("fixed_in") or [], signal.version)]
     if not vulns:
         return []
     all_fixed = [v.get("fixed_in") or [] for v in vulns]
@@ -180,7 +199,8 @@ def analyze_pypi_signal(
     findings: List[RiskFinding] = []
     for v in vulns:
         adv_id = str(v.get("id") or "PYPI-ADVISORY")
-        summary = str(v.get("summary") or v.get("details") or f"Advisory {adv_id} affects {signal.subject} {signal.version}.")[:240]
+        raw = str(v.get("summary") or v.get("details") or f"Advisory {adv_id} affects {signal.subject} {signal.version}.")
+        summary = short(raw, 240)
         findings.append(RiskFinding(
             package=signal.subject,
             ecosystem="pypi",
@@ -189,6 +209,7 @@ def analyze_pypi_signal(
             severity=_severity_from_advisory(v),
             advisory_id=adv_id,
             summary=summary,
+            detail=raw[:2000],
             safe_version=safe,
             crosses_major=cm,
             action=action,
@@ -244,7 +265,7 @@ def find_shipped_js_imports(root_path: str | Path, packages: Iterable[str]) -> D
     ignore = {".git", "node_modules", "dist", "build", ".next", "tests", "__tests__", "test", "e2e", "scripts"}
     rx = re.compile(r"""(?:from\s+|require\()\s*['"]([^'"]+)['"]""")
     for dp, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in ignore)
+        dirs[:] = sorted(d for d in dirs if d not in ignore and not d.startswith("."))
         for fn in sorted(files):
             low = fn.lower()
             if not low.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")):
@@ -306,7 +327,7 @@ def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] 
             version_kind="locked",
             severity=sev_map.get(raw_sev, "unrated"),
             advisory_id=adv_id,
-            summary=title[:240],
+            summary=short(title, 240),
             safe_version=safe_ver,
             crosses_major=cm,
             action=action,

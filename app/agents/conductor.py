@@ -12,6 +12,8 @@ Rules that hold for every project (no project names, no hard-coded advisories):
 """
 from __future__ import annotations
 
+from app.agents.text import short
+
 import json
 import re
 import time
@@ -243,7 +245,7 @@ def run_pipeline(
                 )
                 if floor_only:
                     fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
-                _symbol_rule(fnd, root, " ".join(f.summary for f in use), usage["shipped"])
+                _symbol_rule(fnd, root, " ".join(f.detail or f.summary for f in use), usage["shipped"])
                 if fnd.exposure == "dev":
                     fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
                 out.append(fnd)
@@ -280,7 +282,7 @@ def run_pipeline(
                     )
                     if sites:
                         all_sites = usage_sites(sp_dir, "npm", f.package)["shipped"]
-                        _symbol_rule(fnd, sp_dir, f.summary, all_sites)
+                        _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites)
                         fnd.call_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in (fnd.call_sites or sites)]
                     if exposure == "dev":
                         fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
@@ -300,7 +302,7 @@ def run_pipeline(
                         det = fetch_osv_vuln_detail(str(a["id"]), cache=cache) if use_network else None
                         if det:
                             sevs.append(_severity_from_advisory(det))
-                            titles.append(str(det.get("summary") or det.get("details") or "")[:200])
+                            titles.append(short(det.get("summary") or det.get("details") or "", 200))
                             details.append(str(det.get("details") or det.get("summary") or ""))
                             fx = osv_fixed_version(det, ga, ver)
                             if fx:
@@ -472,7 +474,11 @@ def run_pipeline(
                     failed.append(f"github releases:{metas[f.package]['repo']}")
                     continue
                 eco_root = root
-                note = impact_from_releases(eco_root, f.ecosystem, f.package, f.version, f.safe_version, rel, f.call_sites)
+                try:
+                    note = impact_from_releases(eco_root, f.ecosystem, f.package, f.version, f.safe_version, rel, f.call_sites)
+                except Exception as exc:  # one bad release feed must not stop the agent for every package
+                    failed.append(f"release notes:{f.package} ({type(exc).__name__})")
+                    continue
                 n_read += note.releases_read
                 if note.matches:
                     n_match += len(note.matches)

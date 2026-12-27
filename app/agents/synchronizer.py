@@ -136,7 +136,7 @@ def visible_hash(dossier: Dict[str, Any]) -> str:
 class Synchronizer:
     def __init__(self, db_path: Optional[str], agents_db: str | Path, cache_db: str | Path,
                  projects_fn: Optional[Callable[[], List[Tuple[str, str]]]] = None,
-                 debounce_s: int = 120, use_network: bool = True, now_fn: Callable[[], datetime] = _now):
+                 debounce_s: int = 20, use_network: bool = True, now_fn: Callable[[], datetime] = _now):
         self.db_path, self.agents_db, self.cache_db = db_path, str(agents_db), str(cache_db)
         self.debounce_s, self.use_network, self.now = debounce_s, use_network, now_fn
         from app.agents.daily import list_projects
@@ -204,6 +204,9 @@ class Synchronizer:
             actions = self.plan(store)
             if not actions:
                 return {"actions": []}
+            # New projects first, then dependency changes, then code, then scheduled checks: what a person just did shows up first.
+            prio = {"first_scan": 0, "manifests": 1, "code": 2, "advisories": 3, "matchmaker": 4, "brief": 5}
+            actions.sort(key=lambda a: prio.get(a["kind"], 9))
             from app.agents.daily import build_and_save_brief, make_client, process_project, run_matchmaker
 
             client = make_client(store)
@@ -267,9 +270,13 @@ class Synchronizer:
         store.put_fact(name, "advisories", computed_at=_iso(now), next_due=_iso(now + timedelta(hours=ADVISORY_TIER_H[tier])),
                        note=f"{'hourly' if tier == 'urgent' else '6-hourly'} check ({len(urgent)} urgent shipped finding{'s' if len(urgent) != 1 else ''})")
         sev = res.get("severities") or {}
-        msg = {"first_scan": "First scan", "manifests": "Dependencies changed: re-checked advisories",
-               "code": "Features changed: re-read and re-named", "advisories": "Scheduled advisory check"}[a["kind"]]
-        store.add_sync_event(name, a["kind"], f"{msg} ({sev.get('critical', 0)} critical, {sev.get('high', 0)} high).")
+        msg = {"first_scan": "Read for the first time", "manifests": "Packages changed, so security was checked again",
+               "code": "Features changed, so the description was rewritten", "advisories": "Regular security check"}[a["kind"]]
+        crit, high = sev.get("critical", 0), sev.get("high", 0)
+        result = ("nothing urgent" if not (crit or high) else
+                  ", ".join(x for x in (f"{crit} to fix now" if crit else "", f"{high} to fix soon" if high else "") if x))
+        store.put_fact(name, "source", note=f"{msg}: {result}")
+        store.add_sync_event(name, a["kind"], f"{msg}: {result}.")
         return res
 
     def _expire_urgent_advisories(self, store, project: str) -> None:
@@ -303,10 +310,14 @@ class Synchronizer:
         for name, _path in self.projects_fn():
             d = store.get_dossier(name) or {}
             src, adv = store.get_fact(name, "source"), store.get_fact(name, "advisories")
+            seen = src.get("computed_at") or d.get("updated_at")
+            fresh = (freshness_word(seen, PAGE_BUDGET_H["project"], now) if seen
+                     else {"word": "Not read yet", "tone": "unknown", "age_min": None})
             projects.append({
                 "project": name,
-                "freshness": freshness_word(d.get("updated_at"), PAGE_BUDGET_H["project"], now),
-                "last_reason": src.get("note"),
+                "freshness": fresh,
+                "updated_at": seen,
+                "last_reason": src.get("note") if src.get("computed_at") else "waiting for its first read (a few seconds)",
                 "pending": bool(src.get("pending_since")),
                 "next_advisory_check": adv.get("next_due"),
                 "advisory_cadence": adv.get("note"),
@@ -330,7 +341,7 @@ _thread: Optional[threading.Thread] = None
 _stop = threading.Event()
 
 
-def start_background(sync: Synchronizer, interval_s: int = 60) -> bool:
+def start_background(sync: Synchronizer, interval_s: int = 10) -> bool:
     """Start the watch loop once per process (polling fingerprints is cheap and dependency-free)."""
     global _thread
     if _thread and _thread.is_alive():

@@ -8,7 +8,7 @@ export const VIEW_TITLES = Object.freeze({
   today: "Today's Intelligence",
   briefing: "Morning Intelligence Briefing",
   search: "Corpus Search & Discovery",
-  projects: "Project Intelligence Alignment",
+  projects: "My Projects",
   saved: "Saved Intelligence Library",
   court: "Claim Court · Hype Ledger",
   changes: "Intelligence Changes & Transitions",
