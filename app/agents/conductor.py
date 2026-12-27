@@ -17,7 +17,9 @@ from app.agents.guardian.analyzer import (
     analyze_npm_audit,
     analyze_pypi_signal,
     card_severity,
+    compute_shipped_npm,
     downgrade_uncalled,
+    find_shipped_js_imports,
     format_action,
     _severity_from_advisory,
 )
@@ -167,35 +169,36 @@ def run_pipeline(
                 })
                 flagged_pkgs.append(dep.name)
 
-        _BUILD_TOOLS = {"vitest", "tinypool", "@vitest/mocker", "postcss", "esbuild", "@babel/core", "eslint", "typescript-eslint", "browserslist", "baseline-browser-mapping"}
-        dev_npm = {d.name for d in dossier.dependencies if d.ecosystem == "npm" and d.dev}
         for sp_dir, sig_n in npm_signals:
             locked: Dict[str, str] = {}
-            lock_dev = set()
+            shipped_set: set[str] = set()
             try:
+                pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore")) if (sp_dir / "package.json").exists() else {}
                 lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
                 for k, m in (lk.get("packages") or {}).items():
                     if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version"):
-                        pkg_k = k.split("node_modules/")[-1]
-                        locked[pkg_k] = str(m["version"])
-                        if m.get("dev") or m.get("devOptional"):
-                            lock_dev.add(pkg_k)
+                        locked[k.split("node_modules/")[-1]] = str(m["version"])
+                shipped_set, _paths = compute_shipped_npm(pj, lk)
             except Exception:
                 pass
-            for f in analyze_npm_audit(sig_n, locked_versions=locked):
+            findings_n = analyze_npm_audit(sig_n, locked_versions=locked)
+            js_imports = find_shipped_js_imports(sp_dir, [f.package for f in findings_n])
+            for f in findings_n:
+                is_shipped = (f.package in shipped_set) or (f.package in js_imports)
                 sev = f.severity
                 reason = ""
-                if (f.package in dev_npm or f.package in lock_dev or f.package in _BUILD_TOOLS) and sev in ("critical", "high"):
+                if not is_shipped and sev in ("critical", "high"):
                     sev = "plan"
                     reason = "build/test tool, not shipped"
                 ev_list = [f.advisory_id] if (f.advisory_id.startswith(("GHSA-", "CVE-", "PYSEC-", "https://"))) else ([f.source_url] if f.source_url else [])
+                cs = [js_imports[f.package]] if f.package in js_imports else []
                 cards.append({
                     "severity": sev,
                     "title": f"{f.package}@{f.checked_version or 'unknown'} (npm)",
                     "action": f.action or "run `npm audit fix`",
                     "evidence": ev_list,
-                    "call_sites": [],
-                    "why_it_matters": f"{'Direct' if f.direct else 'Transitive'} npm dependency in {sp_dir.name}/package-lock.json: {f.summary}",
+                    "call_sites": cs,
+                    "why_it_matters": f"{'Shipped' if is_shipped else 'Dev-only'} npm dependency in {sp_dir.name}/package-lock.json: {f.summary}",
                     "reason": reason,
                 })
                 flagged_pkgs.append(f.package)

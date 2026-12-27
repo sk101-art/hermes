@@ -227,3 +227,32 @@ def test_find_shipped_js_imports_overrides_dev(tmp_path):
     (tmp_path / "vite.config.ts").write_text("import vite from 'vite';\n", encoding="utf-8")
     found = find_shipped_js_imports(tmp_path, ["sharp", "vitest", "vite"])
     assert found == {"sharp": "src/app.ts:1"}
+
+
+def test_conductor_reachability_and_import_override(tmp_path, monkeypatch):
+    from app.agents.conductor import run_pipeline
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.ts").write_text("import impdev from 'impdev';\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"dependencies":{},"devDependencies":{"devroot":"1.0.0","impdev":"1.0.0"}}', encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text(
+        '{"packages":{"node_modules/devroot":{"version":"1.0.0","dependencies":{"devtrans":"1.0.0"}},"node_modules/devtrans":{"version":"1.0.0"},"node_modules/impdev":{"version":"1.0.0"}}}',
+        encoding="utf-8",
+    )
+    sig = Signal(
+        source="npm_audit",
+        kind="advisories",
+        subject="proj",
+        payload={
+            "vulnerabilities": {
+                "devtrans": {"severity": "critical", "isDirect": False, "via": [{"url": "https://github.com/advisories/GHSA-1111-2222-3333"}], "fixAvailable": True},
+                "impdev": {"severity": "critical", "isDirect": True, "via": [{"url": "https://github.com/advisories/GHSA-4444-5555-6666"}], "fixAvailable": True},
+            }
+        },
+    )
+    monkeypatch.setattr("app.agents.conductor.fetch_npm_audit", lambda *_a, **_kw: sig)
+    res = run_pipeline(tmp_path, "reach-proj", cache_path=tmp_path / "cache.db", agents_db_path=tmp_path / "agents.db", use_network=True)
+    by_sev = {c["severity"]: c for c in res["cards"]}
+    assert "impdev" in by_sev["critical"]["title"]
+    assert "src/main.ts:1" in by_sev["critical"]["call_sites"]
+    assert "devtrans" in by_sev["plan"]["title"]
