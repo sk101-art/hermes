@@ -68,3 +68,18 @@ def test_js_require_and_test_files_excluded(tmp_path):
 def test_same_name_on_another_module_is_not_a_call(tmp_path):
     _w(tmp_path, "m.py", "import json\nimport yaml\n\ndef main():\n    return json.load(open('x')), yaml.safe_load('a')\n")
     assert python_reach(tmp_path, "pyyaml", ["load"])["outcome"] == "not_called"
+
+
+def test_call_check_survives_into_the_card_next_to_the_lockfile_reach_list():
+    """Regression: the card already had facts['reach'] (a list of lockfile paths); the call check must not collide."""
+    from app.agents.cards.builder import build_cards
+    from app.agents.cards.models import Evidence, Finding
+
+    f = Finding(project="p", package="pyyaml", ecosystem="pypi", version="5.0", severity="high", exposure="shipped",
+                reach="imported at m.py:1", found="load is unsafe", advisory_ids=["GHSA-1"], action="upgrade pyyaml to 5.4",
+                evidence=[Evidence(title="GHSA-1: load is unsafe", url="https://github.com/advisories/GHSA-1", source="osv")],
+                call_sites=["m.py:4"], facts={"call_check": {"outcome": "called", "method": "python-ast"},
+                                              "reach_path": ["main"], "vulnerable_symbols": ["load"]})
+    card = build_cards([f])[0].model_dump()
+    assert card["facts"]["call_check"] == {"outcome": "called", "method": "python-ast"}
+    assert card["facts"]["reach"] == ["imported at m.py:1"]  # the old list is untouched

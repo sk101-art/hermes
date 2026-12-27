@@ -119,7 +119,7 @@ def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[st
         hits = symbol_sites(root, f.ecosystem, import_sites, syms)
         r = {"outcome": "called", "method": "text", "calls": [{"site": h, "symbol": "", "path": []} for h in hits]} if hits \
             else {"outcome": "not_called", "method": "text", "importing": import_sites}
-    f.facts["reach"] = {k: v for k, v in r.items() if k in ("outcome", "method", "reached", "why")}
+    f.facts["call_check"] = {k: v for k, v in r.items() if k in ("outcome", "method", "reached", "why")}
     names = ", ".join(syms[:3])
     if r["outcome"] == "called":
         calls = r.get("calls") or []

@@ -200,7 +200,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
         facts = {
             "counts": sorted(c for c in counts if c >= 0),
             "exploitation": exploit_word,
-            "reach": next((f.facts.get("reach") for f in fs if f.facts.get("reach")), None),
+            "call_check": next((f.facts.get("call_check") for f in fs if isinstance(f.facts.get("call_check"), dict)), None),
             "reach_path": next((f.facts.get("reach_path") for f in fs if f.facts.get("reach_path")), None),
             "vulnerable_symbols": next((f.facts.get("vulnerable_symbols") for f in fs if f.facts.get("vulnerable_symbols")), None),
             "ecosystem": lead.ecosystem,

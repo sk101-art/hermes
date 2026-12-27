@@ -39,7 +39,7 @@ export function renderProofTrail(c) {
   if (ensureArray(c.evidence).length) steps.push(`Looked up ${ensureArray(c.evidence).length} public record${ensureArray(c.evidence).length === 1 ? '' : 's'} (${srcs.join(', ')}) for the exact version you use.`);
   if (c.exposure === 'shipped' && ensureArray(c.call_sites).length) steps.push(`Found the code in your project that loads it: ${ensureArray(c.call_sites)[0]}.`);
   else if (c.exposure === 'dev') steps.push('Checked where it is used: only by build or test tools, not by your running app.');
-  const rc = f.reach || {};
+  const rc = (f.call_check && typeof f.call_check === "object" && !Array.isArray(f.call_check)) ? f.call_check : {};
   const fnName = ensureArray(f.vulnerable_symbols).slice(0, 2).join(', ');
   if (rc.outcome === 'called') {
     const path = ensureArray(f.reach_path).filter((x) => x !== 'module top level');

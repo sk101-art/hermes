@@ -33,6 +33,11 @@ def key_for(repo: str, card: Dict[str, Any]) -> str:
     return f"{repo}|{card.get('kind')}|{pk}"
 
 
+def _call_check(card: Dict[str, Any]) -> Dict[str, Any]:
+    v = (card.get("facts") or {}).get("call_check")
+    return v if isinstance(v, dict) else {}
+
+
 def fetch_repo(repo: str, commit: str, dest: Path) -> bool:
     dest.mkdir(parents=True)
     cmds = [["git", "init", "-q"], ["git", "remote", "add", "origin", f"https://github.com/{repo}"],
@@ -125,37 +130,43 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Di
                 row["error"] = f"{type(exc).__name__}: {exc}"[:200]
                 results.append(row)
                 continue
-            store = AgentStore(agents_db)
-            cards = [c for c in store.open_cards(name) if c.get("kind") != "match"]
-            store.close()
-            sec = [c for c in cards if c.get("kind") == "security"]
-            row.update({
-                "seconds": round(time.perf_counter() - t0, 1),
-                "unchecked": res.get("unchecked") or res.get("failed") or [],
-                "cards": len(cards), "security": len(sec),
-                "fix_now": sum(1 for c in sec if c.get("severity") == "critical"),
-                "fix_soon": sum(1 for c in sec if c.get("severity") == "high"),
-                "dev_only": sum(1 for c in sec if c.get("exposure") == "dev"),
-                "reach": {k: sum(1 for c in sec if ((c.get("facts") or {}).get("reach") or {}).get("outcome") == k)
-                          for k in ("called", "not_called", "unknown")},
-                "findings": [{"key": key_for(r["repo"], c), "severity": c.get("severity"), "exposure": c.get("exposure"),
-                              "headline": c.get("headline"), "reach": (c.get("facts") or {}).get("reach")} for c in cards],
-            })
-            if do_label:
-                cache = HttpCache(cache_db)
-                try:
-                    new_labels += auto_label(r["repo"], sec, cache)
-                finally:
-                    cache.close()
-            if prove_n:
-                from app.agents.prover import prove_fix
+            try:
+                store = AgentStore(agents_db)
+                cards = [c for c in store.open_cards(name) if c.get("kind") != "match"]
+                store.close()
+                sec = [c for c in cards if c.get("kind") == "security"]
+                row.update({
+                    "seconds": round(time.perf_counter() - t0, 1),
+                    "unchecked": res.get("unchecked") or res.get("failed") or [],
+                    "cards": len(cards), "security": len(sec),
+                    "fix_now": sum(1 for c in sec if c.get("severity") == "critical"),
+                    "fix_soon": sum(1 for c in sec if c.get("severity") == "high"),
+                    "dev_only": sum(1 for c in sec if c.get("exposure") == "dev"),
+                    "reach": {k: sum(1 for c in sec if _call_check(c).get("outcome") == k)
+                              for k in ("called", "not_called", "unknown")},
+                    "findings": [{"key": key_for(r["repo"], c), "severity": c.get("severity"), "exposure": c.get("exposure"),
+                                  "headline": c.get("headline"), "call_check": _call_check(c)} for c in cards],
+                })
+                if do_label:
+                    cache = HttpCache(cache_db)
+                    try:
+                        new_labels += auto_label(r["repo"], sec, cache)
+                    finally:
+                        cache.close()
+                if prove_n:
+                    from app.agents.prover import prove_fix
 
-                row["proofs"] = []
-                for c in [c for c in sec if c.get("patch")][:prove_n]:
-                    p = prove_fix(dest, c)
-                    row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
-                                          "seconds": p.get("seconds")})
+                    row["proofs"] = []
+                    for c in [c for c in sec if c.get("patch")][:prove_n]:
+                        p = prove_fix(dest, c)
+                        row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
+                                              "seconds": p.get("seconds")})
+            except Exception as exc:  # a scoring problem on one repo is reported, not fatal
+                row["error"] = f"scoring failed: {type(exc).__name__}: {exc}"[:200]
             results.append(row)
+            if "error" in row:
+                print(f"{r['repo']}: {row['error']}", flush=True)
+                continue
             print(f"{r['repo']}: {row.get('security', 0)} security findings, {row.get('fix_now', 0)} fix now, "
                   f"{row.get('dev_only', 0)} build-only, {row.get('seconds')} s", flush=True)
     finally:

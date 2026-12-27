@@ -166,7 +166,7 @@ test('TRUST CHECK: no page piece contradicts itself, leaks jargon or raw markdow
     your_project: 'forex uses gitpython 3.1.46 in the app it runs (imported at api.py:19)', found: '3 known security problems affect this version. The worst: GitPython lets options through.',
     why_it_matters: 'Your app loads gitpython in api.py, so the flaw can be reached through your app.', do_this: 'Update gitpython to 3.2.1 or newer: pip install -U "gitpython>=3.2.1"',
     effort: '~30 min', exposure: 'shipped', call_sites: ['api.py:19'], evidence: [{ title: 'GHSA-1: GitPython lets options through', url: 'https://github.com/advisories/GHSA-1', source: 'osv' }],
-    facts: { packages: ['gitpython@3.1.46'], exploitation: 'Likely to be exploited', reach: { outcome: 'called', method: 'python-ast' }, reach_path: ['import_repo', 'helper'], vulnerable_symbols: ['clone_from'] },
+    facts: { packages: ['gitpython@3.1.46'], exploitation: 'Likely to be exploited', call_check: { outcome: 'called', method: 'python-ast' }, reach_path: ['import_repo', 'helper'], vulnerable_symbols: ['clone_from'] },
     patch: { package: 'gitpython' }, proof: { ok: true, verdict: 'Safe to merge', reason: 'Passes.', tests_before: { passed: 3, failed: 0 }, tests_after: { passed: 3, failed: 0 }, build_after: 'passed' } };
   const rows = [
     { project: 'forex', security: 'critical', freshness: 'ok', maintenance: 'ok', license: 'ok', checked: true, counts: { security: 1, freshness: 0, maintenance: 0, license: 0, dependencies: 36, dev: { security: 2 } }, why: {} },
