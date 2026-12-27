@@ -72,6 +72,8 @@ G = {"install_rc": 0, "build_rc": 0, "tests": {"passed": 3, "failed": 0}, "test_
     ({"new": {**G, "install_rc": 1}}, "Review needed", "version"),
     ({"new": {**G, "build_rc": 1}}, "Breaks tests", "break"),
     ({"old": {**G, "build_rc": 1}, "new": {**G, "build_rc": 1}}, "Review needed", "env"),
+    ({"python": True, "old": {**G, "build_rc": 1}, "new": {**G, "build_rc": 1}}, "Safe to merge", "ok"),
+    ({"python": True, "new": {**G, "build_rc": 1}}, "Breaks tests", "break"),
     ({"new": {**G, "tests": {"passed": 2, "failed": 0}}}, "Breaks tests", "break"),
     ({"new": {**G, "tests": {"passed": 2, "failed": 1, "failed_names": ["a"]}}}, "Breaks tests", "break"),
     ({"old": {**G, "tests": {}}, "new": {**G, "tests": {}}}, "Review needed", "evidence"),
@@ -143,7 +145,7 @@ def _runner(tests):
             return 1, "FAILED test_hermes_behaviour.py::test_real\nPASSED test_hermes_behaviour.py::test_empty"
         if "test_hermes_behaviour" in line:
             return 0, "PASSED test_hermes_behaviour.py::test_real\nPASSED test_hermes_behaviour.py::test_empty"
-        if "pytest" in line and "install" not in line:
+        if "-m pytest" in line and "install" not in line:
             return tests(cwd)
         return 0, ""
     return run
@@ -526,3 +528,44 @@ def test_cache_keeps_only_what_is_used_and_cleans_up(tmp_path, monkeypatch):
     c = fetcher.HttpCache(tmp_path / "c.db")
     assert not c.conn.execute("SELECT 1 FROM http_cache WHERE key = 'old'").fetchone()
     c.close()
+
+
+@pytest.mark.parametrize("before,after", [
+    ('dependencies = ["jinja2>=3.0", "x"]', 'dependencies = ["jinja2>=3.1.6", "x"]'),
+    ('  "Jinja2[i18n] ~= 3.0 ; python_version > \'3.8\'",', '  "Jinja2[i18n]>=3.1.6 ; python_version > \'3.8\'",'),
+    ('jinja2 = "^3.0"', 'jinja2 = ">=3.1.6"'),
+    ('jinja2 = {version = "3.0", extras = ["i18n"]}', 'jinja2 = {version = ">=3.1.6", extras = ["i18n"]}'),
+])
+def test_pyproject_lines_are_changed_in_place(before, after):
+    from app.agents.approve import apply_patch_text
+
+    p = {"type": "pip-floor", "file": "pyproject.toml", "package": "jinja2", "version": "3.1.6"}
+    assert apply_patch_text(f'[project]\nname = "jinja2-thing"\n{before}\n', p) == f'[project]\nname = "jinja2-thing"\n{after}\n'
+    with pytest.raises(ValueError):
+        apply_patch_text('[project]\ndependencies = ["jinja2-cli"]\n', p)
+
+
+def test_each_project_is_installed_with_its_own_tool(tmp_path):
+    from app.agents.prover import plan_commands
+
+    pj = '{"scripts":{"test":"node --test"}}'
+    root = _files(tmp_path, {"a/package.json": pj, "a/yarn.lock": "# yarn lockfile v1\n", "b/pnpm-lock.yaml": "lockfileVersion: '9.0'\n", "b/packages/web/package.json": pj,
+                             "c/package.json": pj, "c/yarn.lock": "__metadata:\n  version: 8\n", "d/package.json": pj, "d/package-lock.json": "{}",
+                             "e/pyproject.toml": '[project]\nname="e"\n[project.optional-dependencies]\ntest=["x"]\ndocs=["y"]\n[dependency-groups]\ndev=["pytest-asyncio",{include-group="t"}]\nt=["trio"]\n', "e/tests/test_a.py": ""})
+    assert "yarn@1.22.22" in plan_commands(root / "a", "npm", "package.json")["install"]
+    b = plan_commands(root / "b", "npm", "packages/web/package.json")
+    assert "pnpm@10" in b["install"] and b["install_cwd"].name == "b" and b["cwd"].name == "web"
+    assert "@yarnpkg/cli-dist@4" in plan_commands(root / "c", "npm", "package.json")["install"]
+    assert plan_commands(root / "d", "npm", "package.json")["install"][1] == "ci"
+    assert plan_commands(root / "e", "pypi", "pyproject.toml")["install"][0][-3:] == [".[test]", "pytest-asyncio", "trio"]
+
+
+def test_one_random_failure_is_not_a_broken_update(tmp_path, shared):
+    root = _files(tmp_path / "p", {"requirements.txt": "libx==1.0.0\n", "app.py": "import libx\nlibx.same()\n", "tests/test_a.py": ""})
+    runs = []
+
+    def tests(cwd):
+        runs.append(cwd)
+        return (1, "FAILED tests/test_a.py::test_x\n1 failed, 4 passed in 1s") if len(runs) == 2 else (0, "5 passed in 1s")
+    r = proof.prove(root, CARD, run=_runner(tests))
+    assert len(runs) == 3 and r["verdict"] != "Breaks tests"

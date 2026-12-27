@@ -62,6 +62,17 @@ def make_client(store: AgentStore) -> LLMClient:
     return LLMClient(budget=budget, usage_logger=store.record_llm_usage)
 
 
+def _can_write(path: Path, package: str) -> bool:
+    """A fix is only offered when the line to change is really in the file."""
+    from app.agents.approve import apply_patch_text
+
+    try:
+        apply_patch_text(path.read_text(encoding="utf-8", errors="ignore"), {"type": "pip-floor", "file": path.name, "package": package, "version": "999999.0"})
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def attach_patch(card: Dict[str, Any], root: str) -> None:
     """Mark cards whose fix is a one-line manifest edit (eligible for "Approve fix")."""
     act = card.get("do_this", "")
@@ -69,7 +80,7 @@ def attach_patch(card: Dict[str, Any], root: str) -> None:
     f = _FLOOR_RE.match(act)
     eco = (card.get("facts") or {}).get("ecosystem")
     manifest = (card.get("facts") or {}).get("manifest") or ""
-    if f:
+    if f and _can_write(Path(root) / f.group(1), card["items"][0]["package"]):
         card["patch"] = {"type": "pip-floor", "file": f.group(1), "package": card["items"][0]["package"], "version": f.group(2)}
         return
     if act.lower().startswith("run `npm audit fix`") and eco == "npm" and manifest.endswith("package.json") and (Path(root) / manifest).with_name("package-lock.json").exists():
@@ -85,6 +96,9 @@ def attach_patch(card: Dict[str, Any], root: str) -> None:
         txt = p.read_text(encoding="utf-8", errors="ignore")
         if re.search(r'"' + re.escape(pkg) + r'"\s*:', txt):
             card["patch"] = {"type": "npm-version", "file": manifest, "package": pkg, "version": ver}
+    elif eco == "pypi" and p.exists() and p.suffix == ".toml":
+        if _can_write(p, pkg):
+            card["patch"] = {"type": "pip-floor", "file": manifest, "package": pkg, "version": ver}
     elif eco == "pypi" and p.exists() and p.suffix == ".txt":
         txt = p.read_text(encoding="utf-8", errors="ignore")
         if re.search(r"^\s*" + re.escape(pkg) + r"\b", txt, re.I | re.M):

@@ -102,12 +102,14 @@ def auto_label(repo: str, cards: List[Dict[str, Any]], cache) -> List[Dict[str, 
     return labels
 
 
-def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4) -> Dict[str, Any]:
+def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4, only: str = "") -> Dict[str, Any]:
     from app.agents.conductor import run_pipeline
     from app.agents.scout.fetcher import HttpCache
     from app.agents.store import AgentStore
 
     repos = [json.loads(line) for line in (HERE / "repos.jsonl").read_text().splitlines() if line.strip()]
+    if only:
+        repos = [r for r in repos if any(x in r["repo"] for x in only.split(","))]
     if limit:
         repos = repos[:limit]
     OUT.mkdir(exist_ok=True)
@@ -282,10 +284,11 @@ def write_report(s: Dict[str, Any], network: bool) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--only", help="only repositories whose name contains one of these (comma separated)")
     ap.add_argument("--offline", action="store_true", help="no network (structure check only; numbers will be empty)")
     ap.add_argument("--auto-label", action="store_true")
     ap.add_argument("--prove", type=int, default=0)
     ap.add_argument("--workers", type=int, default=4, help="repositories scanned side by side")
     ap.add_argument("--report", action="store_true", help="only rewrite docs/BENCHMARK.md from the last run")
     a = ap.parse_args()
-    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers), indent=2))
+    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers, a.only or ""), indent=2))

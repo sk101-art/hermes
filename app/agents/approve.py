@@ -23,6 +23,15 @@ def apply_patch_text(text: str, patch: Dict[str, Any]) -> str:
     if patch["type"] == "npm-version":
         rx = re.compile(r'("' + re.escape(pkg) + r'"\s*:\s*")([^"]*)(")')
         new, n = rx.subn(lambda m: f"{m.group(1)}^{ver}{m.group(3)}", text, count=1)
+    elif patch["type"] == "pip-floor" and str(patch.get("file", "")).endswith(".toml"):
+        name = re.sub(r"[-_.]+", "[-_.]+", re.escape(pkg).replace(r"\-", "-").replace(r"\.", "."))
+        # [project] style: "jinja2[i18n]>=3.0; python_version>'3.8'"  and  poetry style: jinja2 = "^3.0"
+        rx = re.compile(r"""(["'])(""" + name + r""")(\[[^\]]*\])?\s*([<>=!~][^"';]*?)?(\s*;[^"]*)?\1(?!\s*[=:])""", re.I)
+        new, n = rx.subn(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3) or ''}>={ver}{m.group(5) or ''}{m.group(1)}", text)
+        if not n:
+            rx = re.compile(r"""^(\s*["']?""" + name + r"""["']?\s*=\s*(?:\{[^}\n]*?version\s*=\s*)?["'])([^"']*)(["'])""", re.I | re.M)
+            new, n = rx.subn(lambda m: f"{m.group(1)}>={ver}{m.group(3)}", text)
+        n = min(n, 1)
     elif patch["type"] == "pip-floor":
         rx = re.compile(r"^(\s*" + re.escape(pkg) + r")(\[[^\]]*\])?\s*([<>=!~][^#\n;]*)?", re.I | re.M)
         new, n = rx.subn(lambda m: f"{m.group(1)}{m.group(2) or ''}>={ver}", text, count=1)

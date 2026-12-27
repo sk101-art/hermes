@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional
 from app.agents import behaviour, usecheck, witness
 from app.agents.approve import apply_patch_text
 from app.agents.guardian.reach import _pkg_modules
-from app.agents.prover import TIMEOUT_S, Runner, _phase, clean_env, copy_project, default_runner, plan_commands, tree_hash
+from app.agents.prover import TIMEOUT_S, Runner, _phase, clean_env, copy_project, default_runner, parse_tests, plan_commands, tree_hash
 
 MAX_TRIES = 3
 KEEP_ENVS = 10
@@ -131,11 +131,21 @@ class Side:
             rc, out = self.a.run([self.python, "-c", f"import importlib.metadata as m; print('V='+m.version({self.a.package!r}))"], self.cwd, clean_env(self.a.home, True), 60)
             m = re.search(r"^V=(\S+)", out or "", re.M)
             return m.group(1) if m else ""
-        p = self.cwd / "node_modules" / self.a.package / "package.json"
+        p = self.pkg_dir() / "package.json"
         try:
             return str(json.loads(p.read_text(encoding="utf-8")).get("version", ""))
         except (OSError, ValueError):
             return ""
+
+    def pkg_dir(self) -> Path:
+        """Where the package was installed: next to the project, or at the top of a workspace."""
+        cur = self.cwd
+        while True:
+            if (cur / "node_modules" / self.a.package).exists():
+                return cur / "node_modules" / self.a.package
+            if cur == self.dir or cur.parent == cur:
+                return self.cwd / "node_modules" / self.a.package
+            cur = cur.parent
 
     def defines(self, names: List[str]) -> bool:
         """Is every one of these functions really written in the installed package?"""
@@ -143,7 +153,7 @@ class Side:
             roots = [p for m in _pkg_modules(self.a.package) for sp in [*self.env.glob("lib/python*/site-packages"), *self.env.glob("Lib/site-packages")] for p in (sp / m, sp / f"{m}.py") if p.exists()]
             rx, ext = r"\bdef\s+{}\b", ("*.py",)
         else:
-            roots = [p for p in [self.cwd / "node_modules" / self.a.package] if p.exists()]
+            roots = [p for p in [self.pkg_dir()] if p.exists()]
             rx, ext = r"\bfunction\s*\*?\s+{0}\b|(?<![\w$]){0}\s*[=:]\s*(?:async\s*)?(?:function|\(|[\w$]+\s*=>)|(?<![\w$.]){0}\s*\([^)]*\)\s*\{{", ("*.js", "*.cjs", "*.mjs")
         left = {n: re.compile(rx.format(re.escape(n))) for n in names}
         for r in roots:
@@ -187,7 +197,9 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
         return out("Review needed", "env", f"The tests took longer than {TIMEOUT_S // 60} minutes, so HERMES stopped them.")
     if old.get("install_rc", 0) != 0:
         return out("Review needed", "env", "The current version could not be installed in a clean copy, so there is nothing to compare with.")
-    if new.get("build_rc", 0) != 0:
+    # For Python the "build" only checks that every file can be read. Files that already failed (templates, samples) say nothing new.
+    noise = ev.get("python") and old.get("build_rc", 0) != 0 and new.get("build_rc", 0) != 0
+    if new.get("build_rc", 0) != 0 and not noise:
         if old.get("build_rc", 0) != 0:
             return out("Review needed", "env", "The project did not build before the update either, so the fix could not be judged.")
         return out("Breaks tests", "break", "The project no longer builds after the update.")
@@ -215,9 +227,9 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
         return out("Review needed", "evidence", "Some of your tests were already failing before the update. None got worse, but that is not enough to call it safe.")
     touched = ev.get("touched")
     if passed and touched is not False:
-        extra = f", {ev['compared']['compared']} recorded calls gave the same result" if (ev.get("compared") or {}).get("compared") else ""
+        extra = f", {ev['compared']['compared']} recorded call{'s' if ev['compared']['compared'] != 1 else ''} gave the same result" if (ev.get("compared") or {}).get("compared") else ""
         extra += f", {kept} behaviour test{'s' if kept != 1 else ''} agree{'s' if kept == 1 else ''}" if kept else ""
-        return out("Safe to merge", "ok", f"Installs, builds and passes {_all(passed)}, the same as before{extra}.")
+        return out("Safe to merge", "ok", f"Installs{'' if noise else ', builds'} and passes {_all(passed)}, the same as before{extra}.")
     if kept:
         why = "Your own tests never run this package" if passed else "The project has no tests of its own"
         return out("Safe to merge", "ok", f"{why}, so HERMES wrote " + (f"{kept} tests. They pass on both versions, and fail when {pk} is broken on purpose." if kept != 1 else f"one test. It passes on both versions, and fails when {pk} is broken on purpose."))
@@ -381,8 +393,8 @@ class Agent:
                 paths = sorted({u["path"] for u in found if "." in u["path"]})
                 _rc, bout = self.run([old.python, str(bf), json.dumps(paths), name], old.cwd, {**env, "PYTHONPATH": str(old.cwd)}, 180)
             else:
-                pkg_dir = old.cwd / "node_modules" / self.package
-                aside = old.cwd / "node_modules" / ("hermes-real-" + re.sub(r"[^a-z0-9]+", "-", self.package.lower()))
+                pkg_dir = old.pkg_dir()
+                aside = next(p for p in pkg_dir.parents if p.name == "node_modules") / ("hermes-real-" + re.sub(r"[^a-z0-9]+", "-", self.package.lower()))
                 shutil.move(str(pkg_dir), str(aside))
                 try:
                     behaviour.js_stub(pkg_dir, aside, self.package, found, d.code)
@@ -426,8 +438,7 @@ class Agent:
     def _keep_files(self, new: Side) -> List[Dict[str, str]]:
         """Save the tested package lists, so the branch you keep holds exactly what was tested."""
         out = []
-        for name in ("package.json", "package-lock.json"):
-            p = new.cwd / name
+        for p in [new.cwd / "package.json", new.cwd / "package-lock.json", *([new.plan["lock"]] if new.plan.get("lock") else [])]:
             if new.plan["kind"] != "node" or not p.exists():
                 continue
             rel = p.relative_to(new.dir).as_posix()
@@ -448,7 +459,7 @@ class Agent:
         s = self.steps.start(f"Try {n}: " + (f"safe versions for {len(self.group)} packages" if self.group else f"{self.package} {v}") + (" with a small repair to your code" if step["repair"] else ""), "try")
         shutil.rmtree(self.tmp / "after", ignore_errors=True)
         new = Side(self, "after")
-        ev: Dict[str, Any] = {"package": self.package, "version": v, "old": old.res, "new": new.res}
+        ev: Dict[str, Any] = {"package": self.package, "version": v, "python": old.plan["kind"] == "python", "old": old.res, "new": new.res}
         try:
             f = new.dir / self.patch["file"]
             if self.group:
@@ -479,6 +490,16 @@ class Agent:
             self.run(["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], new.cwd,
                      {**clean_env(self.home, False), "npm_config_cache": str(self.shared / "npm")}, TIMEOUT_S)
         new.go(lambda m: self.steps.say(s, m))
+        bt, at = old.res.get("tests") or {}, new.res.get("tests") or {}
+        if bt.get("passed") and at.get("passed") is not None and (at["passed"] < bt["passed"] or (at.get("failed") or 0) > (bt.get("failed") or 0)):
+            self.steps.say(s, "Something failed. Running the tests once more, to rule out a test that fails at random.")
+            cmd = [c.replace("{venv}", str(new.env)) for c in new.plan["test"]]
+            _rc, out = self.run(cmd, new.cwd, {**clean_env(self.home, True), **new.record_env("t2")}, TIMEOUT_S)
+            t2 = parse_tests(out)
+            if (t2.get("passed") or 0) >= bt["passed"] and (t2.get("failed") or 0) <= (bt.get("failed") or 0):
+                new.res.update(tests=t2, test_log=out[-4000:])
+                new.seen = new.read()
+                self.steps.say(s, "The second run is as good as before the update, so that failure was random.")
         ev["tested_files"] = self._keep_files(new)
         ev.update(new=new.res, installed=new.installed(), copies=new.copies())
         ev["error"] = new.res.get("test_log") or new.res.get("build_log") or new.res.get("install_log") or ""

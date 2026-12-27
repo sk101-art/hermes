@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.agents.approve import apply_patch_text
+from app.agents.scout.lockfiles import find_js_lock
 
 SKIP = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build", ".next", "out", "coverage",
         ".pytest_cache", ".mypy_cache", ".tox", "target"}
@@ -88,6 +89,45 @@ def tree_hash(root: Path) -> str:
 
 # --- what to run -----------------------------------------------------------------------
 
+def _other_installer(lock: Path) -> List[str]:
+    """yarn and pnpm projects are installed with their own tool, in the version their lockfile was written by."""
+    text = lock.read_text(encoding="utf-8", errors="ignore")[:4000]
+    if lock.name == "pnpm-lock.yaml":
+        m = re.search(r"lockfileVersion:\s*'?(\d+)", text)
+        major = {5: "7", 6: "8"}.get(int(m.group(1)) if m else 9, "10")
+        return ["npx", "--yes", f"pnpm@{major}", "install", "--ignore-scripts", "--no-frozen-lockfile"]
+    if "__metadata:" in text:
+        return ["npx", "--yes", "@yarnpkg/cli-dist@4", "install", "--mode=skip-build"]
+    return ["npx", "--yes", "yarn@1.22.22", "install", "--ignore-scripts", "--ignore-engines", "--non-interactive"]
+
+
+def _test_needs(pyproject: Path) -> Tuple[List[str], List[str]]:
+    """(extras, packages) a pyproject.toml lists for its tests, so its own test run can start."""
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib  # type: ignore[no-redef]
+    try:
+        d = tomllib.loads(pyproject.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return [], []
+    rx = re.compile(r"^(tests?|testing|dev|development)$", re.I)
+    extras = [k for k in ((d.get("project") or {}).get("optional-dependencies") or {}) if rx.match(k)]
+    groups = d.get("dependency-groups") or {}
+    pk: List[str] = []
+
+    def add(name: str, seen: tuple = ()) -> None:
+        for x in groups.get(name) or []:
+            if isinstance(x, str):
+                pk.append(x)
+            elif isinstance(x, dict) and x.get("include-group") and x["include-group"] not in seen:
+                add(x["include-group"], (*seen, name))
+    for g in groups:
+        if rx.match(g):
+            add(g)
+    return extras, list(dict.fromkeys(pk))
+
+
 def plan_commands(root: Path, ecosystem: str, manifest: str) -> Dict[str, Any]:
     """Install / build / test commands for the sub-project that owns ``manifest`` (general rules, no project names)."""
     mdir = (root / manifest).parent if manifest else root
@@ -102,6 +142,10 @@ def plan_commands(root: Path, ecosystem: str, manifest: str) -> Dict[str, Any]:
         test = scripts.get("test", "")
         has_test = bool(test) and "no test specified" not in test
         has_lock = (mdir / "package-lock.json").exists()
+        other = None if has_lock else find_js_lock(mdir, root)
+        if other is not None:
+            return {"kind": "node", "cwd": mdir, "install": _other_installer(other), "install_cwd": other.parent, "lock": other,
+                    "build": ["npm", "run", "build"] if "build" in scripts else None, "test": ["npm", "test", "--silent"] if has_test else None}
         return {"kind": "node", "cwd": mdir,
                 "install": ["npm", "ci" if has_lock else "install", "--ignore-scripts", "--no-audit", "--no-fund"],
                 "build": ["npm", "run", "build"] if "build" in scripts else None,
@@ -111,7 +155,8 @@ def plan_commands(root: Path, ecosystem: str, manifest: str) -> Dict[str, Any]:
     has_tests = any((mdir / d).is_dir() for d in ("tests", "test")) or any(mdir.glob("test_*.py"))
     install = [["{venv}/" + venv_py, "-m", "pip", "install", "-q", "-r", r] for r in reqs]
     if not install and (mdir / "pyproject.toml").exists():
-        install = [["{venv}/" + venv_py, "-m", "pip", "install", "-q", "-e", "."]]
+        extras, pk = _test_needs(mdir / "pyproject.toml") if has_tests else ([], [])
+        install = [["{venv}/" + venv_py, "-m", "pip", "install", "-q", "-e", f".[{','.join(extras)}]" if extras else ".", *pk]]
     return {"kind": "python", "cwd": mdir, "venv_py": venv_py,
             "install": install,
             "build": ["{venv}/" + venv_py, "-m", "compileall", "-q", "."],
@@ -188,6 +233,9 @@ def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner,
     res: Dict[str, Any] = {"install_rc": 0, "build_rc": 0, "timed_out": False}
     online = clean_env(home, offline=False)
     offline = clean_env(home, offline=True)
+    # Private copies have no git history, and an updated package list no longer matches its lockfile: both are expected.
+    online.update({"SETUPTOOLS_SCM_PRETEND_VERSION": "1.0.0", "PBR_VERSION": "1.0.0", "YARN_ENABLE_IMMUTABLE_INSTALLS": "false", "YARN_ENABLE_TELEMETRY": "0",
+                   "COREPACK_ENABLE_STRICT": "0", "npm_config_manage_package_manager_versions": "false"})
     if shared is not None:  # downloads are kept between proofs, so the second one is quick
         online.update({"PIP_CACHE_DIR": str(shared / "pip"), "npm_config_cache": str(shared / "npm")})
     marker = venv / ".hermes-ready"
@@ -208,7 +256,7 @@ def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner,
         installs = [plan["install"]]
     for cmd in installs:
         progress(f"Installing packages ({label})")
-        rc, out = run(cmd, cwd, online, TIMEOUT_S)
+        rc, out = run(cmd, plan.get("install_cwd") or cwd, online, TIMEOUT_S)
         if rc != 0:
             res.update(install_rc=rc, install_log=out[-2000:], timed_out=rc == 124)
             return res
