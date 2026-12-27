@@ -400,14 +400,17 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                         route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
 
     # Deduplicate identical route prefixes across copied controllers; group all
-    # ChaosController/fault-injection routes into one family capability.
+    # ChaosController/fault-injection routes into one family capability, and group
+    # AuthController/PaymentController by controller name.
     _FAULT_PFX = {"/chaos", "/memory-leak", "/deadlock", "/slow", "/throw", "/sql-lock", "/exhaust-pool"}
     fault_services: List[str] = []
     fault_routes = set()
     fault_first_src: Optional[str] = None
+    ctrl_groups: Dict[str, Tuple[List[str], Optional[str]]] = {}
     merged: Dict[str, Tuple[List[str], List[Tuple[str, str, int]]]] = {}
     for (rel, prefix), items in route_groups.items():
-        if "chaoscontroller" in rel.lower() or "failureinjectioncontroller" in rel.lower() or prefix in _FAULT_PFX:
+        low_rel = rel.lower()
+        if "chaoscontroller" in low_rel or "failureinjectioncontroller" in low_rel or prefix in _FAULT_PFX:
             svc = rel.split("/")[1] if "/" in rel else rel
             if svc not in fault_services:
                 fault_services.append(svc)
@@ -416,11 +419,23 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                 if not fault_first_src:
                     fault_first_src = f"{rel}:{ln}"
             continue
+        if "authcontroller" in low_rel:
+            acts, src = ctrl_groups.setdefault("authentication", ([], f"{rel}:{items[0][2]}"))
+            for m, rp, _ in items:
+                if m != "REQUEST" and rp.strip("/") not in acts:
+                    acts.append(rp.strip("/"))
+            continue
+        if "paymentcontroller" in low_rel:
+            acts, src = ctrl_groups.setdefault("payment processing", ([], f"{rel}:{items[0][2]}"))
+            for m, rp, _ in items:
+                if m != "REQUEST" and rp.strip("/") not in acts:
+                    acts.append(rp.strip("/"))
+            continue
         sources, all_items = merged.setdefault(prefix, ([], []))
         if rel not in sources:
             sources.append(rel)
         for it in items:
-            if (it[0], it[1]) not in {(x[0], x[1]) for x in all_items}:
+            if it[0] != "REQUEST" and (it[0], it[1]) not in {(x[0], x[1]) for x in all_items}:
                 all_items.append(it)
 
     caps: List[CapabilityItem] = []
@@ -429,9 +444,12 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
             text=f"fault injection endpoints ({len(fault_routes)} routes across {', '.join(sorted(fault_services))})",
             source=fault_first_src or "ChaosController.java",
         ))
+    for label, (acts, src) in ctrl_groups.items():
+        detail = f" ({', '.join(acts[:4])})" if acts else ""
+        caps.append(CapabilityItem(text=f"{label}{detail}", source=src or label))
     for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):
-        if len(caps) >= 8:
-            break
+        if not items or len(caps) >= 8:
+            continue
         sample = ", ".join(f"{m} {rp}" for m, rp, _ in items[:3])
         if len(items) > 3:
             sample += ", ..."
@@ -536,6 +554,34 @@ def _build_non_python_edges(root: Path, components: List[Component]) -> List[Flo
     edges.extend(_parse_docker_compose_edges(root, components))
     edges.extend(_parse_frontend_api_edges(root, components))
     return edges
+
+
+def verify_cross_repo_classes(class_names: List[str], projects: Dict[str, str | Path]) -> Dict[str, List[str]]:
+    """Search registered projects for class definitions matching ``class_names``."""
+    found: Dict[str, List[str]] = {}
+    rx = re.compile(r"^\s*class\s+(" + "|".join(re.escape(n) for n in class_names) + r")\b")
+    for proj_name, proj_root in projects.items():
+        r = Path(proj_root)
+        if not r.exists():
+            continue
+        hits: List[str] = []
+        for dp, dirs, files in os.walk(r):
+            dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+            for fn in sorted(files):
+                if not fn.endswith(".py"):
+                    continue
+                p = Path(dp) / fn
+                rel = p.relative_to(r).as_posix()
+                try:
+                    for i, ln in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                        m = rx.match(ln)
+                        if m:
+                            hits.append(f"{m.group(1)}@{rel}:{i}")
+                except Exception:
+                    continue
+        if hits:
+            found[proj_name] = hits
+    return found
 
 
 def _build_evidence_edges(components: List[Component], mod_imports: List[Tuple[str, str, int]]) -> List[FlowEdge]:

@@ -74,3 +74,25 @@ def test_cartographer_unrelated_folders_get_zero_edges(tmp_path):
 
     d = build_dossier(tmp_path, project_name="Unrelated")
     assert d.edges == []
+
+
+def test_controller_grouping_and_cross_repo_classes(tmp_path):
+    from app.agents.cartographer.scanner import verify_cross_repo_classes
+
+    auth_dir = tmp_path / "svc" / "auth-service"
+    auth_dir.mkdir(parents=True)
+    (auth_dir / "AuthController.java").write_text(
+        '@RequestMapping("/api/v1/auth")\n@PostMapping("/register")\n@PostMapping("/login")\n',
+        encoding="utf-8",
+    )
+    d = build_dossier(tmp_path, project_name="grouped")
+    texts = [c.text for c in d.capabilities]
+    assert any(t.startswith("authentication") and "register" in t and "login" in t for t in texts)
+    assert not any("REQUEST /api/v1/auth" in t for t in texts)
+
+    other = tmp_path / "debate_repo"
+    other.mkdir()
+    (other / "critic.py").write_text("class Critic:\n    pass\n", encoding="utf-8")
+    hits = verify_cross_repo_classes(["Critic"], {"debate": other})
+    assert "debate" in hits
+    assert hits["debate"][0].startswith("Critic@critic.py:1")
