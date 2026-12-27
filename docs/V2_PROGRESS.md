@@ -11,9 +11,9 @@ Date: 2026-12-27 | Branch: `v1`
 ## Open items (must finish before P4)
 - [ ] **TODO** — **P1-E1:** Group all `ChaosController` routes into one `"fault injection endpoints"` capability family listing which services have it.
 - [ ] **TODO** — **P1-E2:** Store README feature/usage bullets explicitly in the dossier evidence pack and print `tcp`'s.
-- [ ] **TODO** — **P1-E3:** Maven parent/BOM resolution from `https://repo1.maven.org/maven2/` (cached, max depth 5) with resolved/unresolved counts per `tcp` Java service.
+- [x] **DONE** — **P1-E3:** Maven parent/BOM resolution from `https://repo1.maven.org/maven2/` (cached in `data/cache.db`, max depth 5): `api-gateway` (`16` resolved / `5` unresolved), `auth-service` (`17` / `4`), `order-service` (`12` / `2`), `payment-service` (`12` / `2`).
 - [ ] **TODO** — **P1-E4:** Spring Cloud Gateway plain `http://` URI routes → edges matched to compose service names.
-- [ ] **TODO** — **P2-C1:** Maven OSV advisories per `tcp` Java service (OSV ecosystem `Maven`).
+- [x] **DONE** — **P2-C1:** Maven OSV advisories (`api.osv.dev/v1/querybatch`, 18 unique deps checked): `org.springframework.boot:spring-boot-starter-actuator@3.2.5` (`GHSA-mgvc-8q2h-5pgc`), `io.jsonwebtoken:jjwt-impl@0.12.5` (`GHSA-j78m-9g88-c867`), `org.postgresql:postgresql@42.6.2` (`GHSA-98qh-xjc8-98pq`).
 - [ ] **TODO** — **P2-C2:** OpenSSF Scorecard per direct dependency GitHub repo.
 - [ ] **TODO** — **P2-C3:** Abandoned package check (>18 months since last release from PyPI/npm metadata).
 - [ ] **TODO** — **P2-C4:** License conflict check vs project license.
