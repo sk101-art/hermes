@@ -431,15 +431,18 @@ def judge(claim: ClaimSpec, checks: List[CheckResult], evidence: List[EvidenceIt
     if label == Label.SUPPORTED and claim.benchmark in FRAGILE_BENCHMARKS and not claim.conditions:
         label = Label.OVERSTATED
 
-    n_ind = len({e.url or e.id for e in usable})
-    conf = 0.45 + 0.12 * min(n_ind, 4)
-    if label == Label.NEEDS_REVIEW:
-        conf = min(conf, 0.5)
+    # "confidence" is EVIDENCE STRENGTH: how much independent support the verdict stands on.
+    # Independent sources weigh 0.2 each, artifact checks 0.1 each. A verdict with no
+    # evidence ("unsupported") is weak by definition, so it can never outscore a backed one.
+    n_ind = len({e.url or e.id for e in usable if e.party == "independent"})
+    n_art = len({e.url or e.id for e in usable if e.party == "artifact"})
     if label == Label.UNSUPPORTED:
-        conf = 0.6 if not usable else 0.7
+        conf = 0.1
+    else:
+        conf = 0.25 + 0.2 * min(n_ind, 3) + 0.1 * min(n_art, 2)
+        if label == Label.NEEDS_REVIEW:
+            conf = min(conf, 0.5)
     conf = round(max(0.05, min(0.95, conf)), 2)
-    if conf < 0.5 and label not in (Label.UNSUPPORTED, Label.NEEDS_REVIEW):
-        label = Label.NEEDS_REVIEW
 
     decisive = (con or nar or sup)[:4]
     citations = [e.id for e in decisive]
@@ -565,6 +568,21 @@ def _sentence_with_number(text: str, v: float) -> Optional[str]:
     return None
 
 
+SUBJECT_STOPWORDS = {
+    "this", "that", "these", "those", "it", "its", "we", "our", "they", "their", "there", "here", "which", "what",
+    "across", "the", "a", "an", "in", "on", "for", "with", "when", "while", "within", "using", "unlike", "compared",
+    "overall", "finally", "however", "moreover", "additionally", "specifically", "experiments", "results", "evaluation",
+    "our method", "the model", "the system", "this paper", "this work", "each", "all", "both", "most", "many", "some",
+}
+
+
 def _guess_subject(text: str) -> Optional[str]:
+    m = _guess_subject_raw(text)
+    if not m or m.lower() in SUBJECT_STOPWORDS or m.split()[0].lower() in SUBJECT_STOPWORDS:
+        return None  # a sentence opener ("This", "Across", "It"), not a system name
+    return m
+
+
+def _guess_subject_raw(text: str) -> Optional[str]:
     m = re.search(r"\b([A-Z][\w.\-]*(?:[ -][A-Z0-9][\w.\-]*){0,3})\b(?=\s+(?:scores|scored|achieves|achieved|beats|outperforms|surpasses|matches|is|are|runs|reaches|gets|hits|posts|delivers|released|releases|ships|launches|launched|now|weights|goes))", text)
     return m.group(1) if m else None

@@ -1590,7 +1590,7 @@
 /* Neutral and cautionary styles for weakened/risk/correction */
 .type-caution {
   background-color: #fffbeb;
-  color: #b45309;
+  color: #8a4a08;
   border: 1px solid #fde68a;
 }
 
@@ -1656,7 +1656,7 @@
 }
 
 .inbox-provenance-box .provenance-missing {
-  color: #b45309;
+  color: #8a4a08;
   font-style: italic;
 }
 

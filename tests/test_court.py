@@ -189,11 +189,14 @@ def _ev(i, title, url="https://example.org/post", text=""):
 def test_daily_stage_selects_only_checkable_sourced_claims():
     evs = [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro"),
            _ev(2, "Our team offsite photos"),
-           _ev(3, "Kite-7B released with open weights", url="https://huggingface.co/kite/kite-7b"),
+           _ev(3, "Kite-7B released with open weights", url="https://news.example/kite",
+               text="Weights at https://huggingface.co/kite/kite-7b"),
+           _ev(5, "Self-7B released with open weights", url="https://huggingface.co/self/self-7b"),
            _ev(4, "Nova-8B scores 80.0% on GPQA Diamond", url=None)]
     pairs = candidate_claims(evs)
     ids = [e.id for e, _ in pairs]
     assert "hn:1" in ids and "hn:3" in ids and "hn:2" not in ids and "hn:4" not in ids
+    assert "hn:5" not in ids  # a model page "verifying" itself is circular
     kite = [c for e, c in pairs if e.id == "hn:3"][0]
     assert kite.artifact_refs["huggingface"] == "kite/kite-7b" and kite.artifact_refs["hermes_event"] == "hn:3"
 
@@ -497,3 +500,20 @@ def test_empty_reason_is_recorded_honestly():
     claim = extract_claims_rules("Nova-7B scores 71.2% on SWE-bench Pro.", "Nova-7B")[0]
     _, trace = hunt_evidence_agent(claim, _SpyTools(), _script({"tool": "arxiv_search", "arg": "Nova-7B", "reason": ""}, {"tool": "finish", "reason": ""}))
     assert trace[0]["why"] == "(no reason given)"
+
+
+
+def test_evidence_strength_never_ranks_unsupported_above_supported():
+    claim = extract_claims_rules("Mira-2 posts 79.3% on AIME 2025.", "Mira-2")[0]
+    backed = audit("Mira-2 posts 79.3% on AIME 2025.", "Mira-2",
+                   [fx("a", "The public leaderboard shows Mira-2 at 79.0% on AIME 2025; we reproduced this.")])
+    bare = audit("Orca-2 achieves 64.0% on LiveCodeBench.", "Orca-2", [fx("b", "Orca-2 achieves 64.0% on LiveCodeBench.", "vendor")])
+    assert backed["label"] == "supported" and bare["label"] == "unsupported"
+    assert backed["confidence"] > bare["confidence"]
+
+
+def test_sentence_openers_are_not_subjects():
+    from app.court.agents import _guess_subject
+    for t in ["This runs 3x faster than vLLM.", "Across benchmarks it achieves 80%.", "It runs 15x faster than torch.compile."]:
+        assert _guess_subject(t) is None
+    assert _guess_subject("Tessera runs 3x faster than llama.cpp.") == "Tessera"

@@ -800,9 +800,34 @@ def enqueue_refresh(req: RefreshRequest, response: Response, db: Database = Depe
         idempotency_key=idempotency_key,
     )
     db.save_refresh_operation(op)
-    
+    _kick_inline_worker(db.db_path)
+
     response.status_code = status.HTTP_202_ACCEPTED
     return op.model_dump()
+
+
+def _kick_inline_worker(db_path: str) -> None:
+    """Start the queued operation right away in a background thread instead of waiting
+    for the daemon's next 30s poll. The claim is atomic (UPDATE ... WHERE status='queued'),
+    so the daemon and this thread can never run the same operation twice.
+    Disabled with HERMES_API_INLINE_WORKER=0 (the test suite does this)."""
+    import os
+    import threading
+    if os.getenv("HERMES_API_INLINE_WORKER", "1") == "0":
+        return
+
+    def _work():
+        try:
+            from app.runtime.runner import process_next_queued_operation
+            wdb = Database(db_path)
+            try:
+                process_next_queued_operation(wdb, worker_id=f"api-inline-{os.getpid()}")
+            finally:
+                wdb.close()
+        except Exception:
+            pass  # the daemon remains the fallback worker
+
+    threading.Thread(target=_work, daemon=True, name="hermes-inline-worker").start()
 
 
 @router.get("/runtime/operations/{operation_id}", summary="Get refresh operation status", response_model=RefreshOperation)

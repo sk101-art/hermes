@@ -51,13 +51,13 @@ class VerdictStore:
         return vid
 
     def recent(self, limit: int = 50, label: Optional[str] = None) -> List[Dict[str, Any]]:
-        q, args = "SELECT id, payload FROM court_verdicts", []
+        q, args = "SELECT id, created_at, payload FROM court_verdicts", []
         if label:
             q += " WHERE label = ?"
             args.append(label)
         q += " ORDER BY created_at DESC LIMIT ?"
         args.append(limit)
-        return [{"id": r["id"], **json.loads(r["payload"])} for r in self.conn.execute(q, args)]
+        return [{"id": r["id"], "created_at": r["created_at"], **json.loads(r["payload"])} for r in self.conn.execute(q, args)]
 
 
 def audit_text(text: str, subject: Optional[str] = None, source_url: Optional[str] = None,

@@ -95,8 +95,9 @@ export function renderCourtCard(v, index = 0) {
     <h2 class="court-claim">&ldquo;${escapeHtml(claim.text)}&rdquo;</h2>
     <p class="court-source">Claimed at ${src ? `<a href="${escapeHtml(src)}" target="_blank" rel="noopener noreferrer">${escapeHtml(hostOf(src))}</a>` : 'unknown source'}</p>
     <p class="court-why">${renderRationale(v.rationale, numbering, index)}</p>
-    <div class="court-meter" aria-label="Confidence ${Math.round(conf * 100)}%">
-      <div class="court-meter-track"><div class="court-meter-fill"></div></div><span>${Math.round(conf * 100)}% confidence</span>
+    <div class="court-meter" aria-label="Evidence strength ${Math.round(conf * 100)}%" title="How much independent evidence the verdict stands on">
+      <span class="court-meter-label">Evidence</span>
+      <div class="court-meter-track"><div class="court-meter-fill"></div></div><span>${strengthWord(conf)}</span>
     </div>
     <button type="button" class="court-toggle" aria-expanded="false" aria-controls="court-drawer-${index}">
       <span>Evidence &amp; checklist</span><em>${used.length} source${used.length === 1 ? '' : 's'}</em><i aria-hidden="true"></i>
@@ -107,6 +108,13 @@ export function renderCourtCard(v, index = 0) {
       ${trace}
     </div></div>
   </article>`;
+}
+
+export function strengthWord(conf) {
+  if (conf >= 0.7) return 'Strong';
+  if (conf >= 0.45) return 'Moderate';
+  if (conf >= 0.25) return 'Weak';
+  return 'None found';
 }
 
 export function summarizeVerdicts(verdicts) {
@@ -227,8 +235,13 @@ function animateLedger(root) {
   return () => cleanups.forEach((fn) => fn());
 }
 
-function renderLastRun(run) {
-  if (!run) return 'No daily audit has run yet. It runs with every daily refresh, or press Sync Data.';
+function renderLastRun(run, verdicts = []) {
+  if (!run) {
+    const newest = verdicts.map((v) => v.created_at).filter(Boolean).sort().pop();
+    return newest
+      ? `Last updated ${formatDate(newest)} · audits run with every daily refresh`
+      : 'Audits run automatically with every daily refresh. Press Sync Data to run one now.';
+  }
   const when = formatDate(run.finished_at || run.started_at);
   const parts = [`Last audit ${when}`, `${run.audited || 0} audited`];
   if (run.skipped_fresh) parts.push(`${run.skipped_fresh} still fresh`);
@@ -243,7 +256,7 @@ export async function renderCourtView(container, store) {
       <div class="page-header-container court-header">
         <div>
           <span class="eyebrow">Agentic claim auditing</span>
-          <h1>Claim <em>Court</em></h1>
+          <h1>Claim Court</h1>
           <p class="lead">AI release claims from today's intelligence, checked against the artifacts and independent evidence. Vendor statements never count as proof.</p>
         </div>
         <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
@@ -275,7 +288,7 @@ export async function renderCourtView(container, store) {
     store.setConnection('healthy');
 
     const lastRunEl = container.querySelector('#court-lastrun');
-    if (lastRunEl) lastRunEl.textContent = renderLastRun(summary && summary.last_run);
+    if (lastRunEl) lastRunEl.textContent = renderLastRun(summary && summary.last_run, verdicts);
 
     const region = container.querySelector('#court-content-region');
     if (!region) return;
@@ -304,7 +317,14 @@ export async function renderCourtView(container, store) {
       <section class="court-grid" aria-label="Verdicts">${verdicts.map((v, i) => renderCourtCard(v, i)).join('')}</section>`;
 
     const animCleanup = animateLedger(region);
-    container._viewCleanup = () => { controlsCleanup(); animCleanup(); };
+    // Auto-refresh quietly every 2 minutes while the page is visible and nothing is expanded.
+    const auto = setInterval(() => {
+      if (typeof document === 'undefined' || document.hidden) return;
+      if (region.querySelector('.court-drawer.is-open')) return;
+      if (!document.body.contains(container) || store.getState().view !== 'court') return;
+      renderCourtView(container, store);
+    }, 120000);
+    container._viewCleanup = () => { clearInterval(auto); controlsCleanup(); animCleanup(); };
   } catch (err) {
     if (err && err.isAborted && !err.isTimeout) return;
     const region = container.querySelector('#court-content-region');

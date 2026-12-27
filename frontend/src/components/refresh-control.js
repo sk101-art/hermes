@@ -18,55 +18,66 @@ export function renderRefreshControl(parentElement, scope, onComplete = null, la
 
   parentElement.innerHTML = `
     <div class="refresh-control-container flex items-center gap-4" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);">
-      <button type="button" id="${btnId}" class="btn btn-sm btn-outline" aria-label="${label}" ${initiallyActive ? 'disabled' : ''} style="display:inline-flex;align-items:center;gap:var(--space-1);">
-        <span class="refresh-icon">🔄</span>
+      <button type="button" id="${btnId}" class="btn btn-sm btn-primary sync-btn" aria-label="${label}" ${initiallyActive ? 'disabled' : ''}>
+        <svg class="sync-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         <span class="refresh-label">${label}</span>
       </button>
-      <span id="${statusId}" class="refresh-status text-sm text-muted" role="status" aria-live="polite" style="font-size:var(--text-sm);margin-left:var(--space-2);"></span>
+      <span id="${statusId}" class="refresh-status sync-status" role="status" aria-live="polite"></span>
     </div>
   `;
 
   const btn = parentElement.querySelector(`#${btnId}`);
   const statusEl = parentElement.querySelector(`#${statusId}`);
 
+  let startedAt = null;
+  let ticker = null;
+  const fmt = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  function setStatus(kind, text) {
+    statusEl.className = `refresh-status sync-status sync-${kind}`;
+    statusEl.textContent = text;
+  }
+  function startTicker(prefix) {
+    if (!startedAt) startedAt = Date.now();
+    clearInterval(ticker);
+    const tick = () => setStatus('busy', `${prefix} · ${fmt(Date.now() - startedAt)}`);
+    tick();
+    ticker = setInterval(tick, 1000);
+  }
+  function stopTicker() { clearInterval(ticker); ticker = null; startedAt = null; }
+
   function updateStatus(state) {
     if (!statusEl || !btn) return;
+    btn.classList.toggle('is-busy', ['queued', 'running', 'partial', 'reconnecting'].includes(state.status));
 
     if (state.status === 'queued') {
       btn.disabled = true;
-      statusEl.style.color = 'var(--warning-color, #d97706)';
-      statusEl.textContent = state.message || (state.daemonWarning
-        ? 'Queued — waiting for the background daemon to pick it up...'
-        : 'Queued in background...');
-    } else if (state.status === 'running') {
+      if (state.daemonWarning) {
+        stopTicker();
+        setStatus('warn', 'Waiting for a HERMES worker. Is the daemon running? (start.bat starts it)');
+      } else {
+        startTicker('Starting');
+      }
+    } else if (state.status === 'running' || state.status === 'partial') {
       btn.disabled = true;
-      statusEl.style.color = 'var(--info-color, #2563eb)';
-      statusEl.textContent = 'Syncing data...';
-    } else if (state.status === 'partial') {
-      btn.disabled = true;
-      statusEl.style.color = 'var(--warning-color, #d97706)';
-      statusEl.textContent = 'Syncing (partial results so far)...';
+      startTicker(state.status === 'partial' ? 'Syncing (partial)' : 'Syncing');
     } else if (state.status === 'reconnecting') {
       btn.disabled = true;
-      statusEl.style.color = 'var(--warning-color, #d97706)';
-      statusEl.textContent = state.message || 'Reconnecting to the API...';
+      stopTicker();
+      setStatus('warn', state.message || 'Reconnecting to HERMES…');
     } else if (state.status === 'completed') {
       btn.disabled = false;
-      statusEl.style.color = 'var(--success-color, #16a34a)';
-      statusEl.textContent = 'Sync complete';
-      setTimeout(() => {
-        if (statusEl && statusEl.textContent === 'Sync complete') {
-          statusEl.textContent = '';
-        }
-      }, 3000);
+      stopTicker();
+      setStatus('ok', 'Updated just now');
+      setTimeout(() => { if (statusEl && statusEl.textContent === 'Updated just now') setStatus('idle', ''); }, 4000);
       if (onComplete) onComplete(state.operation);
     } else if (state.status === 'failed') {
       btn.disabled = false;
-      statusEl.style.color = 'var(--danger-color, #dc2626)';
-      statusEl.textContent = `Sync failed: ${state.error || 'Unknown error'}`;
+      stopTicker();
+      setStatus('error', `Sync failed: ${state.error || 'unknown error'}`);
     } else {
       btn.disabled = false;
-      statusEl.textContent = '';
+      stopTicker();
+      setStatus('idle', '');
     }
   }
 
@@ -90,6 +101,7 @@ export function renderRefreshControl(parentElement, scope, onComplete = null, la
   });
 
   return () => {
+    stopTicker();
     unsubscribe();
   };
 }

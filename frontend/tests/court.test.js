@@ -80,3 +80,25 @@ test('lookup steps show the real names the agent found', () => {
   assert.ok(html.includes('found: deepseek-ai/DeepSeek-V3 (99000 stars)'));
   assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;') && !html.includes('<b>x</b>'));
 });
+
+import { renderSummaryBody } from '../src/views/briefing.js';
+
+test('briefing digest renders a readable lede and folds the raw text away', () => {
+  const html = renderSummaryBody({
+    total_items: 2, must_know_count: 0, project_relevant_count: 1,
+    summary_text: '====================\nHERMES — MORNING INTELLIGENCE BRIEFING\nDate: 2026-12-27\n====================\n\nWHAT CHANGED / CORRECTIONS\n01. [0.51] "a <b>" thing',
+  });
+  assert.ok(html.includes('2 signals today'));
+  assert.ok(html.includes('<details class="briefing-plaintext">'));
+  assert.ok(html.includes('&lt;b&gt;') && !html.includes('"a <b>"'));
+});
+
+test('plain summaries still render as a paragraph', () => {
+  const html = renderSummaryBody({ summary_text: 'Engineering summary of the day.' });
+  assert.ok(html.includes('Engineering summary of the day.') && !html.includes('<details'));
+});
+
+test('evidence strength words', async () => {
+  const { strengthWord } = await import('../src/views/court.js');
+  assert.deepEqual([strengthWord(0.1), strengthWord(0.35), strengthWord(0.55), strengthWord(0.85)], ['None found', 'Weak', 'Moderate', 'Strong']);
+});

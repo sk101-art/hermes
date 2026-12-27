@@ -3,19 +3,19 @@
    ========================================================================== */
 
 .court-view {
-  --c-paper: #f6ead8;
-  --c-paper-2: #efdfc6;
-  --c-card: #fff8ee;
-  --c-card-2: #fbefdd;
-  --c-ink: #2b2118;
-  --c-mute: #6e5a47;
-  --c-line: #e3cfb2;
-  --c-orange: #e8641a;
-  --c-orange-2: #c24a0c;
-  --c-orange-3: #ff9a52;
-  --c-amber: #f6b45e;
+  --c-paper: var(--bg-panel-subtle);
+  --c-paper-2: #f2e9d9;
+  --c-card: #fffdf8;
+  --c-card-2: #fbf5ea;
+  --c-ink: var(--ink-primary);
+  --c-mute: var(--ink-muted);
+  --c-line: rgba(124, 98, 56, 0.26);
+  --c-orange: #b8892e;
+  --c-orange-2: #84600f;
+  --c-orange-3: #d9b25c;
+  --c-amber: #d9b25c;
   --c-ok: #1d6b46;
-  --c-over: #b4500a;
+  --c-over: #8f5b0c;
   --c-bad: #a3211b;
   --c-unsup: #5b5348;
   --c-review: #6a3d8f;
@@ -24,25 +24,16 @@
   --c-ease: cubic-bezier(.22,1,.36,1);
   --c-spring: cubic-bezier(.34,1.56,.64,1);
 
-  margin: calc(var(--space-6) * -1);
-  padding: var(--space-6);
-  min-height: 100%;
-  color: var(--c-ink);
-  background:
-    radial-gradient(1000px 500px at 0% -10%, rgba(255,154,82,.22), transparent 60%),
-    radial-gradient(800px 420px at 110% 0%, rgba(232,100,26,.10), transparent 60%),
-    repeating-linear-gradient(0deg, transparent 0 3px, rgba(120,70,20,.018) 3px 4px),
-    var(--c-paper);
 }
 
 .court-view a { color: var(--c-orange-2); text-underline-offset: 3px; }
-.court-header h1 { font-family: Georgia, 'Times New Roman', serif; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.02em; color: var(--c-ink); }
-.court-header h1 em { color: var(--c-orange-2); }
+.court-header h1 { font-family: var(--font-serif); font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.02em; color: var(--c-ink); }
 .court-header .eyebrow { color: var(--c-orange-2); }
 .court-header .lead { color: var(--c-mute); }
 .court-lastrun { font-size: var(--text-sm); color: var(--c-mute); text-align: right; max-width: 320px; }
 .court-view .btn { border-radius: 12px; }
-.court-view .btn-primary {
+/* buttons come from the global theme */
+.court-view .btn-primary-legacy {
   color: #fff8ee; border: 0;
   background: linear-gradient(180deg, var(--c-orange-3), var(--c-orange) 55%, var(--c-orange-2));
   box-shadow: 0 1px 0 rgba(255,255,255,.45) inset, 0 -2px 0 rgba(0,0,0,.12) inset, 0 6px 14px -6px rgba(194,74,12,.6);

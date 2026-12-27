@@ -1,0 +1,175 @@
+/* ==========================================================================
+   HERMES premium theme: golden, skeuomorphic, calm.
+   Loaded last. Palette lives in tokens.css (checked by the contrast gate);
+   this file adds depth, bevels, serif headings and generous spacing.
+   ========================================================================== */
+
+:root {
+  --gold-1: #f3dfa6;
+  --gold-2: #d9b25c;
+  --gold-3: #b8892e;
+  --gold-4: #84600f;
+  --gold-5: #5c4310;
+  --paper-grain: repeating-linear-gradient(0deg, transparent 0 3px, rgba(110, 80, 30, 0.016) 3px 4px);
+  --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(110, 80, 30, 0.06);
+  --press: inset 0 2px 4px rgba(80, 58, 20, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+body {
+  background:
+    radial-gradient(1200px 520px at 10% -12%, rgba(217, 178, 92, 0.14), transparent 60%),
+    radial-gradient(900px 480px at 110% 0%, rgba(184, 137, 46, 0.08), transparent 60%),
+    var(--paper-grain),
+    var(--bg-app);
+  color: var(--ink-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- headings: editorial serif, like a premium reading surface ---------- */
+h1, .page-header-container h1 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+h2, h3 { font-family: var(--font-serif); font-weight: 600; letter-spacing: -0.01em; }
+.eyebrow {
+  color: var(--gold-4);
+  letter-spacing: 0.14em;
+  font-weight: 700;
+}
+.lead { color: var(--ink-muted); max-width: 72ch; }
+
+/* ---------- shell ---------- */
+.sidebar {
+  background: linear-gradient(180deg, #fdfaf3, var(--bg-sidebar) 40%, #f6efe1);
+  border-right: 1px solid var(--border-subtle);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.7), 4px 0 18px -12px rgba(80, 58, 20, 0.25);
+}
+.brand-mark {
+  background: radial-gradient(circle at 32% 28%, var(--gold-1), var(--gold-2) 45%, var(--gold-3) 75%, var(--gold-4));
+  color: #3a2a08 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 3px rgba(92, 67, 16, 0.35), 0 4px 10px -3px rgba(132, 96, 15, 0.55);
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.6);
+  font-family: var(--font-serif);
+}
+.brand-title { font-family: var(--font-serif); letter-spacing: 0.08em; }
+.nav-link {
+  border-radius: 12px;
+  transition: background .25s var(--ease-out), box-shadow .25s var(--ease-out), transform .2s var(--ease-out), color .2s;
+}
+.nav-link:hover { background: rgba(217, 178, 92, 0.12); transform: translateX(2px); }
+.nav-link.active, .nav-link[aria-current="page"] {
+  background: linear-gradient(180deg, #fbf3df, #f3e6c6);
+  color: var(--gold-5) !important;
+  box-shadow: var(--press), 0 0 0 1px rgba(184, 137, 46, 0.35);
+}
+.nav-link.active .nav-icon-wrapper, .nav-link[aria-current="page"] .nav-icon-wrapper { color: var(--gold-4); }
+.topbar {
+  background: var(--bg-topbar);
+  backdrop-filter: saturate(1.2) blur(10px);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), 0 6px 18px -14px rgba(80, 58, 20, 0.35);
+}
+.breadcrumb-current { font-family: var(--font-serif); font-weight: 600; }
+.content-area { padding-top: var(--space-8); padding-bottom: var(--space-16); }
+.page-header-container { margin-bottom: var(--space-8); gap: var(--space-6); }
+
+/* ---------- surfaces: raised paper panels ---------- */
+.panel, .stat-card, .story-card, .briefing-summary-panel, .briefing-item-card,
+.state-container, .filter-row, .court-card, .court-stat {
+  background: linear-gradient(180deg, #fffdf8, var(--bg-panel) 55%, #fbf5ea) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--bevel), var(--shadow-md) !important;
+}
+.story-card, .briefing-item-card {
+  transition: transform .35s var(--ease-out), box-shadow .35s var(--ease-out);
+}
+.story-card:hover, .briefing-item-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--bevel), var(--shadow-lg) !important;
+}
+.stat-card { padding: var(--space-6) !important; }
+.stat-value { font-family: var(--font-serif); color: var(--ink-primary); }
+.stat-label { color: var(--gold-5); letter-spacing: 0.12em; }
+.panel-subtle { background: var(--bg-panel-subtle); box-shadow: var(--press); border-radius: 14px; }
+
+/* ---------- controls ---------- */
+.btn {
+  border-radius: 12px !important;
+  transition: transform .15s var(--ease-out), box-shadow .2s var(--ease-out), background .2s, filter .2s;
+}
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn-primary, .sync-btn {
+  color: #fff !important;
+  border: 1px solid #6a4c0b !important;
+  background: linear-gradient(180deg, #a77b22, var(--gold-4) 55%, #6a4c0b) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 170, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.12), 0 6px 14px -6px rgba(106, 76, 11, 0.6) !important;
+  text-shadow: 0 1px 0 rgba(60, 40, 0, 0.4);
+}
+.btn-primary:hover:not(:disabled), .sync-btn:hover:not(:disabled) { filter: brightness(1.06); }
+.btn-primary:disabled, .sync-btn:disabled { filter: saturate(.6) brightness(1.05); opacity: .85; }
+.btn-secondary, .btn-outline, .surface-refresh-btn {
+  color: var(--ink-secondary) !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: linear-gradient(180deg, #fffdf8, #f4ecdc) !important;
+  box-shadow: var(--bevel), 0 2px 4px rgba(80, 58, 20, 0.08) !important;
+}
+.btn-secondary:hover, .btn-outline:hover, .surface-refresh-btn:hover { color: var(--ink-primary) !important; }
+.btn-icon {
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #fffdf8, #f4ecdc) !important;
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow: var(--bevel), 0 2px 4px rgba(80, 58, 20, 0.08) !important;
+}
+select, input[type="text"], input[type="search"], input[type="date"], textarea, .form-select, .filter-select {
+  background: #fffdf8 !important;
+  border: 1px solid var(--border-default) !important;
+  border-radius: 10px !important;
+  box-shadow: inset 0 1px 2px rgba(80, 58, 20, 0.10) !important;
+}
+input[type="checkbox"] { accent-color: var(--gold-4); }
+
+/* sync status pill */
+.sync-btn { display: inline-flex; align-items: center; gap: 6px; }
+.sync-btn.is-busy .sync-icon { animation: hermes-spin 1s linear infinite; }
+@keyframes hermes-spin { to { transform: rotate(360deg); } }
+.sync-status { font-size: var(--text-sm); padding: 4px 10px; border-radius: 999px; transition: opacity .3s; }
+.sync-status:empty { display: none; }
+.sync-busy { color: var(--gold-5); background: #f7eed8; box-shadow: var(--press); font-variant-numeric: tabular-nums; }
+.sync-ok { color: #1d5c3c; background: #e8f3ea; }
+.sync-warn { color: #7a4b07; background: #fbefd2; }
+.sync-error { color: #8f1d17; background: #fbe7e5; }
+
+/* ---------- Morning Briefing ---------- */
+.briefing-summary-panel { padding: var(--space-8) !important; }
+.briefing-lede { font-size: var(--text-lg); line-height: 1.6; color: var(--ink-secondary); margin: var(--space-4) 0; font-family: var(--font-serif); }
+.briefing-plaintext { margin: var(--space-4) 0; border-radius: 14px; background: var(--bg-panel-subtle); box-shadow: var(--press); }
+.briefing-plaintext summary { cursor: pointer; padding: 12px 16px; font-weight: 600; color: var(--gold-5); list-style: none; }
+.briefing-plaintext summary::-webkit-details-marker { display: none; }
+.briefing-plaintext summary::before { content: "▸ "; display: inline-block; transition: transform .3s var(--spring); }
+.briefing-plaintext[open] summary::before { transform: rotate(90deg); }
+.briefing-plaintext pre { margin: 0; padding: 0 16px 16px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; color: var(--ink-muted); }
+.briefing-section-title { font-family: var(--font-serif); color: var(--ink-primary); border-bottom: 1px solid var(--border-subtle); padding-bottom: var(--space-2); }
+.briefing-stat-pill { border-radius: 999px; background: var(--bg-panel-subtle); box-shadow: var(--press); }
+.briefing-disclosure-notice { border-radius: 12px; background: #fbf5e6; border-color: #ead8ad; }
+
+/* ---------- states ---------- */
+.state-container { padding: var(--space-12) var(--space-8) !important; }
+.state-icon-wrapper { box-shadow: var(--bevel), 0 6px 14px -8px rgba(80, 58, 20, 0.35); }
+
+/* ---------- motion ---------- */
+.content-area > * { animation: hermes-rise .25s ease-out both; }
+@keyframes hermes-rise { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .content-area > *, .sync-btn.is-busy .sync-icon { animation: none !important; }
+  .nav-link, .btn, .story-card, .briefing-item-card { transition: none !important; }
+}
+
+/* Route changes move focus to the page heading for screen readers; keyboard users still get
+   the visible ring (:focus-visible), but a mouse navigation does not draw a box around h1. */
+h1[tabindex="-1"]:focus:not(:focus-visible), h2[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }

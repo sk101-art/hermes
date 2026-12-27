@@ -71,6 +71,11 @@ def candidate_claims(events, llm: Optional[LLM] = None) -> List[Tuple[Any, Any]]
         else:
             found = extract_claims_rules(body, None, ev.url, refs)
         for c in found[:2]:
+            # A repository describing itself ("X is an open-source database") checked against
+            # that same repository proves nothing: circular. Skip it.
+            if c.kind.value == "availability" and any(ref and ref.lower() in (ev.url or "").lower()
+                                                     for ref in refs.values()):
+                continue
             if c.subject and c.subject != "unknown system":
                 c.artifact_refs = {**c.artifact_refs, "hermes_event": ev.id}
                 c.source_party = ev.source

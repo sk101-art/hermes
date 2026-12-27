@@ -410,6 +410,28 @@ export function renderBriefingItemCard(item) {
 /**
  * Main view renderer for Morning Briefing.
  */
+
+/** The stored digest is a plain-text report (=== rules, numbered lines). Show a readable
+ *  lede and keep the full text available in a collapsible block instead of dumping it. */
+export function renderSummaryBody(briefing) {
+  const text = String(briefing.summary_text || '').trim();
+  if (!text) return '<p class="briefing-lede">No summary text was generated for this briefing.</p>';
+  const isDigest = /={10,}/.test(text) || /^HERMES\s+[—-]/m.test(text);
+  if (!isDigest) {
+    return `<p class="briefing-lede" style="white-space:pre-line;">${escapeHtml(text)}</p>`;
+  }
+  const total = briefing.total_items ?? 0;
+  const must = briefing.must_know_count ?? briefing.must_know ?? 0;
+  const proj = briefing.project_relevant_count ?? briefing.project_relevant ?? 0;
+  const sections = (text.match(/^[A-Z][A-Z /&-]{3,}$/gm) || []).filter((s) => !/^HERMES/.test(s));
+  return `
+    <p class="briefing-lede">${total} signal${total === 1 ? '' : 's'} today${must ? ` · <strong>${must} must-know</strong>` : ''}${proj ? ` · ${proj} relevant to your projects` : ''}${sections.length ? ` · across ${sections.map((s) => escapeHtml(s.toLowerCase())).join(', ')}` : ''}.</p>
+    <details class="briefing-plaintext">
+      <summary>Plain-text digest</summary>
+      <pre>${escapeHtml(text)}</pre>
+    </details>`;
+}
+
 export async function renderBriefingView(container, store, params = {}) {
   const requestToken = ++activeBriefingRequestToken;
   const todayIso = formatDateUtc(new Date());
@@ -508,9 +530,7 @@ export async function renderBriefingView(container, store, params = {}) {
           </div>
         </div>
 
-        <p style="margin-top:var(--space-3);line-height:var(--leading-relaxed);white-space:pre-line;">
-          ${escapeHtml(briefing.summary_text || 'No summary text was generated for this briefing.')}
-        </p>
+        ${renderSummaryBody(briefing)}
 
         <div class="briefing-disclosure-notice">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -585,7 +605,7 @@ export async function renderBriefingView(container, store, params = {}) {
 
     if (err.isNetworkError) {
       store.setConnection('offline', err.message);
-      container.innerHTML = renderOfflineState(undefined, err.message, () => renderBriefingView(container, store, params));
+      container.innerHTML = renderOfflineState(undefined, err.message);
     } else if (err.status === 404) {
       // Briefing not found for date
       const notFoundHtml = `
@@ -660,7 +680,7 @@ export async function renderBriefingView(container, store, params = {}) {
       bindBriefingEvents(container, todayIso);
     } else {
       store.setConnection('degraded', err.message);
-      container.innerHTML = renderErrorState('Failed to Load Morning Briefing', err.message, () => renderBriefingView(container, store, params));
+      container.innerHTML = renderErrorState('Failed to Load Morning Briefing', err.message);
     }
   }
 }

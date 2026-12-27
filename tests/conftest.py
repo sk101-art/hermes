@@ -20,10 +20,12 @@ def _isolate_hermes_env():
     explicitly (via monkeypatch or direct assignment) and the original
     shell values are restored afterwards.
     """
-    keys = ["HERMES_DB_PATH", "HERMES_LOCK_PATH", "HERMES_TEST_INSTANCE_ID"]
+    keys = ["HERMES_DB_PATH", "HERMES_LOCK_PATH", "HERMES_TEST_INSTANCE_ID", "HERMES_API_INLINE_WORKER"]
     saved = {k: os.environ.get(k) for k in keys}
     for k in keys:
         os.environ.pop(k, None)
+    # Tests assert on queued operations; the API's inline worker would race them.
+    os.environ["HERMES_API_INLINE_WORKER"] = "0"
 
     # Force deterministic offline embeddings for the whole suite: no network,
     # no model download, stable hash-based vectors. Tests that specifically
