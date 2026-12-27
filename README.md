@@ -6,6 +6,23 @@
 
 ![Today: every project, coloured by verdict](docs/screens/today.png)
 
+### It does the work, not only the warning
+
+Set a project to **Prepare fixes** and HERMES works by itself: it picks the most urgent flaw, tries the fix in a private copy, and has the result waiting.
+
+![Fixes HERMES prepared by itself](docs/screens/ready.png)
+
+1. **Plan.** Reads what happened to earlier fixes, so it does not walk into the same dead end twice.
+2. **Try.** Installs the new version, builds, runs your tests, checks every use of the package against the real new version, and compares what your code got back before and after.
+3. **No tests? It writes some** (needs an AI key). A test only counts if it passes on your version **and fails when the package is broken on purpose**.
+4. **It broke? It repairs**, at most three tries. The AI may propose a small edit. Fixed rules decide the verdict, never the AI.
+5. **The Sceptic attacks the result.** Is the old version hidden somewhere? Were tests skipped? Do your tests even use this package?
+6. **You press one button.** A local branch appears with exactly the files that were tested. HERMES never merges, never pushes, and never changes a file in your folder.
+
+![One fix, from broken to proved](docs/screens/mission.png)
+
+Coding agents can ask `may_i_install` before adding a package, or be stopped by a hook: see [docs/CODING_AGENTS.md](docs/CODING_AGENTS.md).
+
 The project page shows the one line to change, tests it in a private copy, and then makes a local branch. *(Pictures use sample projects.)*
 
 ![Project: the fix, tested](docs/screens/project.png)
@@ -20,13 +37,13 @@ The project page shows the one line to change, tests it in a private copy, and t
 ```
 
 What makes the findings trustworthy:
-- **Real versions, real advisories.** Installed or locked versions from PyPI, npm audit, OSV and Maven, never keyword matches. Declared floors are reported separately as "a fresh install could get…".
-- **Exposure decides urgency.** A package your shipped code imports outranks one only your test runner uses; build/test-only and demo code never goes above *Plan*. When an advisory names a function your code never calls, the card is downgraded and says so.
+- **Real versions, real advisories.** Installed or locked versions from PyPI, npm audit, OSV and Maven, never keyword matches. Reads npm, yarn, pnpm, poetry and uv lockfiles. Declared floors are reported separately as "a fresh install could get…".
+- **Exposure decides urgency.** A package your shipped code imports outranks one only your test runner uses; build/test-only and demo code never goes above *Plan*. Reading the code never lowers the urgency alone: a test run that used the package must also show that the unsafe function never ran.
 - **One fix, one card.** Findings fixed by the same action merge (e.g. one framework bump that fixes several advisories); "no fix released" findings stay separate.
 - **Nothing invented.** A rule-based Critic rejects any card with a number that is not in a source field, a percentage, marketing words, or an unresolvable link.
 - **Works with zero keys.** Free LLM tiers (Groq, Gemini, NVIDIA, Cerebras, OpenRouter, Ollama) only improve wording and matching, inside a daily budget.
 
-Pages: **Today**, **Projects** (fixes, what it is, packages, three-week history), **Ask** (answers with the lines of code behind them), **Radar**, **Activity**, **Tech news**.
+Pages: **Today**, **Projects** (fixes, what it is, packages, three-week history), **Ask** (answers with the lines of code behind them), **Activity** (every fix test, step by step). News, Radar and Claim Court live under **Labs**.
 
 ### Run it
 
@@ -255,13 +272,13 @@ python -m scripts.measure_phase17_browser_performance
 ## 5. Test Suites & Quality Gates
 
 ```bash
-# Backend pytest suite (333 tests)
+# Backend pytest suite
 pytest -v
 
-# Frontend unit & integration test suite (235 tests)
+# Frontend unit & integration test suite
 node --test frontend/tests/*.test.js
 
-# Playwright End-to-End Suite (16 tests)
+# Playwright End-to-End Suite
 pytest tests/test_e2e_playwright.py -vv
 
 # Bundle size verification

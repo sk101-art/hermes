@@ -43,7 +43,7 @@ def effort_for(f: Finding) -> str:
         return "half day"
     if f.kind in ("license", "maintenance") or "no fix released" in act or "replace" in act:
         return "half day"
-    if f.floor_only or "raise the floor" in act or act.startswith("run `npm audit fix`"):
+    if f.floor_only or "raise the floor" in act or GROUP_FIX.match(act):
         return "~5 min"
     if f.safe_version and f.version:
         c, s = _vparts(f.version), _vparts(f.safe_version)
@@ -73,6 +73,7 @@ def _join(names: List[str], limit: int = 4) -> str:
     return f"{', '.join(names[:limit])} and {len(names) - limit} more"
 
 
+GROUP_FIX = re.compile(r"^run `(npm audit fix|yarn upgrade|pnpm update)`", re.I)
 _UPG_RE = re.compile(r"^upgrade (\S+) to (?:>=)?\s*(\S+)$", re.I)
 
 
@@ -84,6 +85,7 @@ def humane_action(action: str, ecosystem: str = "") -> str:
     pkg, ver = m.group(1), m.group(2)
     eco = (ecosystem or "").lower()
     cmd = (f'pip install -U "{pkg}>={ver}"' if eco in ("pypi", "python") else
+           f"{eco} add {pkg}@{ver}" if eco in ("yarn", "pnpm") else
            f"npm install {pkg}@{ver}" if eco in ("npm", "node", "javascript") else "")
     return f"Update {pkg} to {ver} or newer" + (f": {cmd}" if cmd else "")
 
@@ -129,8 +131,8 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                 headline = f"{names[0]} has a known security hole"
             elif len(fs) <= 3:
                 headline = f"{_join(names, 3)} have known security holes"
-            elif lead.action.lower().startswith("run `npm audit fix`"):
-                headline = f"Run npm audit fix: updates {len(fs)} packages {users}"
+            elif GROUP_FIX.match(lead.action):
+                headline = f"Run {GROUP_FIX.match(lead.action).group(1)}: updates {len(fs)} packages {users}"
             else:
                 headline = f"{len(fs)} packages {users} have known security holes"
             if lead.floor_only and len(fs) == 1:
@@ -166,8 +168,8 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             else:
                 found = f"{n_adv} known security problems affect this version. The worst: {worst}"
             do_this = _PAREN_RE.sub("", lead.action).strip() if len(fs) > 1 else lead.action
-            if len(fs) > 1 and lead.action.lower().startswith("run `npm audit fix`"):
-                do_this = f"run `npm audit fix` (updates {_join([f.package for f in fs], 6)})"
+            if len(fs) > 1 and GROUP_FIX.match(lead.action):
+                do_this = f"run `{GROUP_FIX.match(lead.action).group(1)}` (updates {_join([f.package for f in fs], 6)})"
         elif kind == "maintenance":
             headline = f"{len(fs)} dependenc{'y' if len(fs) == 1 else 'ies'} with no release in a long time"
             your = f"{project} {'uses' if exposure != 'dev' else 'builds with'} {_join(pkg_labels)}"
@@ -192,7 +194,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
 
         major = any(f.crosses_major for f in fs) or "major upgrade" in do_this.lower()
         do_this = re.sub(r"\s*\(major upgrade: test before deploying\)", "", do_this).strip()
-        do_this = humane_action(do_this, lead.ecosystem)
+        do_this = humane_action(do_this, lead.facts.get("installer") or lead.ecosystem)
         impacts_txt = next((f.impact for f in fs if f.impact), "")
         if impacts_txt:
             upgrade_risk = impacts_txt.replace("Upgrading touches your code: ", "The update changes code you use: ")

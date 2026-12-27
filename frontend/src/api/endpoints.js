@@ -259,6 +259,12 @@ export const api = {
   approveCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/approve`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
   proveFix: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/prove`, { method: 'POST', body: {}, viewKey: 'proof', ...options }),
   getProof: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/proof`, { viewKey: `proof-${cardId}`, ...options }),
+  getMissions: (params = {}, options = {}) => requestManager.request('/v2/missions', { params, viewKey: `missions-${params.project || 'all'}`, ...options }),
+  getMission: (id, options = {}) => requestManager.request(`/v2/missions/${encodeURIComponent(id)}`, { viewKey: `mission-${id}`, ...options }),
+  setLevel: (project, level, options = {}) => requestManager.request(`/v2/projects/${encodeURIComponent(project)}/level`, { method: 'POST', body: { level }, viewKey: 'level', ...options }),
+  getProofReport: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/report`, { viewKey: 'report', ...options }),
+  exportProject: (project, format, options = {}) => requestManager.request(`/v2/projects/${encodeURIComponent(project)}/export`, { params: { format }, viewKey: 'export', ...options }),
+  checkInstall: (ecosystem, name, project = '', options = {}) => requestManager.request('/v2/install-check', { params: { ecosystem, package: name, ...(project ? { project } : {}) }, viewKey: 'install-check', timeoutMs: 40000, ...options }),
   dismissCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/dismiss`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
 };
 

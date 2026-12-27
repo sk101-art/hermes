@@ -44,7 +44,9 @@ start "HERMES Daemon" cmd /k ""%PY%" -m app.runtime.runner"
 
 echo  [3/4] Starting HERMES Frontend Dev Server (port 5173)...
 pushd frontend
-if not exist "node_modules\@fontsource-variable\geist" call npm install
+rem Install again whenever the package list changed since the last start.
+fc /b package-lock.json "node_modules\.hermes-lock" >nul 2>&1
+if errorlevel 1 call npm install && copy /y package-lock.json "node_modules\.hermes-lock" >nul
 start "HERMES Frontend" cmd /k "npm run dev"
 popd
 

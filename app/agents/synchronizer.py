@@ -239,6 +239,10 @@ class Synchronizer:
                 brief = build_and_save_brief(store, client, self.projects_fn(), batch_id, t0, per_project, unchecked, radar)
                 store.add_sync_event("*", "brief", f"Daily Brief refreshed: {len(brief['do_today'])} to do, {len(brief['worth_knowing'])} worth knowing.")
             store.finish_run(batch_id, status="completed", summary={"sync_actions": done})
+            if touched:
+                from app.agents.missions import wake as wake_missions
+
+                wake_missions()  # new facts may mean new work
             return {"batch_id": batch_id, "actions": done}
         finally:
             store.close()

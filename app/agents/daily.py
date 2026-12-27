@@ -72,6 +72,11 @@ def attach_patch(card: Dict[str, Any], root: str) -> None:
     if f:
         card["patch"] = {"type": "pip-floor", "file": f.group(1), "package": card["items"][0]["package"], "version": f.group(2)}
         return
+    if act.lower().startswith("run `npm audit fix`") and eco == "npm" and manifest.endswith("package.json") and (Path(root) / manifest).with_name("package-lock.json").exists():
+        names = [i["package"] for i in card.get("items") or []]
+        if names:
+            card["patch"] = {"type": "npm-audit-fix", "file": manifest, "package": names[0], "packages": names, "version": "a safe version"}
+        return
     if not m or "major upgrade" in act.lower() or (card.get("facts") or {}).get("crosses_major"):
         return
     pkg, ver = m.group(1), m.group(2)
@@ -174,6 +179,23 @@ def notify_n8n(brief: Dict[str, Any], base_url: str = "http://127.0.0.1:5173") -
         return False
 
 
+def sceptic_look(store: AgentStore, client: LLMClient, name: str, root: Path) -> Optional[Dict[str, Any]]:
+    """Only when nothing urgent was found: the Sceptic goes through the code by itself for a hole in that claim.
+    Once per state of the code, and what it says is a note to read, never a verdict."""
+    from app.agents.missions import code_key
+    from app.agents.sceptic import investigate
+
+    key, old = code_key(root), store.get_fact(name, "sceptic-look")
+    if old.get("input_hash") != key:
+        if client is None or not client.available():
+            return None
+        res = investigate(client, root, f"Nothing urgent is wrong in the packages that {name} runs, and every package it uses was checked.")
+        store.put_fact(name, "sceptic-look", input_hash=key, note=json.dumps(res["objection"]), computed_at=datetime.now(timezone.utc).isoformat())
+        old = store.get_fact(name, "sceptic-look")
+    obj = json.loads(old.get("note") or "null")
+    return {"text": f"{obj['text'].rstrip('.')} ({obj['evidence']}). Found by AI, so check it yourself.", "held": False, "serious": False} if obj else None
+
+
 def process_project(store: AgentStore, client: LLMClient, name: str, path: str, cache_db, agents_db,
                     use_network: bool = True, trigger: str = "manual", batch_id: str = "") -> Dict[str, Any]:
     """Cartographer..Visualizer for one project, then Interpreter and patch eligibility."""
@@ -192,6 +214,18 @@ def process_project(store: AgentStore, client: LLMClient, name: str, path: str, 
             attach_patch(c, path)
             if c.get("patch"):
                 store.save_cards_patch(c["id"], name, c["patch"])
+    try:  # the Sceptic goes last: it doubts whatever the others concluded
+        from app.agents.sceptic import challenge_safe
+
+        cards = store.open_cards(name)
+        doubts = challenge_safe(Path(path), store.get_dossier(name) or {}, cards, [u for u in res.get("unchecked") or [] if str(u).split(":", 1)[0] in ("npm", "npm_audit", "pypi", "osv")])
+        if not any(c.get("severity") in ("critical", "high") and c.get("exposure") != "dev" for c in cards) and store.get_dossier(name):
+            seen = sceptic_look(store, client, name, Path(path))
+            if seen:
+                doubts.append(seen)
+        store.put_fact(name, "sceptic", note=json.dumps(doubts), computed_at=datetime.now(timezone.utc).isoformat())
+    except Exception as exc:  # never blocks a scan
+        store.add_sync_event(name, "failed", f"The Sceptic could not finish ({type(exc).__name__}).")
     return {k: res.get(k) for k in ("run_id", "project", "severities", "unchecked", "duration_ms", "dossier_status",
                                      "failure_reason", "rejected")}
 

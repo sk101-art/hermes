@@ -232,7 +232,7 @@ def thinking(store: AgentStore, res: Dict[str, Any], question: str) -> List[Dict
     for s in srcs:
         c = cards.get(s["id"]) or {}
         chk = (c.get("facts") or {}).get("call_check")
-        word = {"called": "your code calls the unsafe part", "not_called": "your code never calls the unsafe part, so it is less urgent",
+        word = {"called": "your code calls the unsafe part", "not_called": "reading your code found no call to the unsafe part, but only a test run can confirm that",
                 "unknown": "I could not tell if your code calls the unsafe part, so I count it as real"}.get((chk or {}).get("outcome") if isinstance(chk, dict) else None)
         if word:
             said.append(f"{((c.get('items') or [{}])[0]).get('package') or s['label']}: {word}.")

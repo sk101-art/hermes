@@ -315,3 +315,66 @@ def tool_ask_hermes(question: str, project: str = None) -> dict:
         return ask(s, question, client=make_client(s), project=project)
     finally:
         s.close()
+
+
+def tool_may_i_install(args: dict) -> dict:
+    """One answer before a package goes in: yes, ask, or no."""
+    from app.agents.guard import may_i_install
+
+    have = []
+    if args.get("project"):
+        s = _v2_store()
+        try:
+            have = [d["name"] for d in (s.get_dossier(args["project"]) or {}).get("dependencies") or []]
+        finally:
+            s.close()
+    return may_i_install(str(args.get("ecosystem", "")), str(args.get("package", "")), str(args.get("version") or ""), have)
+
+
+def tool_is_it_safe(args: dict) -> dict:
+    from app.agents.status import doubts_for, project_status
+
+    s = _v2_store()
+    try:
+        name = args["project"]
+        if not s.get_dossier(name):
+            return {"error": f"HERMES does not know a project called {name}", "known": s.list_dossier_projects()}
+        cards = sorted((c for c in s.open_cards(name) if c.get("kind") == "security"), key=lambda c: ({"critical": 0, "high": 1, "plan": 2}.get(c["severity"], 3), c.get("exposure") == "dev"))
+        return {"project": name, "verdict": project_status(s, name), "fix_first": [{k: c.get(k) for k in ("id", "headline", "do_this", "call_sites")} for c in cards[:5]],
+                "not_ruled_out": [d["text"] for d in doubts_for(s, name) if not d["held"]]}
+    finally:
+        s.close()
+
+
+def tool_fixes(args: dict) -> dict:
+    from app.agents.missions import Missions
+
+    s = _v2_store()
+    try:
+        seen, out = set(), []
+        for m in Missions(s).recent(60, args.get("project")):
+            if m["card_id"] not in seen:
+                seen.add(m["card_id"])
+                out.append({k: m[k] for k in ("project", "card_id", "title", "state", "verdict", "reason", "updated_at")})
+        return {"fixes": out[:20], "note": "HERMES never merges. The user presses the button that makes the branch."}
+    finally:
+        s.close()
+
+
+def tool_test_fix(args: dict) -> dict:
+    from app.agents.daily import list_projects
+    from app.agents.missions import Missions, code_key
+    from app.storage.db import resolve_db_path
+
+    s = _v2_store()
+    try:
+        card = s.get_card(args["card_id"])
+        if not card or not card.get("patch"):
+            return {"ok": False, "reason": "There is no automatic fix with that id."}
+        root = dict(list_projects(resolve_db_path(None))).get(card["project"])
+        if not root:
+            return {"ok": False, "reason": "The project folder is not listed in HERMES."}
+        m = Missions(s).queue(card, "your coding agent", code_key(root))
+        return {"ok": True, "mission": m["id"], "state": m["state"], "title": m["title"]}
+    finally:
+        s.close()

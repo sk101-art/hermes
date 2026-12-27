@@ -37,6 +37,20 @@ class HttpCache:
         )
         self.conn.commit()
         self._lock = threading.Lock()
+        self._tidy()
+
+    def _tidy(self) -> None:
+        """Drop what has expired, and shrink the file once if it grew far too large."""
+        try:
+            self.conn.execute("DELETE FROM http_cache WHERE expires_at < ?", (time.time() - 24 * 3600,))
+            big = self.db_path.exists() and self.db_path.stat().st_size > 200_000_000
+            if big:
+                self.conn.execute("DELETE FROM http_cache WHERE length(body) > 300000")
+            self.conn.commit()
+            if big:
+                self.conn.execute("VACUUM")
+        except sqlite3.Error:
+            pass  # another scan is using it: next time
 
     def get(self, key: str) -> Optional[Any]:
         with self._lock:

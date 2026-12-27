@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -101,7 +102,7 @@ def auto_label(repo: str, cards: List[Dict[str, Any]], cache) -> List[Dict[str, 
     return labels
 
 
-def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Dict[str, Any]:
+def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4) -> Dict[str, Any]:
     from app.agents.conductor import run_pipeline
     from app.agents.scout.fetcher import HttpCache
     from app.agents.store import AgentStore
@@ -114,22 +115,20 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Di
     cache_db = OUT / "cache.db"
     results, new_labels = [], []
     try:
-        for r in repos:
+        def one(r: Dict[str, Any]) -> Dict[str, Any]:
             name = r["repo"].split("/")[-1]
             dest = tmp / name
             row: Dict[str, Any] = {"repo": r["repo"], "commit": r["commit"], "ecosystem": r["ecosystem"]}
             t0 = time.perf_counter()
             if not fetch_repo(r["repo"], r["commit"], dest):
                 row["error"] = "could not fetch"
-                results.append(row)
-                continue
+                return row
             agents_db = tmp / f"{name}.agents.db"
             try:
                 res = run_pipeline(dest, name, cache_path=cache_db, agents_db_path=agents_db, use_network=network, trigger="bench")
             except Exception as exc:  # one repo must not stop the benchmark
                 row["error"] = f"{type(exc).__name__}: {exc}"[:200]
-                results.append(row)
-                continue
+                return row
             try:
                 store = AgentStore(agents_db)
                 cards = [c for c in store.open_cards(name) if c.get("kind") != "match"]
@@ -150,12 +149,12 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Di
                 if do_label:
                     cache = HttpCache(cache_db)
                     try:
-                        new_labels += auto_label(r["repo"], sec, cache)
+                        new_labels.extend(auto_label(r["repo"], sec, cache))
                     finally:
                         cache.close()
                 if prove_n:
                     from app.agents.daily import attach_patch
-                    from app.agents.prover import prove_fix
+                    from app.agents.proof import prove
 
                     for c in sec:  # the same step the app runs, so the same cards are fixable
                         if not c.get("patch"):
@@ -164,19 +163,25 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int) -> Di
                     row["fixable"] = sum(1 for c in sec if c.get("patch"))
                     for c in [c for c in sec if c.get("patch")][:prove_n]:
                         try:
-                            p = prove_fix(dest, c)
+                            p = prove(dest, c)
                         except Exception as exc:  # a failed proof must not lose the repo's scan
                             p = {"verdict": "Review needed", "reason": f"{type(exc).__name__}"}
                         row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
-                                              "seconds": p.get("seconds")})
+                                              "seconds": p.get("seconds"), "tries": len(p.get("tries") or []), "uses": (p.get("uses") or {}).get("checked"),
+                                              "touched": p.get("touched"), "witness": p.get("witness"), "doubts": [d["text"] for d in p.get("sceptic") or [] if not d["held"]]})
             except Exception as exc:  # a scoring problem on one repo is reported, not fatal
                 row["error"] = f"scoring failed: {type(exc).__name__}: {exc}"[:200]
-            results.append(row)
+            finally:
+                shutil.rmtree(dest, ignore_errors=True)
             if "error" in row:
                 print(f"{r['repo']}: {row['error']}", flush=True)
-                continue
+                return row
             print(f"{r['repo']}: {row.get('security', 0)} security findings, {row.get('fix_now', 0)} fix now, "
                   f"{row.get('dev_only', 0)} build-only, {row.get('seconds')} s", flush=True)
+            return row
+
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+            results = list(ex.map(one, repos))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     (OUT / "results.jsonl").write_text("\n".join(json.dumps(x) for x in results) + "\n")
@@ -254,7 +259,7 @@ def write_report(s: Dict[str, Any], network: bool) -> None:
              f"- Security findings: {s['security_findings']}; marked urgent (fix now or fix soon): {s['urgent_findings']}.",
              f"- Of all security findings, {pct(s['build_only_share'])} were moved out of the urgent list because HERMES judged that they only affect build or test tools (a person has not confirmed this yet).",
              f"- Function-level check: the vulnerable function was called in {s['reach']['called']} findings, never called in "
-             f"{s['reach']['not_called']} (lowered one level), and could not be decided in {s['reach']['unknown']}.",
+             f"{s['reach']['not_called']} (this alone never lowers the urgency), and could not be decided in {s['reach']['unknown']}.",
              f"- Accuracy of urgent findings (share that are real problems for the exact version used): {pct(s['urgent_precision'])}, "
              f"based on {s['urgent_labelled']} checked findings ({s['human_labelled']} checked by a person; the rest re-checked automatically against OSV version ranges).",
              f"- Fix tests: {s['proofs']['Safe to merge']} safe to merge, {s['proofs']['Review needed']} need review, {s['proofs']['Breaks tests']} break tests "
@@ -280,6 +285,7 @@ if __name__ == "__main__":
     ap.add_argument("--offline", action="store_true", help="no network (structure check only; numbers will be empty)")
     ap.add_argument("--auto-label", action="store_true")
     ap.add_argument("--prove", type=int, default=0)
+    ap.add_argument("--workers", type=int, default=4, help="repositories scanned side by side")
     ap.add_argument("--report", action="store_true", help="only rewrite docs/BENCHMARK.md from the last run")
     a = ap.parse_args()
-    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove), indent=2))
+    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers), indent=2))

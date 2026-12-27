@@ -3,6 +3,7 @@
  * Architecture: Modular ES Modules + Hash Deep-Linking Router + Observability Store.
  */
 
+import { renderMissionsView } from './views/missions.js';
 import './styles/index.css';
 import { api } from './api/endpoints.js';
 import { getApiBaseUrl } from './api/client.js';
@@ -135,6 +136,7 @@ function setupRoutes() {
     .on('health', (route) => loadView('health', renderHealthView, route.params))
     .on('radar', (route) => loadView('radar', renderRadarView, route.params))
     .on('ask', (route) => loadView('ask', renderAskView, route.params))
+    .on('missions', (route) => loadView('missions', renderMissionsView, route.params))
     .on('agents', (route) => loadView('agents', renderAgentsView, route.params))
     .on('*', () => router.navigate('today'));
 }

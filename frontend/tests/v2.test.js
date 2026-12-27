@@ -88,11 +88,11 @@ test('chart block has an accessible summary and a table fallback; gantt renderer
   assert.equal(typeof opt.series[0].renderItem, 'function');
 });
 
-test('six-entry menu: every page has a home, icons render, the right entry is active', async () => {
+test('four-entry menu plus Labs: every page has a home, icons render, the right entry is active', async () => {
   const { MENU } = await import('../src/components/shell.js');
   const html = renderShell({ view: 'brief', connectionStatus: 'healthy' });
-  assert.equal(MENU.length, 6);
-  assert.deepEqual(MENU.map((m) => m.label), ['Today', 'Projects', 'Ask', 'Radar', 'Activity', 'Tech news']);
+  assert.equal(MENU.filter((m) => !m.lab).length, 4);
+  assert.deepEqual(MENU.map((m) => m.label), ['Today', 'Projects', 'Ask', 'Activity', 'Labs']);
   for (const m of MENU) assert.ok(html.includes(`href="${m.href}"`) && getIcon(m.icon).startsWith('<svg'));
   for (const item of [...NAV_ITEMS, ...V2_NAV_ITEMS]) assert.ok(MENU.some((m) => m.members.some(([id]) => id === item.id)), item.id);
   assert.ok(/data-nav-id="brief"[^>]*aria-current="page"/.test(html));

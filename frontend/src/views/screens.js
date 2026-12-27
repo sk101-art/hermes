@@ -57,7 +57,7 @@ export function renderWall(tiles) {
 const BRANCH = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="5" cy="4" r="2.4"/><circle cx="5" cy="16" r="2.4"/><circle cx="15" cy="16" r="2.4"/><path d="M5 6.5v7M15 13.5V8a4 4 0 0 0-4-4H9"/></svg>';
 const URGENCY = { critical: 'Fix now', high: 'Fix soon', plan: 'Plan it', fyi: 'Can wait' };
 export function urgencyWord(c) { return c.exposure === 'dev' ? 'Can wait' : (URGENCY[c.severity] || 'Plan it'); }
-export function fixTitle(c) { return c.patch && c.patch.package ? `Update ${c.patch.package} to ${c.patch.version}` : (c.headline || 'Look at this'); }
+export function fixTitle(c) { if (c.patch && ensureArray(c.patch.packages).length) return `Move ${c.patch.packages.length} packages to safe versions`; return c.patch && c.patch.package ? `Update ${c.patch.package} to ${c.patch.version}` : (c.headline || 'Look at this'); }
 const isNow = (c) => c.exposure !== 'dev' && ['critical', 'high'].includes(c.severity);
 
 export function renderFixRow(c, { project = true } = {}) {
@@ -111,7 +111,7 @@ export const PROJECT_TABS = [
 /** The finding that decided the verdict (falls back to the most urgent one in the running app). */
 export function leadCard(cards) {
   const live = ensureArray(cards).filter((c) => c.kind !== 'match' && c.exposure !== 'dev');
-  const missed = (c) => ((c.facts || {}).call_check || {}).outcome === 'not_called';
+  const missed = (c) => ((c.facts || {}).call_check || {}).outcome === 'not_called' && Boolean(((c.proof || {}).witness || {}).agrees) && !(c.proof || {}).stale;
   return live.find((c) => isNow(c) && !missed(c)) || live[0] || null;
 }
 
@@ -153,6 +153,7 @@ export function checkRows(card, job = null) {
   const hasBuild = Boolean((p.commands || {}).build);
   const none = a.passed === null || a.passed === undefined;
   const tests = !inst ? { state: 'wait', word: 'Not reached' }
+    : !none && !a.passed && !a.failed ? { state: 'wait', word: 'No test ran, so nothing is proved' }
     : none ? { state: 'wait', word: (p.commands || {}).test ? 'Result could not be read' : 'This project has no tests' }
       : p.verdict === 'Breaks tests' ? { state: 'fail', word: a.failed ? `${a.failed} now fail${a.failed === 1 ? 's' : ''}` : 'Fewer pass than before' }
         : a.failed ? { state: 'wait', word: `${a.failed} already failed before` }
@@ -161,26 +162,34 @@ export function checkRows(card, job = null) {
     { name: names[0], state: inst ? 'pass' : 'fail', word: inst ? 'Passed' : 'Failed' },
     { name: names[1], ...(!inst ? { state: 'wait', word: 'Not reached' } : !hasBuild ? { state: 'wait', word: 'No build step' } : p.build_after === 'failed' && p.build_before === 'failed' ? { state: 'wait', word: 'Already failed before' } : p.build_after === 'failed' ? { state: 'fail', word: 'Failed' } : { state: 'pass', word: 'Passed' }) },
     { name: names[2], ...tests },
-    { name: names[3], state: inst ? 'pass' : 'wait', word: inst ? `Yes, ${p.version || (card.patch || {}).version || ''}` : 'Not reached' },
+    { name: names[3], state: inst ? 'pass' : 'wait', word: inst ? ensureArray(p.packages).length ? `Yes, all ${p.packages.length}` : `Yes, ${p.installed || p.version || (card.patch || {}).version || ''}` : 'Not reached' },
   ];
 }
 
 /** Pure: the part of the fix box that changes while a test runs. One main button, always the next step. */
+/** "Breaks tests" is the stored word; a project without tests can break too, so people read this one. */
+export function verdictWord(v) { return v === 'Breaks tests' ? 'Breaks your code' : v; }
+
 export function renderFixLive(card, job = null) {
   const p = (job && job.result) || card.proof || null;
   const busy = Boolean(job && job.state === 'running');
   const tick = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.4l2.6 2.6L10 3.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
   const rows = checkRows(card, job).map((r) => `<li class="ck-${r.state}"><span class="ck-dot">${tick}</span><span class="ck-name">${r.name}</span><span class="ck-word">${escapeHtml(r.word)}</span></li>`).join('');
-  const branch = !busy && p && p.ok && p.verdict !== 'Breaks tests';
+  const old = !busy && p && p.stale;
+  const branch = !busy && !old && p && p.ok && p.verdict !== 'Breaks tests';
   const main = busy ? '<button type="button" class="btn btn-primary btn-big" disabled>Testing in a private copy</button>'
     : branch ? '<button type="button" class="btn btn-primary btn-big" data-act="branch">Create fix branch</button>'
       : `<button type="button" class="btn btn-primary btn-big" data-act="test">${p ? 'Test the fix again' : 'Test this fix'}</button>`;
   const note = busy ? `${job.stage || 'Starting'}. Your folder is not touched.`
-    : p ? `${p.verdict}. ${p.reason || ''}` : 'Runs in a private copy with no keys. Your folder is never touched.';
+    : old ? 'Your code changed after this test, so the result no longer counts. Test it again.'
+      : p ? `${verdictWord(p.verdict)}. ${p.reason || ''}` : 'Runs in a private copy with no keys. Your folder is never touched.';
   return `<ul class="ck" aria-live="polite">${rows}</ul><div class="fixc-f">${main}
     <p class="fixc-note" role="status">${escapeHtml(note)}</p>
     <div class="fixc-more">${branch ? '<button type="button" class="lnk" data-act="test">Test again</button>' : busy ? '' : '<button type="button" class="lnk" data-act="branch">Create the branch without testing</button>'}
       <button type="button" class="lnk" data-act="copy">Copy the command</button><button type="button" class="lnk" data-act="dismiss">Dismiss</button></div>
+    ${busy && ensureArray(job.steps).length ? renderThinking(job.steps) : ''}
+    ${!busy && p && ensureArray(p.steps).length ? renderThinking(p.steps, { done: true, seconds: p.seconds, verb: 'Tested in' }) : ''}
+    ${!busy && (job || {}).mission_id ? `<a class="lnk" href="#/missions?id=${encodeURIComponent(job.mission_id)}">See everything it checked</a>` : ''}
     ${!busy && p && p.log_tail ? `<details class="v2-proof"><summary>See the test output</summary><pre class="v2-log">${escapeHtml(p.log_tail)}</pre></details>` : ''}</div>`;
 }
 
@@ -201,7 +210,7 @@ export function renderFixCard(c) {
   }
   return `<section class="fixc" aria-label="The fix" data-card="${escapeHtml(c.id)}">
     <div class="fixc-h"><h2>${ch ? 'The fix is one line' : escapeHtml(fixTitle(c))}</h2><span class="mono">${escapeHtml(ch ? `${ch.file}, line ${ch.line}` : (c.patch.file || ''))}</span></div>
-    ${ch ? renderDiff(ch) : `<p class="fixc-cmd">${escapeHtml(c.do_this || '')}</p>`}
+    ${ch ? renderDiff(ch) : `<p class="fixc-cmd">${escapeHtml(cap(String(c.do_this || '').replace(/`/g, '')))}</p>`}
     <div class="fixc-live">${renderFixLive(c)}</div></section>`;
 }
 
@@ -236,18 +245,18 @@ export function answerWord(question, a) {
  * Pure: how HERMES got to an answer. Open and moving while it works, one closed line when it is done.
  * steps: [{title, lines, code}] from the server; `shown` of them are on screen, the last one is in progress unless done.
  */
-export function renderThinking(steps, { done = false, seconds = null, shown = Infinity, open = null } = {}) {
+export function renderThinking(steps, { done = false, seconds = null, shown = Infinity, open = null, verb = 'Thought for', expand = false } = {}) {
   const all = ensureArray(steps);
   const list = all.slice(0, shown);
   if (!list.length) return '';
   const last = list.length - 1;
-  const took = seconds === null || seconds === undefined ? 'How I got there' : `Thought for ${Number(seconds) < 10 ? Number(seconds).toFixed(1) : Math.round(seconds)} s`;
+  const took = seconds === null || seconds === undefined ? 'How I got there' : `${verb} ${Number(seconds) < 10 ? Number(seconds).toFixed(1) : Math.round(seconds)} s`;
   return `<details class="tk${done ? ' is-done' : ''}"${(open === null ? !done : open) ? ' open' : ''}>
     <summary>${hMark(!done)}<span class="tk-now">${escapeHtml(done ? took : list[last].title)}</span><span class="tk-n">${done ? `${list.length} steps` : ''}</span></summary>
     <ol>${list.map((s, i) => {
       const now = !done && i === last;
       const lines = ensureArray(s.lines);
-      return `<li class="${now ? 'is-now' : ''}">${lines.length ? `<details${done ? '' : ' open'}><summary>${escapeHtml(s.title)}</summary><ul${s.code ? ' class="mono"' : ''}>${lines.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details>` : `<span class="tk-t">${escapeHtml(s.title)}</span>`}</li>`;
+      return `<li class="${now ? 'is-now' : s.state === 'bad' ? 'is-bad' : s.state === 'skip' || s.state === 'warn' ? 'is-soft' : ''}">${lines.length ? `<details${done && !expand ? '' : ' open'}><summary>${escapeHtml(s.title)}</summary><ul${s.code ? ' class="mono"' : ''}>${lines.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details>` : `<span class="tk-t">${escapeHtml(s.title)}</span>`}</li>`;
     }).join('')}</ol></details>`;
 }
 

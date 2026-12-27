@@ -18,7 +18,8 @@ export const VIEW_TITLES = Object.freeze({
   health: "Project Health",
   radar: "Radar",
   ask: "Ask HERMES",
-  agents: "Agent Trace",
+  agents: "Activity",
+  missions: "Fix tests",
 });
 
 let announcementQueue = Promise.resolve();

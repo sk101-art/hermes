@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.agents.scout.lockfiles import read_js_lock, read_python_lock
 from app.agents.cartographer.models import (
     CapabilityItem,
     Component,
@@ -70,6 +71,57 @@ def _installed_pypi_version(pkg: str) -> Optional[str]:
     return None
 
 
+def _own_env_version(folder: Path, pkg: str) -> Optional[str]:
+    """The version in the project's own virtual environment, when it has one."""
+    want = re.sub(r"[-_.]+", "-", pkg).lower()
+    for env in (".venv", "venv", "env"):
+        for info in [*(folder / env).glob("lib/python*/site-packages/*.dist-info"), *(folder / env).glob("Lib/site-packages/*.dist-info")]:
+            n, _, v = info.name[: -len(".dist-info")].rpartition("-")
+            if re.sub(r"[-_.]+", "-", n).lower() == want:
+                return v
+    return None
+
+
+def _parse_pyproject(path: Path, rel: str) -> List[Dependency]:
+    """[project] and [tool.poetry] package lists; test and dev groups are marked as such."""
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib  # type: ignore[no-redef]
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    found: List[Tuple[str, bool]] = []
+    proj = data.get("project") or {}
+    found += [(str(x), False) for x in proj.get("dependencies") or []]
+    for grp, items in (proj.get("optional-dependencies") or {}).items():
+        found += [(str(x), bool(re.search(r"dev|test|lint|doc|type", grp, re.I))) for x in items or []]
+    for items in (data.get("dependency-groups") or {}).values():
+        found += [(x, True) for x in items or [] if isinstance(x, str)]
+    poetry = (data.get("tool") or {}).get("poetry") or {}
+    groups = [(poetry.get("dependencies") or {}, False), (poetry.get("dev-dependencies") or {}, True)]
+    groups += [((g or {}).get("dependencies") or {}, not re.fullmatch(r"main", n)) for n, g in (poetry.get("group") or {}).items()]
+    for table, dev in groups:
+        for n, spec in table.items():
+            v = spec.get("version", "") if isinstance(spec, dict) else str(spec)
+            if n.lower() != "python":
+                found.append((n + (re.sub(r"^[\^~]", ">=", v) if re.match(r"^[\^~<>=]", v) else f"=={v}" if re.match(r"^\d", v) else ""), dev))
+    out: Dict[str, Dependency] = {}
+    for raw, dev in found:
+        m = _REQ_RE.match(raw)
+        if not m:
+            continue
+        name, op, ver = m.group(1).lower(), m.group(2) or "", m.group(3) or ""
+        spec = f"{op}{ver}" if op else None
+        locked = ver if op == "==" else None
+        have = None if locked else _own_env_version(path.parent, name)
+        if name not in out:
+            out[name] = Dependency(name=name, ecosystem="pypi", declared_spec=spec, floor_version=_extract_floor(spec), locked_version=locked, installed_version=have,
+                                   version_source="locked" if locked else "installed" if have else "floor-only", manifest_file=rel, dev=dev)
+    return list(out.values())
+
+
 def _parse_requirements(path: Path, rel: str) -> List[Dependency]:
     deps: List[Dependency] = []
     seen = set()
@@ -87,7 +139,7 @@ def _parse_requirements(path: Path, rel: str) -> List[Dependency]:
         op, ver = m.group(2) or "", m.group(3) or ""
         spec = f"{op}{ver}" if op or ver else None
         locked = ver if op == "==" and ver else None
-        installed = None if locked else _installed_pypi_version(name)
+        installed = None if locked else (_own_env_version(path.parent, name) or _installed_pypi_version(name))
         source = "locked" if locked else ("installed" if installed else "floor-only")
         deps.append(Dependency(
             name=name, ecosystem="pypi", declared_spec=spec,
@@ -834,6 +886,7 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
     manifests: List[str] = []
     submap: Dict[str, SubProject] = {}
     npm_locks: Dict[str, Dict[str, str]] = {}
+    py_locks: Dict[str, Tuple[str, Dict[str, Tuple[str, List[str]]]]] = {}
     modules: List[ModuleSummary] = []
     mod_imports: List[Tuple[str, str, int]] = []
     code_hints: Dict[str, str] = {}
@@ -889,8 +942,22 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
             elif low == "pyproject.toml":
                 manifests.append(rel)
                 hasher.update(p.read_bytes())
-                _sub(parent_rel).manifests.append(rel)
+                sp = _sub(parent_rel)
+                sp.manifests.append(rel)
+                have = {d.name for d in sp.dependencies}
+                sp.dependencies.extend(d for d in _parse_pyproject(p, rel) if d.name not in have)
                 _add_stack("python")
+            elif low in ("poetry.lock", "uv.lock"):
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                py_locks[parent_rel] = (rel, read_python_lock(p))
+            elif low in ("yarn.lock", "pnpm-lock.yaml"):
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                try:
+                    npm_locks.setdefault(parent_rel, {k.split("node_modules/", 1)[1]: m["version"] for k, m in read_js_lock(p).items() if k.count("node_modules/") == 1})
+                except Exception:  # a broken lockfile must not stop the scan
+                    unknowns.append(f"`{rel}` could not be read.")
             elif low == "pom.xml":
                 manifests.append(rel)
                 hasher.update(p.read_bytes())
@@ -933,8 +1000,24 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
                 if low in ("main.py", "server.py", "runner.py", "app.py", "cli.py"):
                     entrypoints.append(rel)
 
+    indirect: List[Dependency] = []
+    for parent_rel, (lock_rel, vers) in py_locks.items():
+        sp = submap.get(parent_rel)
+        direct = {re.sub(r"[-_.]+", "-", d.name).lower(): d for d in (sp.dependencies if sp else []) if d.ecosystem == "pypi"}
+        app_side, todo = set(), [n for n, d in direct.items() if not d.dev]
+        while todo:  # everything the app's own packages bring in; the rest belongs to tests and tools
+            n = todo.pop()
+            if n not in app_side and n in vers:
+                app_side.add(n)
+                todo += vers[n][1]
+        for n, (v, _needs) in vers.items():
+            if n in direct:
+                direct[n].locked_version, direct[n].version_source = v, "locked"
+            elif not (sp and n == re.sub(r"[-_.]+", "-", sp.name).lower()):
+                indirect.append(Dependency(name=n, ecosystem="pypi", locked_version=v, version_source="locked", manifest_file=lock_rel, dev=bool(direct) and n not in app_side))
+
     for parent_rel, sp in submap.items():
-        lock = npm_locks.get(parent_rel, {})
+        lock = npm_locks.get(parent_rel, {}) or npm_locks.get(".", {})
         for d in sp.dependencies:
             if d.ecosystem == "npm" and d.name in lock:
                 d.locked_version = lock[d.name]
@@ -1039,14 +1122,14 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
     floor_only = sum(1 for d in main_deps if d.version_source == "floor-only")
     if floor_only:
         unknowns.append(f"{floor_only} main dependencies have only a declared floor (no lockfile and not installed in active interpreter).")
-    if not any("package-lock.json" in m for m in manifests) and "node" in stack:
-        unknowns.append("No npm package-lock.json found; npm versions rely on node_modules or declared floors.")
+    if not any(m.endswith(("package-lock.json", "yarn.lock", "pnpm-lock.yaml")) for m in manifests) and "node" in stack:
+        unknowns.append("No JavaScript lockfile found; npm versions rely on node_modules or declared floors.")
     if not unknowns:
         unknowns.append("Deterministic summary/capabilities only; enable an LLM key in P3 for evidence-cited synthesis.")
 
     mermaid = _build_data_flow_mermaid(name, components, edges)
     return ProjectDossier(
-        project_name=name, root_path=str(root), repo_hash=hasher.hexdigest()[:16],
+        project_name=name, root_path=str(root), indirect=indirect, repo_hash=hasher.hexdigest()[:16],
         status="ok" if manifests or modules else "partial",
         failure_reason=None if (manifests or modules) else "No supported manifests or Python source files found.",
         summary=summary, stack=stack, components=components, capabilities=caps, edges=edges,

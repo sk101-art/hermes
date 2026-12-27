@@ -4,6 +4,7 @@
  * Every card follows the contract: severity word, your project, found, why it
  * matters, do this, evidence, effort. No naked percentages anywhere.
  */
+import { bindInstallForm, renderInstallForm, bindLevels, bindMissionActions, followWork, renderLevel, renderReady, renderSceptic } from './missions.js';
 import { api } from '../api/endpoints.js';
 import { ensureSessionToken } from '../api/client.js';
 import { renderLoadingState, renderErrorState, renderOfflineState } from '../components/ui-states.js';
@@ -55,7 +56,8 @@ export function proofSteps(c) {
     const path = ensureArray(f.reach_path).filter((x) => x !== 'module top level');
     steps.push(`Read your code${rc.method === 'python-ast' ? ' line by line' : ''}: it calls the vulnerable function${fnName ? ` (${fnName})` : ''}${path.length ? `, and a user can reach it through ${path.join(' → ')}` : ''}.`);
   } else if (rc.outcome === 'not_called') {
-    steps.push(`Read every file that loads it: none call the vulnerable function${fnName ? ` (${fnName})` : ''}, so the urgency was lowered one level.`);
+    const sure = Boolean(((c.proof || {}).witness || {}).agrees) && !(c.proof || {}).stale;
+    steps.push(`Read every file that loads it: none call the vulnerable function${fnName ? ` (${fnName})` : ''}. ${sure ? 'A test run watched the package and never saw it run either, so this is less urgent.' : 'That alone is not proof, so the urgency stays.'}`);
   } else if (rc.outcome === 'unknown') {
     steps.push(`Tried to check whether your code calls the vulnerable function, but could not be sure: ${rc.why || 'the code looks names up dynamically'}.`);
   }
@@ -293,7 +295,8 @@ function goLive(container, rerender) {
         let e = {};
         try { e = JSON.parse(ev.data); } catch { /* ignore */ }
         refreshChip();
-        if (['change_seen', 'early_cutoff', 'proof'].includes(e.kind)) return;  // nothing visible changed
+        if (e.kind === 'ready' && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(`A fix is ready in ${e.project}`, { body: e.message });
+        if (['change_seen', 'early_cutoff', 'proof', 'mission', 'level', 'memory'].includes(e.kind)) return;  // nothing visible changed
         clearTimeout(pendingRender);
         pendingRender = setTimeout(() => {
           if (!stillHere()) { stop(); return; }
@@ -321,10 +324,11 @@ function failState(err) {
 }
 
 /** Pure: everything under the headline on Today. */
-export function renderTodayBody(brief, tiles, history) {
+export function renderTodayBody(brief, tiles, history, work = null) {
   const open = [...ensureArray(brief && brief.do_today), ...ensureArray(brief && brief.worth_knowing)];
-  return `${renderWall(tiles)}
-    <div class="td-two"><section aria-labelledby="td-fix"><h2 id="td-fix" class="h-sec">Fixes waiting for you</h2>${renderFixList(open)}</section>
+  const ready = ensureArray(work && work.ready);
+  return `${renderReady(ready)}${renderWall(tiles)}<div id="td-now"></div>
+    <div class="td-two"><section aria-labelledby="td-fix"><h2 id="td-fix" class="h-sec">Fixes waiting for you</h2>${renderFixList(open.filter((c) => !ready.some((m) => m.card_id === c.id)))}</section>
     <section aria-labelledby="td-hist"><h2 id="td-hist" class="h-sec">Last three weeks</h2>${renderHistory(history)}</section></div>
     ${renderRunStrip(brief && brief.run)}`;
 }
@@ -337,14 +341,15 @@ export async function renderBriefView(container, store) {
   const reload = () => renderBriefView(container, store);
   const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
   const stopLive = goLive(container, reload);
-  container._viewCleanup = () => { stopSync(); stopLive(); };
+  let stopWork = () => {};
+  container._viewCleanup = () => { stopSync(); stopLive(); stopWork(); };
   container.querySelector('#td-ask').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const q = container.querySelector('#td-q').value.trim() || 'What should I fix first?';
     location.hash = `#/ask?q=${encodeURIComponent(q)}`;
   });
   try {
-    const [b, pr, hist] = await Promise.all([api.getBriefToday(), api.getV2Projects(), api.getHistory(21).catch(() => null)]);
+    const [b, pr, hist, work] = await Promise.all([api.getBriefToday(), api.getV2Projects(), api.getHistory(21).catch(() => null), api.getMissions().catch(() => null)]);
     store.setConnection('healthy');
     const region = container.querySelector('#v2-region');
     const tiles = ensureArray(pr.projects);
@@ -356,7 +361,9 @@ export async function renderBriefView(container, store) {
     }
     container.querySelector('h1').textContent = todayHeadline(tiles);
     if (tiles[0]) container.querySelector('#td-q').placeholder = `Is ${tiles[0].project} safe to deploy?`;
-    region.innerHTML = `<div class="v2-view td">${renderTodayBody(b, tiles, hist)}</div>`;
+    region.innerHTML = `<div class="v2-view td">${renderTodayBody(b, tiles, hist, work)}</div>`;
+    bindMissionActions(region);
+    stopWork = followWork(region.querySelector('#td-now'), { onFinish: reload });
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
   }
@@ -506,6 +513,7 @@ function bindFixBox(root, card, reload) {
   const live = box.querySelector('.fixc-live');
   let job = null;
   const draw = () => { if (live) live.innerHTML = renderFixLive(card, job); };
+  let seen = '';
   const follow = async () => {
     while (job && job.state === 'running') {
       await new Promise((ok) => setTimeout(ok, 1500));
@@ -513,11 +521,13 @@ function bindFixBox(root, card, reload) {
       const was = job.stage;
       job = await api.getProof(card.id);
       if (job.stage !== was || job.state !== 'running') draw();
+      else if (JSON.stringify(job.steps || []) !== seen) draw();
+      seen = JSON.stringify(job.steps || []);
     }
     if (job && job.result) card.proof = job.result;
   };
   // A test keeps running when the page is redrawn or reloaded, so pick it up where it is.
-  if (live) api.getProof(card.id).then((j) => { if (j && j.state === 'running' && !job) { job = j; draw(); follow().catch(() => {}); } }).catch(() => {});
+  if (live) api.getProof(card.id).then((j) => { if (j && j.state === 'done' && j.steps && j.steps.length && !job && card.proof && !card.proof.stale) { job = j; draw(); } else if (j && j.state === 'running' && !job) { job = j; draw(); follow().catch(() => {}); } }).catch(() => {});
   const say = (t) => { const n = box.querySelector('.fixc-note'); if (n) n.textContent = t; };
   box.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-act]');
@@ -566,20 +576,33 @@ async function renderProjectPage(container, store, params) {
   const pid = p.project_id;
   const sect = (key, html) => `<div class="pj-body" data-pane="${key}"${key === tab ? '' : ' hidden'}>${html}</div>`;
   container.innerHTML = `<div class="v2-view pj${tab === 'fixes' ? '' : ' is-slim'}"><div id="pj-hero">${renderHero(p, name, tab)}</div>
-    ${sect('fixes', renderFixesTab(p.cards, p.deploy))}
+    ${sect('fixes', `${renderFixesTab(p.cards, p.deploy)}
+      <div class="td-two"><section><h2 class="h-sec">What the Sceptic asked</h2><p class="v2-muted">Its only job is to prove HERMES wrong about this project.</p>${renderSceptic(p.sceptic, { empty: 'It has not looked at this project yet. It runs after the next check.' })}</section>
+      <section><h2 class="h-sec">How far may HERMES go here?</h2>${renderLevel(name, p.level || 'watch')}</section></div>`)}
     ${sect('about', `${renderDossier(p.dossier)}
       <section><h2 class="h-sec">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>
       ${pid ? `<section><h2 class="h-sec">News about the tools it uses</h2><div id="v2-news" aria-live="polite"><p class="v2-muted">Loading…</p></div></section>
       <p><a href="#/projects/${encodeURIComponent(pid)}">Folder, scans and settings</a></p>` : ''}`)}
-    ${sect('packages', `<section class="v2-upgrade"><h2 class="h-sec">What happens if I update a package?</h2>
+    ${sect('packages', `${renderInstallForm()}<section class="v2-upgrade"><h2 class="h-sec">What happens if I update a package?</h2>
         <label for="v2-up-pkg">Package</label><select id="v2-up-pkg"><option value="">Choose one…</option>${deps.map((d) => `<option>${escapeHtml(d)}</option>`).join('')}</select>
         <div id="v2-up-out" aria-live="polite"></div></section>
       <section class="v2-grid2">${chartBlock(charts[`${name}:deps`], { height: 420 })}${chartBlock(charts[`${name}:advisories`])}</section>
       ${chartBlock(charts[`${name}:freshness`], { height: 380 })}`)}
     ${sect('history', `<section><h2 class="h-sec">Last three weeks</h2>${renderHistory(hist, { only: name, big: true })}</section>
-      <section><h2 class="h-sec">When the verdict changed</h2>${renderChanges(hist, name)}</section>`)}</div>`;
+      <section><h2 class="h-sec">When the verdict changed</h2>${renderChanges(hist, name)}</section>
+      <section><h2 class="h-sec">Take the results with you</h2><p class="v2-muted">Two standard files other security tools can read.</p><p class="xp"><a class="btn btn-secondary" data-export="sarif" href="#">Findings (SARIF)</a> <a class="btn btn-secondary" data-export="openvex" href="#">Which flaws affect you (OpenVEX)</a></p></section>`)}</div>`;
   const root = container.querySelector('.pj');
-  bindCardActions(root, reload);
+  bindCardActions(root, reload); bindLevels(root); bindInstallForm(root, name);
+  root.addEventListener('click', async (ev) => {
+    const x = ev.target.closest('[data-export]');
+    if (!x) return;
+    ev.preventDefault();
+    try {
+      const kind = x.getAttribute('data-export'); const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(await api.exportProject(name, kind), null, 2)], { type: 'application/json' }));
+      a.download = `${name}.${kind}.json`; a.click(); URL.revokeObjectURL(a.href);
+    } catch { x.textContent = 'Could not make the file. Try again.'; }
+  });
   const paint = () => bindFixBox(root.querySelector('#pj-hero'), leadCard(p.cards), reload);
   paint();
   let drawn = false;

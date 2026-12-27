@@ -16,7 +16,8 @@ def test_deploy_rule():
     assert deploy_status([_c("a", "critical", call="called")])["word"] == "Fix before deploy"
     assert "api.py:6" in deploy_status([_c("a", "critical", call="called")])["reason"]
     assert deploy_status([_c("a", "high", call="unknown")])["word"] == "Fix before deploy"
-    assert deploy_status([_c("a", "high", call="not_called")])["word"] == "Caution"
+    assert deploy_status([_c("a", "high", call="not_called")])["word"] == "Fix before deploy"  # one witness is not enough
+    assert deploy_status([_c("a", "high", call="not_called")], {"a": {"witness": {"agrees": True}}})["word"] == "Caution"
     assert deploy_status([_c("a", "critical", exp="dev")])["word"] == "Safe to deploy"  # build tools never block
     assert deploy_status([_c("a", "plan")])["word"] == "Caution"
     assert deploy_status([_c("a", "fyi")])["word"] == "Safe to deploy"

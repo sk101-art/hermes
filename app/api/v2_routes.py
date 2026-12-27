@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -247,7 +248,9 @@ def v2_project(name: str):
             pid = r[0] if r else None
         except Exception:
             pid = None
-        return {"deploy": project_status(store, name), "project_id": pid, "dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
+        from app.agents.status import doubts_for
+
+        return {"deploy": project_status(store, name), "sceptic": doubts_for(store, name), "level": _level(store, name), "project_id": pid, "dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
                 "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:
@@ -491,7 +494,14 @@ def approve_action(card_id: str, request: Request):
         if not root:
             raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
         proof = _load_proof(store, card)
+        if proof and proof.get("code_key"):
+            from app.agents.missions import code_key
+
+            if code_key(root) != proof["code_key"]:
+                proof = None if (card.get("patch") or {}).get("type") != "npm-audit-fix" else {**proof, "tested_files": []}
         res = create_fix_branch(root, card, proof=proof)
+        if res.get("ok") and proof is None:
+            res["note"] = "local branch only; nothing was pushed. Your code changed since the last test, so this fix is not tested."  if _load_proof(store, card) else res.get("note")
         store.record_approval(card_id, card["project"], "created" if res.get("ok") else "failed",
                               res.get("branch"), res.get("error") or res.get("note") or "")
         if res.get("ok"):
@@ -529,74 +539,235 @@ def code_version():
     return {"version": CODE_VERSION}
 
 
-_PROOFS: Dict[str, Dict[str, Any]] = {}
-_PROOF_LOCK = threading.Lock()
-
-
 def _load_proof(store, card: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    f = store.get_fact(card["project"], f"proof:{card['id']}")
-    try:
-        return json.loads(f["note"]) if f.get("note") else None
-    except ValueError:
-        return None
+    from app.agents.status import proof_for
+
+    return proof_for(store, card)
+
+
+def _projects() -> List[Any]:
+    from app.agents.daily import list_projects
+
+    return list_projects(_paths()["db"])
+
+
+def _card_and_root(store, card_id: str):
+    card = store.get_card(card_id)
+    if not card:
+        raise HTTPException(status_code=404, detail="card not found")
+    if not card.get("patch"):
+        raise HTTPException(status_code=422, detail="This card has no automatic fix to test.")
+    root = dict(_projects()).get(card["project"])
+    if not root:
+        raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
+    return card, root
+
+
+def _job(m: Dict[str, Any]) -> Dict[str, Any]:
+    """A mission in the shape the fix-test button reads."""
+    done = m["state"] not in ("queued", "running")
+    now = next((s for s in reversed(m["steps"]) if s["state"] == "now"), None)
+    stage = "Finished" if done else "Waiting for another test to finish" if m["state"] == "queued" else (now["lines"][-1] if now and now["lines"] else now["title"] if now else "Starting")
+    return {"card_id": m["card_id"], "mission_id": m["id"], "state": "done" if done else "running", "stage": stage, "steps": m["steps"],
+            "result": ({**m["result"], "steps": m["steps"]} if m["result"] else {"ok": False, "verdict": "Review needed", "reason": m["reason"]}) if done else None}
 
 
 @router.post("/actions/{card_id}/prove", summary="Test the card's fix in a private copy of the project (never touches your folder)")
 def prove_action(card_id: str, request: Request):
     require_loopback(request)
     require_client_header(request)
-    from app.agents.daily import list_projects
-    from app.agents.prover import prove_fix
+    from app.agents import missions as ms
 
     store = _store()
     try:
-        card = store.get_card(card_id)
-        if not card:
-            raise HTTPException(status_code=404, detail="card not found")
-        if not card.get("patch"):
-            raise HTTPException(status_code=422, detail="This card has no automatic fix to test.")
-        root = dict(list_projects(_paths()["db"])).get(card["project"])
-        if not root:
-            raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
+        card, root = _card_and_root(store, card_id)
+        m = ms.Missions(store).queue(card, "you", ms.code_key(root))
     finally:
         store.close()
-    with _PROOF_LOCK:
-        job = _PROOFS.get(card_id)
-        if job and job["state"] == "running":
-            return job
-        job = _PROOFS[card_id] = {"card_id": card_id, "state": "running", "stage": "Starting", "result": None}
 
     def work():
-        st = _store()
-        try:
-            def progress(msg: str) -> None:
-                job["stage"] = msg
-                st.add_sync_event(card["project"], "proof", f"Testing the fix for {card['patch']['package']}: {msg}.")
-            res = prove_fix(root, card, progress=progress)
-            job.update(state="done", stage="Finished", result=res)
-            st.put_fact(card["project"], f"proof:{card_id}", note=json.dumps(res), computed_at=datetime.now(timezone.utc).isoformat())
-            st.add_sync_event(card["project"], "proof", f"Fix for {card['patch']['package']} tested: {res.get('verdict')}. {res.get('reason', '')}")
-        except Exception as exc:  # report, never crash the server
-            job.update(state="done", stage="Finished", result={"ok": False, "verdict": "Review needed", "reason": f"The test run failed: {type(exc).__name__}"})
-        finally:
-            st.close()
+        from app.agents.daily import make_client
+
+        for _ in range(3600):  # another test may be running: wait for our turn
+            st = _store()
+            try:
+                if (ms.Missions(st).get(m["id"]) or {}).get("state") != "queued":
+                    return
+            finally:
+                st.close()
+            if ms.work_once(_store, _projects, make_client, _paths()["cache"], choose=False) is None:
+                time.sleep(1)
 
     threading.Thread(target=work, daemon=True, name=f"hermes-proof-{card_id}").start()
-    return job
+    return _job(m)
 
 
 @router.get("/actions/{card_id}/proof", summary="Progress or result of a fix test")
 def proof_status(card_id: str):
-    job = _PROOFS.get(card_id)
-    if job:
-        return job
+    from app.agents.missions import Missions
+
     store = _store()
     try:
         card = store.get_card(card_id)
         if not card:
             raise HTTPException(status_code=404, detail="card not found")
+        m = Missions(store).for_card(card_id)
+        if m:
+            return _job(m)
         res = _load_proof(store, card)
-        return {"card_id": card_id, "state": "done" if res else "none", "stage": "", "result": res}
+        return {"card_id": card_id, "state": "done" if res else "none", "stage": "", "result": res, "steps": []}
+    finally:
+        store.close()
+
+
+# --- Missions ------------------------------------------------------------------------
+
+def _mission_view(store, m: Dict[str, Any], full: bool = False) -> Dict[str, Any]:
+    r = m["result"]
+    card = store.get_card(m["card_id"]) or {}
+    out = {k: m[k] for k in ("id", "project", "card_id", "package", "title", "trigger_by", "state", "verdict", "reason", "created_at", "updated_at")}
+    if (card.get("patch") or {}).get("type") == "npm-audit-fix":
+        out["title"] = f"Move {len(card['patch']['packages'])} packages to safe versions"
+    out.update(headline=card.get("headline", ""), severity=card.get("severity", ""), card_status=card.get("status", "gone"), seconds=r.get("seconds"), tries=len(r.get("tries") or []),
+               held=sum(1 for d in r.get("sceptic") or [] if d["held"]), doubts=sum(1 for d in r.get("sceptic") or [] if d["held"] or d["serious"]), repaired=bool(r.get("edits")),
+               stage=_job(m)["stage"], level=_level(store, m["project"]))
+    if full:
+        out.update(steps=m["steps"], result={k: v for k, v in r.items() if k not in ("steps", "log_tail", "code_key")}, log_tail=str(r.get("log_tail") or "")[-3000:])
+    return out
+
+
+def _level(store, project: str) -> str:
+    from app.agents.missions import Missions
+
+    return Missions(store).level(project)
+
+
+@router.get("/v2/missions", summary="Work HERMES picked up by itself or was asked to do")
+def missions(project: Optional[str] = None, limit: int = Query(30, ge=1, le=100)):
+    from app.agents.missions import Missions
+
+    store = _store()
+    try:
+        ms = Missions(store)
+        rows = [_mission_view(store, m) for m in ms.recent(limit, project)]
+        seen, latest = set(), []
+        for m in rows:  # one line per problem: the newest try stands for the older ones
+            if m["card_id"] not in seen:
+                seen.add(m["card_id"])
+                latest.append(m)
+        return {"running": [m for m in rows if m["state"] == "running"], "queued": [m for m in rows if m["state"] == "queued"],
+                "ready": [m for m in latest if m["state"] == "ready" and m["card_status"] == "open"],
+                "needs_you": [m for m in latest if m["state"] == "needs you" and m["card_status"] == "open"], "all": rows,
+                "levels": {n: ms.level(n) for n, _p in _projects()}}
+    finally:
+        store.close()
+
+
+@router.get("/v2/missions/{mission_id}", summary="One mission: every step, try and answer")
+def mission(mission_id: str):
+    from app.agents.missions import Missions
+
+    store = _store()
+    try:
+        ms = Missions(store)
+        m = ms.get(mission_id)
+        if not m:
+            raise HTTPException(status_code=404, detail="mission not found")
+        out = _mission_view(store, m, full=True)
+        out["remembered"] = [x["text"] for x in ms.lessons(m["project"], m["package"])[:5]]
+        return out
+    finally:
+        store.close()
+
+
+@router.post("/v2/missions/{mission_id}/stop", summary="Take a waiting mission off the list")
+def stop_mission(mission_id: str, request: Request):
+    require_client_header(request)
+    from app.agents.missions import Missions
+
+    store = _store()
+    try:
+        return {"ok": Missions(store).stop(mission_id)}
+    finally:
+        store.close()
+
+
+class LevelRequest(BaseModel):
+    level: str
+
+
+@router.post("/v2/projects/{project}/level", summary="How far HERMES may go on its own here: watch, prepare or notify")
+def set_level(project: str, req: LevelRequest, request: Request):
+    require_loopback(request)
+    require_client_header(request)
+    from app.agents import missions as ms
+
+    if project not in dict(_projects()):
+        raise HTTPException(status_code=404, detail="project not found")
+    store = _store()
+    try:
+        level = ms.Missions(store).set_level(project, req.level)
+        store.add_sync_event(project, "level", {"watch": "HERMES will only look from now on.", "prepare": "HERMES may now test fixes here by itself.", "notify": "HERMES may now test fixes here by itself and tell you when one is ready."}[level])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        store.close()
+    ms.wake()
+    return {"project": project, "level": level}
+
+
+@router.get("/v2/projects/{project}/sceptic", summary="What the Sceptic asked about this project, and what it found")
+def sceptic_answers(project: str):
+    from app.agents.status import doubts_for
+
+    store = _store()
+    try:
+        return {"project": project, "answers": doubts_for(store, project)}
+    finally:
+        store.close()
+
+
+@router.get("/v2/projects/{project}/export", summary="Findings as SARIF, or which flaws affect you as OpenVEX")
+def export_project(project: str, format: str = Query("sarif", pattern="^(sarif|openvex)$")):
+    from fastapi.responses import JSONResponse
+
+    from app.agents import exports
+
+    store = _store()
+    try:
+        cards = store.open_cards(project)
+        if not store.get_dossier(project):
+            raise HTTPException(status_code=404, detail="project not found")
+        body = exports.sarif(project, cards) if format == "sarif" else exports.openvex(project, cards, {c["id"]: p for c in cards if (p := _load_proof(store, c))})
+    finally:
+        store.close()
+    safe = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in project)
+    return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="{safe}.{"sarif" if format == "sarif" else "openvex"}.json"'})
+
+
+@router.get("/v2/install-check", summary="May I install this package?")
+def install_check(ecosystem: str, package: str = Query(..., min_length=1, max_length=214), version: str = "", project: Optional[str] = None):
+    from app.agents.guard import may_i_install
+
+    store = _store()
+    try:
+        have = [d["name"] for d in (store.get_dossier(project) or {}).get("dependencies") or [] if d.get("ecosystem") == ecosystem] if project else []
+    finally:
+        store.close()
+    return may_i_install(ecosystem, package, version, have)
+
+
+@router.get("/actions/{card_id}/report", summary="The proof as a plain text report")
+def proof_report(card_id: str):
+    from app.agents.prover import report_markdown
+
+    store = _store()
+    try:
+        card = store.get_card(card_id)
+        proof = _load_proof(store, card) if card else None
+        if not proof:
+            raise HTTPException(status_code=404, detail="this fix was not tested yet")
+        return {"report": report_markdown(card, proof)}
     finally:
         store.close()
 
@@ -609,6 +780,11 @@ def dismiss_action(card_id: str, request: Request):
         if not store.get_card(card_id):
             raise HTTPException(status_code=404, detail="card not found")
         store.set_card_status(card_id, "dismissed")
+        c = store.get_card(card_id) or {}
+        if c.get("patch"):
+            from app.agents.missions import Missions
+
+            Missions(store).learn(c["project"], c["patch"]["package"], str(c["patch"]["version"]), "hidden")
         return {"ok": True}
     finally:
         store.close()
@@ -637,6 +813,19 @@ def _start_synchronizer() -> None:
 
         print("[HERMES] auto-sync could not start. Everything else works; use Check now to refresh. Reason:", flush=True)
         print(traceback.format_exc(), flush=True)
+
+
+@router.on_event("startup")
+def _start_missions() -> None:
+    if os.environ.get("HERMES_SYNC", "1") == "0" or os.environ.get("HERMES_API_INLINE_WORKER", "1") == "0":
+        return
+    try:
+        from app.agents.daily import make_client
+        from app.agents.missions import start_background
+
+        start_background(_store, _projects, make_client, _paths()["cache"])
+    except Exception as exc:
+        print(f"[HERMES] Missions could not start ({type(exc).__name__}: {exc}). You can still test fixes by hand.", flush=True)
 
 
 @router.get("/v2/sync/status", summary="What is fresh, what is pending, what the Synchronizer did")

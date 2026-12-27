@@ -6,7 +6,7 @@ Rules that hold for every project (no project names, no hard-coded advisories):
   "fresh install" finding capped at plan;
 - exposure decides urgency: shipped > unknown > dev/demo (dev and demo cap at plan);
 - an advisory that names specific functions is downgraded one level when the
-  code that imports the package never calls them;
+  code that imports the package never calls them AND a test run confirmed it (see status.py);
 - every external source is cached and timeout-bounded; a failed source is
   reported as unchecked, never as clean.
 """
@@ -46,6 +46,7 @@ from app.agents.guardian.checks import (
     usage_sites,
     vulnerable_symbols,
 )
+from app.agents.guardian.patchmine import fixed_functions
 from app.agents.guardian.reach import reach
 from app.agents.scout.fetcher import (
     HttpCache,
@@ -54,12 +55,12 @@ from app.agents.scout.fetcher import (
     fetch_osv_vuln_detail,
     fetch_pypi_advisories,
 )
+from app.agents.scout.lockfiles import audit_js_lock, find_js_lock
 from app.agents.scout.maven import osv_fixed_version, plan_parent_bump, scan_maven_services
 from app.agents.scout.exploit import EPSS_URL, KEV_PAGE, cve_ids, exploitation, fetch_epss, fetch_kev
 from app.agents.scout.meta import fetch_package_meta, fetch_release_notes, fetch_scorecard, months_since
 from app.agents.store import AgentStore
 
-STEP_DOWN = {"critical": "high", "high": "plan", "plan": "fyi", "fyi": "fyi"}
 MAX_META = 40
 MAX_IMPACT = 8
 STALE_MONTHS = 18
@@ -100,14 +101,21 @@ def _reach_npm(pkg: str, shipped_paths: Dict[str, List[str]], js_imports: Dict[s
     return "dev", "devDependencies only"
 
 
-def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[str]) -> None:
-    """Function-level reachability for the functions an advisory names.
+def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[str], cache: Optional[HttpCache] = None,
+                 use_network: bool = False) -> None:
+    """Function-level reachability for the functions an advisory names, or the ones its fix changed.
 
-    called -> keep severity, show where (and from which entry point when known);
-    not_called -> lower one level and say why; unknown -> keep severity and say why. Never raises severity."""
+    called -> show where (and from which entry point when known); anything else -> say so. Reading the code never
+    lowers the urgency by itself: that needs a second witness, a test run that saw what really ran (see witness.py)."""
     if not import_sites or f.exposure == "dev":
         return
-    syms = vulnerable_symbols(detail_text)
+    named = vulnerable_symbols(detail_text)
+    mined: Dict[str, Any] = {}
+    if use_network and _sev(f.severity) in ("critical", "high"):
+        mined = fixed_functions(f.advisory_ids, f.ecosystem, detail_text, cache=cache)
+    syms = list(dict.fromkeys([*(mined.get("functions") or []), *named]))[:12]
+    if mined.get("functions"):
+        f.facts["symbol_source"] = {"from": "the change that fixed it", "url": mined.get("url", "")}
     if not syms:
         return
     f.facts["vulnerable_symbols"] = syms
@@ -135,10 +143,9 @@ def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[st
     if r["outcome"] == "unknown":
         f.severity_note = f"The flaw is in {names}. HERMES could not rule out a call: {r.get('why', 'dynamic code')}."
         return
-    f.severity = STEP_DOWN[_sev(f.severity)]  # type: ignore[assignment]
     n = len(r.get("importing") or import_sites)
-    f.severity_note = (f"Lowered one level: the flaw is in {names}, and none of the {n} file{'s' if n != 1 else ''} "
-                       f"that load the package ever call it.")
+    f.severity_note = (f"The flaw is in {names}. None of the {n} file{'s' if n != 1 else ''} that load{'' if n != 1 else 's'} the package call{'' if n != 1 else 's'} it by name, "
+                       f"but the package may call it for you, so the urgency stays until a test run confirms it.")
     f.facts["files_checked"] = n
 
 
@@ -183,7 +190,7 @@ def run_pipeline(
             if not use_network:
                 return sig, {"items_in": len(dossier.dependencies), "status": "ok"}
             jobs = []
-            for dep in dossier.dependencies:
+            for dep in [*dossier.dependencies, *dossier.indirect]:
                 if dep.ecosystem != "pypi":
                     continue
                 cur = dep.locked_version or dep.installed_version
@@ -191,8 +198,10 @@ def run_pipeline(
                     jobs.append((dep.name, cur, "cur"))
                 if dep.floor_version and dep.floor_version != cur:
                     jobs.append((dep.name, dep.floor_version, "floor"))
-            for name, ver, tag in jobs:
-                s = fetch_pypi_advisories(name, ver, cache=cache)
+            jobs = list(dict.fromkeys(jobs))
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                got = list(ex.map(lambda j: fetch_pypi_advisories(j[0], j[1], cache=cache), jobs))
+            for (name, ver, tag), s in zip(jobs, got):
                 if s is None:
                     failed.append(f"pypi:{name}=={ver}")
                 else:
@@ -208,6 +217,14 @@ def run_pipeline(
                     else:
                         sig["npm"].append((sp, sp_dir, s))
                     continue
+                other = find_js_lock(sp_dir, root)
+                if other is not None:
+                    s = audit_js_lock(sp_dir, other, cache=cache)
+                    if s is None:
+                        failed.append(f"npm_audit:{sp.path} ({other.name} could not be checked)")
+                    else:
+                        sig["npm"].append((sp, sp_dir, s))
+                    continue
                 try:
                     pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore"))
                 except Exception:
@@ -217,7 +234,7 @@ def run_pipeline(
                 # No lockfile: never report "nothing found" without checking. Resolve versions like a fresh install would.
                 s = fetch_npm_audit_from_ranges(sp_dir) if use_network else None
                 if s is None:
-                    failed.append(f"npm:{sp.path} (no package-lock.json and versions could not be resolved, so JavaScript security was NOT checked)")
+                    failed.append(f"npm:{sp.path} (no lockfile and versions could not be resolved, so JavaScript security was NOT checked)")
                 else:
                     sig["npm"].append((sp, sp_dir, s))
             poms = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
@@ -244,7 +261,7 @@ def run_pipeline(
         def _guardian():
             out: List[Finding] = []
             # Python
-            for dep in dossier.dependencies:
+            for dep in [*dossier.dependencies, *dossier.indirect]:
                 if dep.ecosystem != "pypi":
                     continue
                 cur = dep.locked_version or dep.installed_version
@@ -271,7 +288,7 @@ def run_pipeline(
                 elif usage["shipped"]:
                     exposure, reach = "shipped", f"imported at {usage['shipped'][0]}"
                 else:
-                    exposure, reach = "unknown", f"declared in {dep.manifest_file}; no direct import found"
+                    exposure, reach = "unknown", (f"brought in by another package ({dep.manifest_file})" if dep in dossier.indirect else f"declared in {dep.manifest_file}; no direct import found")
                 ev = [e for e in (advisory_evidence(f.advisory_id, f.summary, "pypi") for f in use) if e]
                 fnd = Finding(
                     kind="security", project=project_name, package=dep.name, ecosystem="pypi", version=ver,
@@ -283,7 +300,7 @@ def run_pipeline(
                 )
                 if floor_only:
                     fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
-                _symbol_rule(fnd, root, " ".join(f.detail or f.summary for f in use), usage["shipped"])
+                _symbol_rule(fnd, root, " ".join(f.detail or f.summary for f in use), usage["shipped"], cache, use_network)
                 if fnd.exposure == "dev":
                     fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
                 out.append(fnd)
@@ -319,13 +336,18 @@ def run_pipeline(
                         crosses_major=f.crosses_major, manifest=f"{sp.path}/package.json" if sp.path != "." else "package.json",
                         call_sites=rel_sites,
                     )
+                    lf = str(sig.payload.get("lockfile") or "")
+                    if lf:
+                        tool = "yarn" if lf == "yarn.lock" else "pnpm"
+                        fnd.facts["installer"] = tool
+                        fnd.action = fnd.action.replace("`npm audit fix`", "`yarn upgrade`" if tool == "yarn" else "`pnpm update`")
                     if from_ranges:
                         fnd.facts["versions_from_ranges"] = True
                         fnd.severity_note = ((fnd.severity_note + " ") if fnd.severity_note else "") + \
                             "This project has no package-lock.json, so HERMES checked the versions a fresh install would get today."
                     if sites:
                         all_sites = usage_sites(sp_dir, "npm", f.package)["shipped"]
-                        _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites)
+                        _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites, cache, use_network)
                         fnd.call_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in (fnd.call_sites or sites)]
                     if exposure == "dev":
                         fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]

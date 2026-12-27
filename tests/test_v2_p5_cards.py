@@ -180,7 +180,7 @@ def test_maven_parent_bump_picks_lowest_fixing_version(monkeypatch):
     assert maven.osv_fixed_version({"affected": [{"package": {"name": "org.pg:pg"}, "ranges": [{"events": [{"last_affected": "1"}]}]}]}, "org.pg:pg", "0.1") is None
 
 
-def test_conductor_pypi_exposure_and_symbol_downgrade(tmp_path, monkeypatch):
+def test_conductor_pypi_exposure_and_one_witness_is_not_enough(tmp_path, monkeypatch):
     import app.agents.conductor as conductor
     from app.agents.scout.fetcher import Signal
 
@@ -202,7 +202,8 @@ def test_conductor_pypi_exposure_and_symbol_downgrade(tmp_path, monkeypatch):
     assert by_pkg["pytest"]["exposure"] == "dev" and by_pkg["pytest"]["severity"] == "plan"
     libx = by_pkg["libx"]
     assert libx["exposure"] == "shipped"
-    assert libx["severity"] == "plan"  # high, downgraded: dangerousCall is never called
+    assert libx["severity"] == "high"  # reading the code found no call, but that alone never lowers the urgency
+    assert "urgency stays until a test run confirms it" in libx["why_it_matters"]
     assert "dangerousCall" in libx["why_it_matters"]
     assert res["rejected"] == []
 

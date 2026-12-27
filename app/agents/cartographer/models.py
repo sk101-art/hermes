@@ -55,6 +55,7 @@ class ModuleSummary(BaseModel):
 class ProjectDossier(BaseModel):
     project_name: str
     root_path: str
+    indirect: List[Dependency] = Field(default_factory=list)  # packages a lockfile pins that no package list names
     repo_hash: str = ""
     status: Literal["ok", "partial", "failed"] = "ok"
     failure_reason: Optional[str] = None

@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import requests
 
@@ -32,7 +32,7 @@ def github_slug(url: Optional[str]) -> Optional[str]:
 
 
 def _get_json(url: str, cache: Optional[HttpCache], key: str, ttl: int, timeout_s: float,
-              headers: Optional[Dict[str, str]] = None) -> Optional[Any]:
+              headers: Optional[Dict[str, str]] = None, slim: Optional[Callable[[Any], Any]] = None) -> Optional[Any]:
     if cache:
         hit = cache.get(key)
         if hit is not None:
@@ -44,9 +44,25 @@ def _get_json(url: str, cache: Optional[HttpCache], key: str, ttl: int, timeout_
         data = resp.json()
     except Exception:
         return None
+    if slim is not None and isinstance(data, dict):
+        data = slim(data)
     if cache:
         cache.set(key, data, ttl_seconds=ttl)
     return data
+
+
+def _slim_npm(d: Dict[str, Any]) -> Dict[str, Any]:
+    """An npm record can be many megabytes. Keep only what HERMES reads."""
+    latest = (d.get("dist-tags") or {}).get("latest")
+    keep = ("license", "deprecated", "repository", "homepage", "bugs")
+    return {**{k: d.get(k) for k in ("dist-tags", "time", "license", "repository", "homepage")},
+            "versions": {v: ({k: m.get(k) for k in keep} if v == latest else {}) for v, m in (d.get("versions") or {}).items()}}
+
+
+def _slim_pypi(d: Dict[str, Any]) -> Dict[str, Any]:
+    info = d.get("info") or {}
+    return {"info": {k: info.get(k) for k in ("version", "license", "license_expression", "classifiers", "project_urls", "home_page")},
+            "releases": {v: [{"upload_time_iso_8601": f.get("upload_time_iso_8601")} for f in (files or [])[:1]] for v, files in (d.get("releases") or {}).items()}}
 
 
 def _parse_date(s: Optional[str]) -> Optional[datetime]:
@@ -63,7 +79,7 @@ def fetch_package_meta(ecosystem: str, name: str, cache: Optional[HttpCache] = N
     """Normalised metadata: latest version, last release date, license, repo slug,
     and the release dates of every version (for freshness and upgrade paths)."""
     if ecosystem == "pypi":
-        data = _get_json(f"https://pypi.org/pypi/{name}/json", cache, f"meta:pypi:{name}", TTL_RELEASES, timeout_s)
+        data = _get_json(f"https://pypi.org/pypi/{name}/json", cache, f"meta:pypi:{name}", TTL_RELEASES, timeout_s, slim=_slim_pypi)
         if not isinstance(data, dict):
             return None
         info = data.get("info") or {}
@@ -86,7 +102,7 @@ def fetch_package_meta(ecosystem: str, name: str, cache: Optional[HttpCache] = N
         if any("Development Status :: 7 - Inactive" in c for c in info.get("classifiers") or []):
             deprecated = "marked Inactive on PyPI"
     elif ecosystem == "npm":
-        data = _get_json(f"https://registry.npmjs.org/{name}", cache, f"meta:npm:{name}", TTL_RELEASES, timeout_s)
+        data = _get_json(f"https://registry.npmjs.org/{name}", cache, f"meta:npm:{name}", TTL_RELEASES, timeout_s, slim=_slim_npm)
         if not isinstance(data, dict):
             return None
         latest = (data.get("dist-tags") or {}).get("latest")

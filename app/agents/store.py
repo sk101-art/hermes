@@ -142,6 +142,37 @@ CREATE TABLE IF NOT EXISTS sync_events (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS missions (
+    id TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    package TEXT NOT NULL,
+    title TEXT NOT NULL,
+    trigger_by TEXT NOT NULL,
+    state TEXT NOT NULL,
+    code_key TEXT NOT NULL DEFAULT '',
+    runs INTEGER NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    result_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    package TEXT NOT NULL,
+    to_version TEXT NOT NULL,
+    result TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    code_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(project, package, to_version, result)
+);
+
+CREATE INDEX IF NOT EXISTS idx_missions_state ON missions(state, updated_at);
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run ON agent_steps(run_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at);
 """

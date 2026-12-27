@@ -2,7 +2,8 @@
 
   Fix before deploy  a critical/high problem in what the app runs, where your code calls the vulnerable
                      function or HERMES could not rule it out
-  Caution            critical/high problems only where the vulnerable function is never called, medium
+  Caution            critical/high problems only where two witnesses agree the vulnerable function never runs
+                     (reading the code, and a test run of the current code that used the package), medium
                      ("plan a fix") problems in what the app runs, or a fix test that broke tests
   Safe to deploy     none of the above (problems in build/test tools never block a deploy)
   Not checked        nothing bad found, but HERMES found no package list or could not check some packages.
@@ -29,7 +30,11 @@ def _name(card: Dict[str, Any]) -> str:
 def proof_for(store, card: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     try:
         f = store.get_fact(card["project"], f"proof:{card['id']}")
-        return json.loads(f["note"]) if f.get("note") else None
+        p = json.loads(f["note"]) if f.get("note") else None
+        if p and p.get("code_key"):  # a test only speaks for the code it ran on
+            src, man = store.get_fact(card["project"], "source").get("input_hash") or "", store.get_fact(card["project"], "manifests").get("input_hash") or ""
+            p["stale"] = bool(src and man and not (src.startswith(p["code_key"][:16]) and p["code_key"].endswith(man)))
+        return p
     except Exception:
         return None
 
@@ -37,7 +42,9 @@ def proof_for(store, card: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def deploy_status(cards: List[Dict[str, Any]], proofs: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     proofs = proofs or {}
     live = [c for c in cards if c.get("kind") != "match" and c.get("exposure") != "dev"]
-    blocking = [c for c in live if c.get("severity") in URGENT and _call(c) != "not_called"]
+    from app.agents.exports import both_agree
+
+    blocking = [c for c in live if c.get("severity") in URGENT and not both_agree(c, proofs.get(c["id"]))]
     if blocking:
         c = blocking[0]
         why = (f"{_name(c)}: your code calls the vulnerable part" + (f" ({', '.join(c.get('call_sites')[:1])})" if c.get("call_sites") else "")
@@ -51,10 +58,10 @@ def deploy_status(cards: List[Dict[str, Any]], proofs: Optional[Dict[str, Dict[s
     if unreached:
         c = unreached[0]
         return {"word": "Caution", "tone": "fair", "blocking": 0,
-                "reason": f"{_name(c)} has a serious problem, but your code never calls the vulnerable part"}
+                "reason": f"{_name(c)} has a serious problem, but the code check and a test run both found that the vulnerable part never runs"}
     if broken:
         return {"word": "Caution", "tone": "fair", "blocking": 0,
-                "reason": f"the fix for {_name(broken[0])} breaks your tests; plan the upgrade"}
+                "reason": f"the fix for {_name(broken[0])} breaks your code; plan the upgrade"}
     if planned:
         n = len(planned)
         return {"word": "Caution", "tone": "fair", "blocking": 0,
@@ -69,11 +76,22 @@ def project_status(store, project: str) -> Dict[str, Any]:
     proofs = {c["id"]: p for c in cards if c.get("patch") and (p := proof_for(store, c))}
     st = deploy_status(cards, proofs)
     gap = coverage_gap(store, project)
+    doubts = [d for d in doubts_for(store, project) if not d["held"] and d["serious"]]
+    if doubts and not gap and st["word"] == "Safe to deploy":
+        gap = "the Sceptic found a hole: " + doubts[0]["text"][0].lower() + doubts[0]["text"][1:].rstrip(".") if not doubts[0]["text"].startswith("HERMES") else doubts[0]["text"].rstrip(".")
     if gap and st["word"] == "Safe to deploy":
         return {"word": "Not checked", "tone": "none", "blocking": 0, "reason": gap}
     if gap:
         st["gap"] = gap
     return st
+
+
+def doubts_for(store, project: str) -> List[Dict[str, Any]]:
+    """The Sceptic's last answers about this project."""
+    try:
+        return json.loads(store.get_fact(project, "sceptic").get("note") or "[]")
+    except ValueError:
+        return []
 
 
 _SECURITY_SOURCES = {"npm": "JavaScript packages", "npm_audit": "JavaScript packages", "pypi": "Python packages", "osv": "Java packages"}

@@ -183,11 +183,18 @@ def _resolve(cmd: Optional[List[str]], venv: Path) -> Optional[List[str]]:
     return [c.replace("{venv}", str(venv)) for c in cmd] if cmd else None
 
 
-def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner, progress, label: str) -> Dict[str, Any]:
+def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner, progress, label: str,
+           test_env: Optional[Dict[str, str]] = None, shared: Optional[Path] = None) -> Dict[str, Any]:
     res: Dict[str, Any] = {"install_rc": 0, "build_rc": 0, "timed_out": False}
     online = clean_env(home, offline=False)
     offline = clean_env(home, offline=True)
-    if plan["kind"] == "python":
+    if shared is not None:  # downloads are kept between proofs, so the second one is quick
+        online.update({"PIP_CACHE_DIR": str(shared / "pip"), "npm_config_cache": str(shared / "npm")})
+    marker = venv / ".hermes-ready"
+    installs: List[Any] = []
+    if plan["kind"] == "python" and marker.exists():
+        progress(f"Reusing the environment from an earlier test ({label})")
+    elif plan["kind"] == "python":
         if not venv.exists():
             progress(f"Creating a clean Python environment ({label})")
             rc, out = run([sys.executable, "-m", "venv", str(venv)], cwd, online, TIMEOUT_S)
@@ -205,6 +212,8 @@ def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner,
         if rc != 0:
             res.update(install_rc=rc, install_log=out[-2000:], timed_out=rc == 124)
             return res
+    if plan["kind"] == "python" and venv.exists() and shared is not None:
+        marker.write_text("ok", encoding="utf-8")
     if plan.get("build"):
         progress(f"Building ({label}, network off)")
         rc, out = run(_resolve(plan["build"], venv), cwd, offline, TIMEOUT_S)
@@ -215,7 +224,7 @@ def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner,
     res["test_cmd"] = plan.get("test")
     if plan.get("test"):
         progress(f"Running your tests ({label}, network off)")
-        rc, out = run(_resolve(plan["test"], venv), cwd, offline, TIMEOUT_S)
+        rc, out = run(_resolve(plan["test"], venv), cwd, {**offline, **(test_env or {})}, TIMEOUT_S)
         res.update(test_rc=rc, tests=parse_tests(out), test_log=out[-4000:], timed_out=rc == 124)
     return res
 
@@ -275,11 +284,22 @@ def report_markdown(card: Dict[str, Any], proof: Dict[str, Any]) -> str:
     tb, ta = proof.get("tests_before") or {}, proof.get("tests_after") or {}
     def t(x):
         return "no tests" if x.get("passed") is None else f"{x['passed']} passed, {x.get('failed') or 0} failed"
-    lines = [f"Update {proof.get('package')} to {proof.get('version')}", "",
+    lines = [f"Move {len(proof['packages'])} packages to safe versions" if proof.get("packages") else f"Update {proof.get('package')} to {proof.get('version')}", "",
              f"Why: {card.get('headline', '')}. {card.get('why_it_matters', '')}", "",
              f"Verdict: {proof.get('verdict')}: {proof.get('reason')}",
              f"Tests: {t(tb)} before, {t(ta)} after", f"Build after the change: {proof.get('build_after')}",
              "Checked by HERMES in a private copy with no API keys and the network turned off for build and tests."]
+    if (proof.get("uses") or {}).get("checked"):
+        u = proof["uses"]
+        lines.append(f"Ways your code uses it that still work: {u['checked'] - len(u.get('lost') or [])} of {u['checked']}")
+    if (proof.get("compared") or {}).get("compared"):
+        lines.append(f"Recorded calls with the same result as before: {proof['compared']['same']} of {proof['compared']['compared']}")
+    if (proof.get("behaviour") or {}).get("kept"):
+        lines += ["", f"Tests HERMES wrote ({proof['behaviour']['kept']}). They fail when the package is broken on purpose:"] + [f"- {x}" for x in proof["behaviour"].get("checks") or []]
+    if proof.get("edits"):
+        lines += ["", "Repairs to your code:"] + [f"- {e['file']}: {e['why']}" for e in proof["edits"]]
+    if proof.get("sceptic"):
+        lines += ["", "What the Sceptic asked:"] + [f"- {'Holds' if d['held'] else 'Does not hold' if d['serious'] else 'Note'}: {d['text']}" for d in proof["sceptic"]]
     if proof.get("newly_failing"):
         lines += ["", "Tests that now fail:"] + [f"- {n}" for n in proof["newly_failing"]]
     for e in (card.get("evidence") or [])[:4]:

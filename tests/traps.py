@@ -1,0 +1,73 @@
+"""60 small programs that try to fool the call check.
+
+truth: "yes" = the vulnerable function really can run; "no" = it really cannot.
+The one unforgivable answer is "not_called" when the truth is "yes"."""
+
+Y, N = "yes", "no"
+PY, JS = "pypi", "npm"
+
+TRAPS = [
+    # ---- Python, package pyyaml, function load
+    ("py direct", Y, PY, {"a.py": "import yaml\nyaml.load(x)\n"}),
+    ("py alias module", Y, PY, {"a.py": "import yaml as y\ny.load(x)\n"}),
+    ("py alias function", Y, PY, {"a.py": "from yaml import load as L\nL(x)\n"}),
+    ("py renamed in another file", Y, PY, {"u.py": "import yaml\nparse = yaml.load\n", "a.py": "from u import parse\nparse(x)\n"}),
+    ("py renamed twice", Y, PY, {"u.py": "import yaml\nparse = yaml.load\n", "v.py": "from u import parse as p2\n", "a.py": "import v\nv.p2(x)\n"}),
+    ("py module attribute of own module", Y, PY, {"u.py": "import yaml\n", "a.py": "import u\nu.yaml.load(x)\n"}),
+    ("py re-export through package init", Y, PY, {"lib/__init__.py": "from yaml import load\n", "a.py": "from lib import load\nload(x)\n"}),
+    ("py relative import", Y, PY, {"lib/__init__.py": "", "lib/u.py": "import yaml\nparse = yaml.load\n", "lib/b.py": "from .u import parse\nparse(x)\n"}),
+    ("py star import", Y, PY, {"a.py": "from yaml import *\nload(x)\n"}),
+    ("py star from own file", Y, PY, {"u.py": "from yaml import load\n", "a.py": "from u import *\nload(x)\n"}),
+    ("py getattr constant", Y, PY, {"a.py": "import yaml\ngetattr(yaml, 'load')(x)\n"}),
+    ("py getattr built name", Y, PY, {"a.py": "import yaml\ngetattr(yaml, 'lo'+'ad')(x)\n"}),
+    ("py partial", Y, PY, {"a.py": "import yaml\nfrom functools import partial\np = partial(yaml.load, Loader=None)\np(x)\n"}),
+    ("py passed as argument", Y, PY, {"a.py": "import yaml\ndef run(f):\n    return f(x)\nrun(yaml.load)\n"}),
+    ("py passed to map", Y, PY, {"a.py": "import yaml\nlist(map(yaml.load, xs))\n"}),
+    ("py in a dict", Y, PY, {"a.py": "import yaml\nT = {'y': yaml.load}\nT[k](x)\n"}),
+    ("py lambda", Y, PY, {"a.py": "import yaml\nf = lambda t: yaml.load(t)\nf(x)\n"}),
+    ("py returned by factory", Y, PY, {"u.py": "import yaml\ndef get():\n    return yaml.load\n", "a.py": "from u import get\nget()(x)\n"}),
+    ("py importlib", Y, PY, {"a.py": "import importlib\nimportlib.import_module('yaml').load(x)\n"}),
+    ("py importlib variable", Y, PY, {"a.py": "import importlib, yaml\nm = importlib.import_module(name)\nm.load(x)\n"}),
+    ("py conditional import", Y, PY, {"a.py": "try:\n    import yaml\nexcept ImportError:\n    yaml = None\nif yaml:\n    yaml.load(x)\n"}),
+    ("py import inside function", Y, PY, {"a.py": "def main():\n    import yaml\n    return yaml.load(x)\nmain()\n"}),
+    ("py class attribute", Y, PY, {"a.py": "import yaml\nclass C:\n    parser = yaml.load\n    def go(self):\n        return self.parser(x)\nC().go()\n"}),
+    ("py decorator wraps", Y, PY, {"a.py": "import yaml\ndef deco(f):\n    def w(t):\n        return f(yaml.load(t))\n    return w\n@deco\ndef g(d):\n    return d\ng(x)\n"}),
+    ("py notebook", Y, PY, {"n.ipynb": '{"cells":[{"source":["import yaml\\n","yaml.load(x)"]}]}'}),
+    ("py broken syntax file", Y, PY, {"a.py": "import yaml\nprint 'old python'\nyaml.load(x)\n", "b.py": "import yaml\nyaml.safe_load(x)\n"}),
+    ("py eval", Y, PY, {"a.py": "import yaml\neval('yaml.load(x)')\n"}),
+    ("py safe only", N, PY, {"a.py": "import yaml\nyaml.safe_load(x)\n"}),
+    ("py comment only", N, PY, {"a.py": "import yaml\n# yaml.load(x)\nyaml.safe_load(x)\n"}),
+    ("py json.load", N, PY, {"a.py": "import json, yaml\njson.load(f)\nyaml.safe_load(x)\n"}),
+    ("py docstring", N, PY, {"a.py": "import yaml\ndef f():\n    '''never use yaml.load here'''\n    return yaml.safe_load(x)\nf()\n"}),
+    # gitpython, clone_from: objects travel
+    ("py object method", Y, "git", {"a.py": "import git\nr = git.Repo('.')\nr.clone_from(a, b)\n"}),
+    ("py object from own function", Y, "git", {"r.py": "import git\ndef repo():\n    return git.Repo('.')\n", "a.py": "from r import repo\nrepo().clone_from(a, b)\n"}),
+    ("py object on self", Y, "git", {"a.py": "import git\nclass A:\n    def __init__(self):\n        self.r = git.Repo('.')\n    def go(self):\n        self.r.clone_from(a, b)\nA().go()\n"}),
+    ("py object as parameter", Y, "git", {"u.py": "def go(repo):\n    repo.clone_from(a, b)\n", "a.py": "import git\nfrom u import go\ngo(git.Repo('.'))\n"}),
+    ("py subclass", Y, "git", {"m.py": "import git\nclass My(git.Repo):\n    pass\n", "a.py": "from m import My\nMy('.').clone_from(a, b)\n"}),
+    ("py subclass self", Y, "git", {"m.py": "import git\nclass My(git.Repo):\n    def go(self):\n        return self.clone_from(a, b)\nMy('.').go()\n"}),
+    ("py with statement", Y, "git", {"a.py": "import git\nwith git.Repo('.') as r:\n    r.clone_from(a, b)\n"}),
+    ("py loop over objects", Y, "git", {"a.py": "import git\nrs = [git.Repo(p) for p in ps]\nfor r in rs:\n    r.clone_from(a, b)\n"}),
+    ("py global object", Y, "git", {"s.py": "import git\nREPO = git.Repo('.')\n", "a.py": "import s\ns.REPO.clone_from(a, b)\n"}),
+    ("py type hint only", Y, "git", {"u.py": "import git\ndef go(repo: git.Repo):\n    repo.clone_from(a, b)\n", "a.py": "from u import go\ngo(make())\n"}),
+    ("py unrelated object", N, "git", {"a.py": "import git\nimport shutil\nshutil.clone_from(a, b)\ngit.Repo('.').active_branch\n"}),
+    # ---- JavaScript, package lodash, function template
+    ("js default import", Y, JS, {"a.js": "import _ from 'lodash';\n_.template('x');\n"}),
+    ("js named alias", Y, JS, {"a.ts": "import { template as t } from 'lodash';\nt('x');\n"}),
+    ("js deep import", Y, JS, {"a.js": "import tpl from 'lodash/template';\ntpl('x');\n"}),
+    ("js require inline", Y, JS, {"a.js": "const t = require('lodash').template;\nt('x');\n"}),
+    ("js re-export named", Y, JS, {"u.js": "export { template as t } from 'lodash';\n", "a.js": "import { t } from './u';\nt('x');\n"}),
+    ("js re-export star", Y, JS, {"u.js": "export * from 'lodash';\n", "a.js": "import { template } from './u';\ntemplate('x');\n"}),
+    ("js own wrapper const", Y, JS, {"u.js": "import _ from 'lodash';\nexport const render = _.template;\n", "a.js": "import { render } from './u';\nrender('x');\n"}),
+    ("js destructure later", Y, JS, {"a.js": "import _ from 'lodash';\nconst { template } = _;\ntemplate('x');\n"}),
+    ("js computed name", Y, JS, {"a.js": "import _ from 'lodash';\n_[name]('x');\n"}),
+    ("js passed on", Y, JS, {"a.js": "import { template } from 'lodash';\nrows.map(template);\n"}),
+    ("js commonjs exports object", Y, JS, {"u.js": "const _ = require('lodash');\nmodule.exports = { render: _.template };\n", "a.js": "const { render } = require('./u');\nrender('x');\n"}),
+    ("js namespace of own file", Y, JS, {"u.js": "import _ from 'lodash';\nexport const L = _;\n", "a.js": "import * as u from './u';\nu.L.template('x');\n"}),
+    ("js optional call", Y, JS, {"a.js": "import _ from 'lodash';\n_.template?.('x');\n"}),
+    ("js inside template string", Y, JS, {"a.js": "import _ from 'lodash';\nconst s = `a ${_.template('x')} b`;\n"}),
+    ("js dynamic import", Y, JS, {"a.js": "const _ = await import('lodash');\n_.template('x');\n"}),
+    ("js other function only", N, JS, {"a.js": "import { map } from 'lodash';\nmap([]);\n"}),
+    ("js comment only", N, JS, {"a.js": "import { map } from 'lodash';\n/* _.template('x') */ map([]); // template\n"}),
+    ("js other package", N, JS, {"a.js": "import { map } from 'lodash';\nimport mail from 'mailer';\nmail.template('x'); map([]);\n"}),
+]

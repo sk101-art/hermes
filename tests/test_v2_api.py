@@ -95,11 +95,12 @@ def test_project_page_upgrade_ask_approve_dismiss(api, monkeypatch):
 def test_prove_endpoint_runs_in_background_and_stores_result(api, monkeypatch):
     import time as _t
 
-    import app.agents.prover as prover
+    import app.agents.proof as agent
 
     client, tmp_path, proj = api
     _seed(tmp_path, proj)
-    monkeypatch.setattr(prover, "prove_fix", lambda root, card, progress=None, **k: (progress("Running your tests"), {
+    monkeypatch.setattr("app.agents.missions._versions_and_notes", lambda *a: ([], ""))
+    monkeypatch.setattr(agent, "prove", lambda root, card, on_steps=None, **k: (on_steps([{"title": "Try 1", "state": "now", "lines": ["Running your tests"]}]), {
         "ok": True, "verdict": "Safe to merge", "reason": "Passes.", "package": "next", "version": "15.5.30"})[1])
     assert client.post("/actions/card1/prove").status_code == 400  # client header required
     job = client.post("/actions/card1/prove", headers=HDR).json()
@@ -112,6 +113,24 @@ def test_prove_endpoint_runs_in_background_and_stores_result(api, monkeypatch):
     assert job["result"]["verdict"] == "Safe to merge"
     page = client.get("/v2/projects/proj").json()
     assert next(c for c in page["cards"] if c["id"] == "card1")["proof"]["verdict"] == "Safe to merge"
+    assert page["level"] == "watch" and isinstance(page["sceptic"], list)
+    d = client.get("/v2/missions").json()
+    assert [m["card_id"] for m in d["ready"]] == ["card1"] and d["levels"]["proj"] == "watch"
+    m = client.get(f"/v2/missions/{d['ready'][0]['id']}").json()
+    assert m["trigger_by"] == "you" and m["result"]["version"] == "15.5.30"
+    assert "Safe to merge" in client.get("/actions/card1/report").json()["report"]
+
+
+def test_levels_and_exports(api):
+    client, tmp_path, proj = api
+    _seed(tmp_path, proj)
+    assert client.post("/v2/projects/proj/level", json={"level": "prepare"}).status_code == 400  # client header required
+    assert client.post("/v2/projects/proj/level", json={"level": "merge"}, headers=HDR).status_code == 422
+    assert client.post("/v2/projects/proj/level", json={"level": "prepare"}, headers=HDR).json()["level"] == "prepare"
+    assert client.get("/v2/missions").json()["levels"]["proj"] == "prepare"
+    assert client.get("/v2/projects/proj/export").json()["version"] == "2.1.0"
+    assert client.get("/v2/projects/proj/export?format=openvex").json()["@context"].startswith("https://openvex.dev")
+    assert client.get("/v2/projects/proj/export?format=x").status_code == 422
 
 
 def test_one_truth_tiles_and_matrix_agree_and_drop_dev(api):

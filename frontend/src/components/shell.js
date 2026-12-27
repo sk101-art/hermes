@@ -24,24 +24,24 @@ export const V2_NAV_ITEMS = [
   { id: 'health', label: 'Your projects', icon: 'health', hint: 'Security, outdated packages and licences per project' },
   { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
   { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Ask a question about your projects' },
+  { id: 'missions', label: 'Fix tests', icon: 'wrench', hint: 'Every fix HERMES tried, and how it went' },
   { id: 'agents', label: 'Activity', icon: 'agents', hint: 'What each agent did and what changed' },
 ];
 
-/** The whole menu: six entries, one per job. Pages that belong to an entry appear as tabs at the top of the page. */
+/** The whole menu: four entries, one per job, and one door to the experiments. Pages that belong to an entry appear as tabs at the top of the page. */
 export const MENU = [
   { id: 'brief', href: '#/brief', label: 'Today', icon: 'brief', hint: 'What to fix today, across your projects', members: [['brief', 'Today']] },
   { id: 'health', href: '#/health', label: 'Projects', icon: 'health', hint: 'Every project: is it safe to deploy, what to fix, add or remove projects',
     members: [['health', 'Health and fixes'], ['projects', 'Add and manage projects']] },
   { id: 'ask', href: '#/ask', label: 'Ask', icon: 'ask', hint: 'Ask a question about your projects', members: [['ask', 'Ask']] },
-  { id: 'radar', href: '#/radar', label: 'Radar', icon: 'radar', hint: 'Projects and research similar to yours', members: [['radar', 'Radar']] },
-  { id: 'agents', href: '#/agents', label: 'Activity', icon: 'agents', hint: 'What HERMES did, what changed, and whether it is running',
-    members: [['agents', 'What changed'], ['runtime', 'Is HERMES running?']] },
-  { id: 'news', href: '#/today', label: 'Tech news', icon: 'today', hint: 'News, research and AI claims about the tools you use',
-    members: [['today', 'Today\u2019s stories'], ['briefing', 'Morning Briefing'], ['search', 'Search'], ['saved', 'Saved'], ['court', 'Claim Court'], ['changes', 'Changes']] },
+  { id: 'agents', href: '#/missions', label: 'Activity', icon: 'agents', hint: 'What HERMES did, what changed, and whether it is running',
+    members: [['missions', 'Fix tests'], ['agents', 'What changed'], ['runtime', 'Is HERMES running?']] },
+  { id: 'news', href: '#/today', label: 'Labs', icon: 'today', lab: true, hint: 'Experiments: tech news, similar projects and Claim Court',
+    members: [['today', 'Today\u2019s stories'], ['briefing', 'Morning Briefing'], ['search', 'Search'], ['saved', 'Saved'], ['court', 'Claim Court'], ['changes', 'Changes'], ['radar', 'Radar']] },
 ];
 
 export function menuFor(view) {
-  return MENU.find((m) => m.members.some(([id]) => id === view)) || (view === 'story' ? MENU[5] : null);
+  return MENU.find((m) => m.members.some(([id]) => id === view)) || (view === 'story' ? MENU.find((m) => m.lab) : null);
 }
 
 const iconOf = (id) => ([...V2_NAV_ITEMS, ...NAV_ITEMS].find((n) => n.id === id) || {}).icon;
@@ -95,7 +95,7 @@ export function renderShell(state) {
         <ul class="nav-list" role="list">
           ${MENU.map((item) => {
             const isActive = (menuFor(state.view) || {}).id === item.id;
-            return `<li class="nav-item" role="listitem">
+            return `<li class="nav-item${item.lab ? ' is-lab' : ''}" role="listitem">
               <a href="${item.href}" class="nav-link ${isActive ? 'active' : ''}" data-nav-id="${item.id}" title="${escapeHtml(item.hint)}"${isActive ? ' aria-current="page"' : ''}>
                 <span class="nav-icon-wrapper" aria-hidden="true">${getIcon(item.icon)}</span>
                 <span>${escapeHtml(item.label)}</span>
