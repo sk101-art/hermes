@@ -236,21 +236,25 @@ def run_pipeline(
                 })
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
-        # Merge cards sharing the same normalised action (highest severity wins).
+        # Merge cards sharing the same normalised action AND shipped/dev status.
         import re as _re
-        merged_cards: Dict[str, Dict[str, Any]] = {}
+        merged_cards: Dict[tuple[str, bool], Dict[str, Any]] = {}
         for c in cards:
             act_key = _re.sub(r"\s*\([^)]*\)", "", c["action"]).strip().lower()
-            if act_key not in merged_cards:
-                merged_cards[act_key] = dict(c)
-                merged_cards[act_key]["action"] = _re.sub(r"\s*\(fixes [^)]*\)", "", _re.sub(r"\s*\(updates [^)]*\)", "", c["action"])).strip()
-                merged_cards[act_key]["evidence"] = list(c.get("evidence") or [])
+            is_dev = c.get("reason") == "build/test tool, not shipped"
+            key = (act_key, is_dev)
+            tagged = f"{c['title']} [{c['severity']}]"
+            if key not in merged_cards:
+                merged_cards[key] = dict(c)
+                merged_cards[key]["action"] = _re.sub(r"\s*\(fixes [^)]*\)", "", _re.sub(r"\s*\(updates [^)]*\)", "", c["action"])).strip()
+                merged_cards[key]["title"] = tagged
+                merged_cards[key]["evidence"] = list(c.get("evidence") or [])
             else:
-                existing = merged_cards[act_key]
+                existing = merged_cards[key]
                 if sev_rank.get(c["severity"], 9) < sev_rank.get(existing["severity"], 9):
                     existing["severity"] = c["severity"]
-                if c["title"] not in existing["title"]:
-                    existing["title"] = f"{existing['title']}, {c['title']}"
+                if tagged not in existing["title"]:
+                    existing["title"] = f"{existing['title']}, {tagged}"
                 for ev in c.get("evidence") or []:
                     if ev not in existing["evidence"]:
                         existing["evidence"].append(ev)

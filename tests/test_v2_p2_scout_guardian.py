@@ -170,3 +170,29 @@ def test_no_placeholder_evidence_in_cards():
     )
     findings = analyze_npm_audit(sig, locked_versions={"pkg-a": "1.0.0"})
     assert re.match(r"^(GHSA-|CVE-|https://)", findings[0].advisory_id, re.I)
+
+
+def test_merge_splits_shipped_and_dev_cards(tmp_path, monkeypatch):
+    from app.agents.conductor import run_pipeline
+
+    (tmp_path / "package.json").write_text('{"dependencies":{"shipped":"1.0.0"},"devDependencies":{"devtool":"1.0.0"}}', encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text(
+        '{"packages":{"node_modules/shipped":{"version":"1.0.0"},"node_modules/devtool":{"version":"1.0.0","dev":true}}}',
+        encoding="utf-8",
+    )
+    sig = Signal(
+        source="npm_audit",
+        kind="advisories",
+        subject="proj",
+        payload={
+            "vulnerabilities": {
+                "shipped": {"severity": "critical", "isDirect": True, "via": [{"url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}], "fixAvailable": True},
+                "devtool": {"severity": "critical", "isDirect": True, "via": [{"url": "https://github.com/advisories/GHSA-dddd-eeee-ffff"}], "fixAvailable": True},
+            }
+        },
+    )
+    monkeypatch.setattr("app.agents.conductor.fetch_npm_audit", lambda *_a, **_kw: sig)
+    res = run_pipeline(tmp_path, "split-proj", cache_path=tmp_path / "cache.db", agents_db_path=tmp_path / "agents.db", use_network=True)
+    assert len(res["cards"]) == 2
+    sevs = sorted(c["severity"] for c in res["cards"])
+    assert sevs == ["critical", "plan"]
