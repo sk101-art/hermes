@@ -19,4 +19,4 @@ Date: 2026-12-27 | Branch: `v1`
 - [ ] **TODO** — **P2-C4:** License conflict check vs project license.
 - [ ] **TODO** — **P3-1:** Cartographer 1-call LLM synthesis over evidence pack with `ScriptedLLM` test + Critic evidence-id check.
 - [ ] **TODO** — **P3-2:** Impact Analyst changelog/release-notes fetch + changed/removed API extraction matched against call sites with `file:line`.
-- [x] **DONE** — **P3-3:** Full no-key deterministic end-to-end demo run across `hermes`, `tcp_aum`, and `debate` with run summary and call budget estimate (see P3 gate demo output).
+- [x] **DONE** — **P3-3:** Full no-key deterministic end-to-end demo run via `app/agents/conductor.py` (`cartographer -> scout -> guardian -> impact`, recorded in `data/agents.db`): `hermes` (`plan:7, high:5, critical:1, call_sites:22, failed:0, 4334ms`), `tcp_aum` (`critical:1, plan:3, call_sites:11, failed:0, 4488ms`), `debate` (`plan:4, critical:1, call_sites:1, failed:0, 274ms`).
