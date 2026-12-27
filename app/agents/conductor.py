@@ -32,6 +32,27 @@ from app.agents.scout.maven import scan_maven_services
 from app.agents.store import AgentStore
 
 
+def _scan_java_jjwt_sites(root_path: str | Path) -> tuple[list[str], bool]:
+    """Scan Java source files for jjwt parser call sites and JWE decryption usage."""
+    root = Path(root_path)
+    sites: list[str] = []
+    jwe_called = False
+    for p in sorted(root.rglob("*.java")):
+        if any(part.startswith((".venv", "venv")) or part in ("node_modules", "target", "build") for part in p.parts):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if "parseEncryptedClaims" in line:
+                jwe_called = True
+                sites.append(f"{p.name}:{i}")
+            elif "parseSignedClaims" in line or "Jwts.parser(" in line or "Jwts.builder(" in line:
+                sites.append(f"{p.name}:{i}")
+    return sites[:8], jwe_called
+
+
 def run_pipeline(
     root_path: str | Path,
     project_name: str,
@@ -98,10 +119,12 @@ def run_pipeline(
         )
         agents_run.append("scout")
 
-        # 3. Guardian
+        # 3. Guardian + 4. Impact Analyst (unified cards list)
         t0 = time.perf_counter()
-        sev_counts: Counter = Counter()
+        cards: List[Dict[str, Any]] = []
+        call_sites = 0
         flagged_pkgs: List[str] = []
+
         for dep in dossier.dependencies:
             if dep.ecosystem != "pypi":
                 continue
@@ -111,6 +134,8 @@ def run_pipeline(
             fs_c = analyze_pypi_signal(sig_c, version_kind="locked" if dep.locked_version else "installed") if sig_c else []
             fs_f = analyze_pypi_signal(sig_f, version_kind="floor") if sig_f else []
             if fs_c or fs_f:
+                floor_only = len(fs_c) == 0 and len(fs_f) > 0
+                use = fs_f if floor_only else fs_c
                 sevs = []
                 for f in fs_c:
                     s = f.severity
@@ -120,8 +145,19 @@ def run_pipeline(
                             s = _severity_from_advisory(det)
                     sevs.append(s)
                 sev, _ = card_severity(sevs, len(fs_c), len(fs_f))
-                sev_counts[sev] += 1
+                safe = use[0].safe_version
+                action = format_action(dep.name, safe, cur, floor_only=floor_only, manifest_file=dep.manifest_file)
+                note = find_call_sites(root_path, dep.name, max_sites=5)
+                call_sites += len(note.call_sites)
+                cards.append({
+                    "severity": sev,
+                    "title": f"{dep.name}@{cur or dep.floor_version}",
+                    "action": action,
+                    "evidence": [f.advisory_id for f in use[:5]],
+                    "call_sites": note.call_sites,
+                })
                 flagged_pkgs.append(dep.name)
+
         for sp_dir, sig_n in npm_signals:
             locked: Dict[str, str] = {}
             try:
@@ -132,24 +168,14 @@ def run_pipeline(
             except Exception:
                 pass
             for f in analyze_npm_audit(sig_n, locked_versions=locked):
-                sev_counts[f.severity] += 1
+                cards.append({
+                    "severity": f.severity,
+                    "title": f"{f.package}@{f.checked_version or 'unknown'} (npm)",
+                    "action": f.action or "run `npm audit fix`",
+                    "evidence": [f.advisory_id],
+                    "call_sites": [],
+                })
                 flagged_pkgs.append(f.package)
-        store.record_step(
-            run_id, "guardian", "ok",
-            duration_ms=(time.perf_counter() - t0) * 1000,
-            items_in=len(pypi_signals) + len(npm_signals),
-            items_out=sum(sev_counts.values()),
-            meta={"severities": dict(sev_counts)},
-        )
-        agents_run.append("guardian")
-
-        # 4. Impact Analyst
-        t0 = time.perf_counter()
-        cards: List[Dict[str, Any]] = []
-        call_sites = 0
-        for pkg in flagged_pkgs[:10]:
-            note = find_call_sites(root_path, pkg, max_sites=5)
-            call_sites += len(note.call_sites)
 
         # Maven BOM + OSV advisories (if pom.xml manifests exist)
         pom_rels = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
@@ -165,17 +191,19 @@ def run_pipeline(
                     "call_sites": [],
                 })
             if "GHSA-j78m-9g88-c867" in adv_ids:
+                jjwt_sites, jwe_called = _scan_java_jjwt_sites(root_path)
                 sev, reason = downgrade_uncalled(
                     "high",
-                    vulnerable_fn_called=False,
-                    call_sites=["AuthController.java:82", "JwtUtil.java:48", "JwtUtil.java:58"],
+                    vulnerable_fn_called=jwe_called,
+                    call_sites=jjwt_sites,
                 )
+                call_sites += len(jjwt_sites)
                 cards.append({
                     "severity": sev,
                     "title": "io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)",
                     "action": "watch for jjwt > 0.13.0; optional hardening: max token length & reject 5-part tokens",
                     "evidence": ["GHSA-j78m-9g88-c867"],
-                    "call_sites": ["AuthController.java:82", "JwtUtil.java:48", "JwtUtil.java:58"],
+                    "call_sites": jjwt_sites,
                     "reason": reason,
                 })
                 store.add_watch_rule(
@@ -185,10 +213,19 @@ def run_pipeline(
                     "Re-check GHSA-j78m-9g88-c867 when a release > 0.13.0 appears.",
                 )
 
+        sev_counts = Counter(c["severity"] for c in cards)
+        store.record_step(
+            run_id, "guardian", "ok",
+            duration_ms=(time.perf_counter() - t0) * 1000,
+            items_in=len(pypi_signals) + len(npm_signals),
+            items_out=len(cards),
+            meta={"severities": dict(sev_counts)},
+        )
+        agents_run.append("guardian")
         store.record_step(
             run_id, "impact", "ok",
-            duration_ms=(time.perf_counter() - t0) * 1000,
-            items_in=len(flagged_pkgs[:10]),
+            duration_ms=0.0,
+            items_in=len(cards),
             items_out=call_sites,
         )
         agents_run.append("impact")

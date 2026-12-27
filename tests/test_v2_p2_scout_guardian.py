@@ -108,3 +108,35 @@ def test_downgrade_uncalled_drops_one_level_and_cites_call_sites():
 
     kept_sev, _ = downgrade_uncalled("high", vulnerable_fn_called=True)
     assert kept_sev == "high"
+
+
+def test_conductor_stubbed_maven_cards_and_severities(tmp_path, monkeypatch):
+    from app.agents.conductor import run_pipeline
+
+    (tmp_path / "pom.xml").write_text("<project></project>", encoding="utf-8")
+    (tmp_path / "AuthController.java").write_text(
+        "class AuthController { void f(String t) { Jwts.parser().parseSignedClaims(t); } }\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "app.agents.conductor.scan_maven_services",
+        lambda *_a, **_kw: {
+            "counts": {},
+            "checked": 3,
+            "advisories": [
+                {"name": "org.springframework.boot:spring-boot-starter-actuator", "version": "3.2.5", "id": "GHSA-mgvc-8q2h-5pgc"},
+                {"name": "org.postgresql:postgresql", "version": "42.6.2", "id": "GHSA-98qh-xjc8-98pq"},
+                {"name": "io.jsonwebtoken:jjwt-impl", "version": "0.12.5", "id": "GHSA-j78m-9g88-c867"},
+            ],
+        },
+    )
+    res = run_pipeline(
+        tmp_path, "stub-java",
+        cache_path=tmp_path / "cache.db",
+        agents_db_path=tmp_path / "agents.db",
+        use_network=True,
+    )
+    by_title = {c["title"]: c for c in res["cards"]}
+    assert by_title["Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)"]["severity"] == "high"
+    assert by_title["io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)"]["severity"] == "plan"
+    assert res["severities"] == {"high": 1, "plan": 1}
