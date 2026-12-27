@@ -23,12 +23,18 @@
 - **ui/server** (`ui/server`) — api
 
 ## Capabilities
+- Continuously ingests **Prometheus** (`p95` latency, `5xx` error rates, request rates), **Docker** container states/CPU/memory. *(source: `README.md#1. Phase 1 Detection & Live Snapshot Engine (`server/live_snapshot.py`)`)*
+- Builds causal incident summaries directly from health probes, container states, and metric anomalies—eliminating noisy startup/shutdown log. *(source: `README.md#1. Phase 1 Detection & Live Snapshot Engine (`server/live_snapshot.py`)`)*
+- Four specialized agents (**Optimist**, **Critic**, **Fact-Checker**, **Orchestrator**) debate root causes and remediation plans in real. *(source: `README.md#2. Multi-Agent Adversarial Debate Engine (`Debate-and-Sandbox`)`)*
+- Streams every agent turn live over **NATS JetStream → SSE** to the **Live Incident Theater** with sub-2-second latency. *(source: `README.md#2. Multi-Agent Adversarial Debate Engine (`Debate-and-Sandbox`)`)*
+- Enforces a **4-layer Safety Shell** that vetoes destructive commands (e.g., `kubectl delete`, `DROP TABLE`, `rm -rf`) before execution. *(source: `README.md#2. Multi-Agent Adversarial Debate Engine (`Debate-and-Sandbox`)`)*
+- Reproduces the injected fault on an isolated `shadow-*` container, captures before/after observations, applies the proposed fix, and. *(source: `README.md#3. 8-Stage Shadow Sandbox Verification Engine`)*
+- If a fault cannot be reproduced in shadow, it honestly reports `NOT_APPLICABLE` (never faking a `PASSED` verdict) and routes to human. *(source: `README.md#3. 8-Stage Shadow Sandbox Verification Engine`)*
+- Enforces `config/policy.yaml` thresholds (`min_confidence: 85.0`, `require_shadow_verified: true`, `require_no_veto: true`). *(source: `README.md#4. Deterministic Policy Gate & Allowlisted Executor (`server/remediation/`)`)*
 - fault injection endpoints (21 routes across api-gateway, auth-service, order-service, payment-service) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
 - /api endpoints (3 routes: REQUEST /api/v1/auth, REQUEST /api/orders, REQUEST /api/payments) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java (+2 services):24`)*
 - /register endpoints (1 routes: POST /register) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:44`)*
 - /login endpoints (1 routes: POST /login) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:59`)*
-- /validate endpoints (1 routes: POST /validate) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:70`)*
-- /process endpoints (1 routes: POST /process) *(source: `laptop1/payment-service/src/main/java/com/autosre/paymentservice/PaymentController.java:15`)*
 
 ## Data flow
 ```mermaid

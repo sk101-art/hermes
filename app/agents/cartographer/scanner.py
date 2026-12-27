@@ -29,7 +29,7 @@ _IGNORE_EXACT = {
 _REQ_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9_.\-+]+)?")
 _VER_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 _PROP_RE = re.compile(r"\$\{([^}]+)\}")
-_GOOD_HEADING = re.compile(r"^(features|capabilities|what it does|usage|how it works|architecture|core features)\b", re.I)
+_GOOD_HEADING = re.compile(r"^(features|capabilities|what it does|usage|how it works|architecture|core features|core engines|overview|\d+\.\s)", re.I)
 _BAD_HEADING = re.compile(r"^(why|problem|motivation|background)\b", re.I)
 
 
