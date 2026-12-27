@@ -227,6 +227,15 @@ class AgentStore:
         d["status"] = r["status"]
         return d
 
+    def save_cards_patch(self, card_id: str, project: str, patch: Dict[str, Any]) -> None:
+        r = self.conn.execute("SELECT body_json FROM cards WHERE id = ? AND project = ?", (card_id, project)).fetchone()
+        if not r:
+            return
+        body = json.loads(r[0])
+        body["patch"] = patch
+        self.conn.execute("UPDATE cards SET body_json = ? WHERE id = ? AND project = ?", (json.dumps(body, default=str), card_id, project))
+        self.conn.commit()
+
     def set_card_status(self, card_id: str, status: str) -> None:
         self.conn.execute("UPDATE cards SET status = ? WHERE id = ?", (status, card_id))
         self.conn.commit()

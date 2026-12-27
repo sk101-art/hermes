@@ -72,6 +72,12 @@ def _offline_v2_agents(request, monkeypatch):
     for name in ("fetch_package_meta", "fetch_scorecard", "fetch_release_notes", "fetch_pypi_advisories",
                  "fetch_osv_vuln_detail", "fetch_npm_audit", "plan_parent_bump"):
         monkeypatch.setattr(conductor, name, lambda *_a, **_kw: None)
+    import app.agents.daily as daily
+    from app.llm.client import LLMClient
+
+    # Never load config/llm.env or call a provider from tests, even on a machine with keys.
+    monkeypatch.setattr(daily, "make_client", lambda store: LLMClient(env={}))
+    monkeypatch.setattr(daily.mm, "github_search", lambda *_a, **_kw: None)
     monkeypatch.setattr(conductor, "scan_maven_services",
                         lambda *_a, **_kw: {"counts": {}, "checked": 0, "advisories": [], "osv_failed": False})
     yield
