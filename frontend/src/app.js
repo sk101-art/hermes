@@ -9,7 +9,7 @@ import { getApiBaseUrl } from './api/client.js';
 import { router } from './state/router.js';
 import { operationManager } from './state/operation-manager.js';
 import { store } from './state/store.js';
-import { renderShell, NAV_ITEMS } from './components/shell.js';
+import { renderShell, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
 import { mountErrorBoundary } from './components/error-boundary.js';
 import { requestManager } from './state/request-manager.js';
 import {
@@ -34,6 +34,7 @@ import { renderChangesView } from './views/changes.js';
 import { renderCourtView } from './views/court.js';
 import { renderRuntimeView } from './views/runtime.js';
 import { renderStoryDetailView } from './views/story-detail.js';
+import { renderBriefView, renderHealthView, renderRadarView, renderAskView, renderAgentsView } from './views/v2.js';
 
 const appRoot = document.getElementById('app');
 let hasCompletedInitialNavigation = false;
@@ -106,6 +107,11 @@ function setupRoutes() {
     .on('changes', (route) => loadView('changes', renderChangesView, route.params))
     .on('runtime', (route) => loadView('runtime', renderRuntimeView, route.params))
     .on('story', (route) => loadView('story', renderStoryDetailView, route.params))
+    .on('brief', (route) => loadView('brief', renderBriefView, route.params))
+    .on('health', (route) => loadView('health', renderHealthView, route.params))
+    .on('radar', (route) => loadView('radar', renderRadarView, route.params))
+    .on('ask', (route) => loadView('ask', renderAskView, route.params))
+    .on('agents', (route) => loadView('agents', renderAgentsView, route.params))
     .on('*', () => router.navigate('today'));
 }
 
@@ -267,7 +273,7 @@ function updateShellState(state) {
   // Keep the breadcrumb in step with the active route (it was only set on first paint)
   const crumb = document.querySelector('.breadcrumb-current');
   if (crumb) {
-    const nav = NAV_ITEMS.find((n) => n.id === state.view);
+    const nav = NAV_ITEMS.find((n) => n.id === state.view) || V2_NAV_ITEMS.find((n) => n.id === state.view);
     crumb.textContent = nav ? nav.label : (state.view === 'story' ? 'Story Dossier' : crumb.textContent);
   }
 

@@ -17,13 +17,34 @@ export const NAV_ITEMS = [
   { id: 'runtime', label: 'Runtime', icon: 'runtime', hint: 'Engine & source health' },
 ];
 
+/** HERMES v2 companion pages (rendered as their own nav group above Workspace). */
+export const V2_NAV_ITEMS = [
+  { id: 'brief', label: 'Daily Brief', icon: 'brief', hint: 'At most three things to do today' },
+  { id: 'health', label: 'Project Health', icon: 'health', hint: 'Dependencies, advisories, freshness' },
+  { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
+  { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Answers grounded in your cards' },
+  { id: 'agents', label: 'Agent Trace', icon: 'agents', hint: 'Which agent ran and what failed' },
+];
+
+function renderNavList(items, state) {
+  return items.map((item) => {
+    const isActive = state.view === item.id;
+    return `<li class="nav-item" role="listitem">
+              <a href="#/${item.id}" class="nav-link ${isActive ? 'active' : ''}" data-nav-id="${item.id}" title="${escapeHtml(item.hint)}"${isActive ? ' aria-current="page"' : ''}>
+                <span class="nav-icon-wrapper" aria-hidden="true">${getIcon(item.icon)}</span>
+                <span>${escapeHtml(item.label)}</span>
+              </a>
+            </li>`;
+  }).join('');
+}
+
 /**
  * Render the entire App Shell layout.
  * @param {Object} state - Store state
  * @returns {string} HTML string
  */
 export function renderShell(state) {
-  const currentNav = NAV_ITEMS.find((n) => n.id === state.view) || NAV_ITEMS[0];
+  const currentNav = NAV_ITEMS.find((n) => n.id === state.view) || V2_NAV_ITEMS.find((n) => n.id === state.view) || NAV_ITEMS[0];
   const connectionClass = state.connectionStatus || 'unknown';
   const connectionLabel = state.connectionStatus === 'healthy'
     ? 'Local API · Online'
@@ -43,6 +64,13 @@ export function renderShell(state) {
           ${getIcon('x')}
         </button>
       </div>
+
+      <nav class="nav-section" aria-label="Companion Navigation">
+        <div class="nav-label">Companion</div>
+        <ul class="nav-list" role="list">
+          ${renderNavList(V2_NAV_ITEMS, state)}
+        </ul>
+      </nav>
 
       <nav class="nav-section" aria-label="Primary Navigation">
         <div class="nav-label">Workspace</div>

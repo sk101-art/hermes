@@ -212,7 +212,7 @@ def judge(matches: List[Match], dossier: Dict[str, Any], client=None, batch: int
     pool = matches[:top]
     accepted: List[Match] = []
     rejected: List[Dict[str, Any]] = []
-    if client is not None and client.available():
+    if client is not None and client.available() and os.environ.get("HERMES_LLM_CODE_SNIPPETS", "1") != "0":
         caps = "; ".join((c.get("text") if isinstance(c, dict) else str(c)) for c in (dossier.get("capabilities") or [])[:10])
         for i in range(0, len(pool), batch):
             chunk = pool[i:i + batch]

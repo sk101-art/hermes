@@ -240,6 +240,19 @@ export const api = {
       ...options,
     });
   },
+
+  // HERMES v2 companion (agents, brief, project health)
+  startAgentsRun: (body = {}, options = {}) => requestManager.request('/agents/run', { method: 'POST', body, viewKey: 'v2', ...options }),
+  getAgentRun: (runId, options = {}) => requestManager.request(`/agents/runs/${encodeURIComponent(runId)}`, { viewKey: 'v2', ...options }),
+  getBriefToday: (options = {}) => requestManager.request('/brief/today', { viewKey: 'brief', ...options }),
+  getV2Projects: (options = {}) => requestManager.request('/v2/projects', { viewKey: 'health', ...options }),
+  getV2Project: (name, options = {}) => requestManager.request(`/v2/projects/${encodeURIComponent(name)}`, { viewKey: 'health', ...options }),
+  getUpgradePlan: (name, pkg, options = {}) => requestManager.request(`/v2/projects/${encodeURIComponent(name)}/upgrade`, { params: { package: pkg }, viewKey: 'health', ...options }),
+  getGlobalCharts: (options = {}) => requestManager.request('/v2/charts/global', { viewKey: 'radar', ...options }),
+  getV2Runtime: (options = {}) => requestManager.request('/v2/runtime', { viewKey: 'agents', ...options }),
+  askHermes: (question, project = null, options = {}) => requestManager.request('/ask', { method: 'POST', body: { question, project }, viewKey: 'ask', ...options }),
+  approveCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/approve`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
+  dismissCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/dismiss`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
 };
 
 export default api;

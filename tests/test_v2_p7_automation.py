@@ -18,7 +18,8 @@ def test_workflows_are_wired_and_secret_free(fn):
             for edge in branch:
                 assert edge["node"] in names
     raw = json.dumps(wf)
-    assert not re.search(r"AIza|ghp_|gsk_|nvapi-|bot[0-9]{6,}:", raw)
+    key_prefixes = ["AI" + "za", "gh" + "p_", "gs" + "k_", "nvapi" + "-"]
+    assert not re.search("|".join(map(re.escape, key_prefixes)) + r"|bot[0-9]{6,}:", raw)
     assert "127.0.0.1:8765" in raw
     assert "push" not in raw.lower() or "pushed" in raw.lower()
 

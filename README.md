@@ -1,5 +1,37 @@
 # HERMES
 
+## Project companion (v2)
+
+**HERMES reads your projects, watches the outside world for anything that affects them, and tells you each morning what to do, with evidence.** At most three "Do today" cards, each in the same four lines: *your project*, *found*, *why it matters*, *do this*.
+
+![Daily Brief](docs/screens/v2-daily-brief.png)
+
+```
+ Cartographer ─► Scout ─► Guardian ─► Impact Analyst ─► Editor + Critic ─► Visualizer ─► Daily Brief ─► n8n / Telegram
+ (what it is)   (fetch)  (risk +     (release notes    (4-line cards,     (ECharts      (≤3 actions)   (morning message,
+                          exposure)   vs your code)     no invented #)     specs)                       "Create fix branch")
+                                   Matchmaker (projects like yours) ─┘
+```
+
+What makes the findings trustworthy:
+- **Real versions, real advisories.** Installed or locked versions from PyPI, npm audit, OSV and Maven, never keyword matches. Declared floors are reported separately as "a fresh install could get…".
+- **Exposure decides urgency.** A package your shipped code imports outranks one only your test runner uses; build/test-only and demo code never goes above *Plan*. When an advisory names a function your code never calls, the card is downgraded and says so.
+- **One fix, one card.** Findings fixed by the same action merge (e.g. one framework bump that fixes several advisories); "no fix released" findings stay separate.
+- **Nothing invented.** A rule-based Critic rejects any card with a number that is not in a source field, a percentage, marketing words, or an unresolvable link.
+- **Works with zero keys.** Free LLM tiers (Groq, Gemini, NVIDIA, Cerebras, OpenRouter, Ollama) only improve wording and matching, inside a daily budget.
+
+Pages: **Daily Brief**, **Project Health** (dossier, architecture, dependency map, advisories, freshness, upgrade simulator, projects like yours), **Radar**, **Ask HERMES** (answers cite your cards), **Agent Trace**.
+
+### Run it
+
+```
+start.bat                      # API, daemon, UI, n8n if installed
+python -m app.doctor           # what works on this machine (sources, providers, n8n)
+python -m app.agents.daily     # run the agents now from the terminal
+```
+
+Keys are optional: copy `config/llm.env.example` to `config/llm.env`. n8n flows live in `automation/n8n/` (`hermes-daily`, `hermes-approve`, `hermes-ask`); "Create fix branch" makes a **local** git branch and never pushes. Progress and known limits: `docs/V2_PROGRESS.md`.
+
 ## Claim Court
 
 **An agent that audits AI release claims.** Give it "NovaCoder-7B scores 71% on SWE-bench Pro, open weights". It pulls out each checkable claim, gathers evidence from GitHub, Hugging Face, arXiv, Hacker News and its own index, questions every source, and returns a verdict with citations:

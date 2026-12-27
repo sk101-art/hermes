@@ -32,3 +32,8 @@ data/runtime/
 
 data/court.db
 __pycache__/
+
+# HERMES v2 local state and keys
+config/llm.env
+data/agents.db
+data/cache.db

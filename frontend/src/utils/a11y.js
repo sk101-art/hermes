@@ -14,6 +14,11 @@ export const VIEW_TITLES = Object.freeze({
   changes: "Intelligence Changes & Transitions",
   runtime: "Engine Runtime & Telemetry",
   story: "Story Dossier",
+  brief: "Daily Brief",
+  health: "Project Health",
+  radar: "Radar",
+  ask: "Ask HERMES",
+  agents: "Agent Trace",
 });
 
 let announcementQueue = Promise.resolve();

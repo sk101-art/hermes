@@ -9,6 +9,10 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.js"
   },
+  "dependencies": {
+    "echarts": "^5.6.0",
+    "mermaid": "^11.4.0"
+  },
   "devDependencies": {
     "@vitejs/plugin-react": "latest",
     "axe-core": "^4.13.0",

@@ -213,7 +213,7 @@ def trace_gantt(steps: List[Dict[str, Any]]) -> ChartSpec:
                       "out": s.get("items_out"), "error": s.get("error")})
         t += dur
     opt = _base("Agent trace of the last run")
-    opt.update({"tooltip": {}, "grid": {"left": 110, "right": 24, "top": 16, "bottom": 32},
+    opt.update({"tooltip": {}, "grid": {"left": 170, "right": 40, "top": 16, "bottom": 32},
                 "xAxis": {"type": "value", "name": "ms"}, "yAxis": {"type": "category", "data": agents},
                 "series": [{"type": "custom", "renderItem": "__gantt__", "encode": {"x": [1, 2], "y": 0}, "data": data}]})
     failed = [r["agent"] for r in table if r["status"] not in ("ok",)]

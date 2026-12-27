@@ -185,3 +185,16 @@ def test_daily_run_all_offline_builds_brief(tmp_path, monkeypatch):
     charts = {c["id"] for c in s.charts_for("*")}
     assert {"health:heatmap", "radar"} <= charts
     assert s.latest_brief()["date"] == b["date"]
+
+
+def test_code_snippets_switch_blocks_llm(monkeypatch):
+    class Boom:
+        def available(self):
+            return True
+
+        def structured(self, *a, **k):
+            raise AssertionError("must not call")
+
+    monkeypatch.setenv("HERMES_LLM_CODE_SNIPPETS", "0")
+    out = synthesize({"repo_hash": "x", "summary": "s", "capabilities": [{"text": "a", "source": "b"}]}, Boom())
+    assert out["produced_by"] == "cartographer:deterministic"

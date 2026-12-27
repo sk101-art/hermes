@@ -67,7 +67,9 @@ def synthesize(dossier: Dict[str, Any], client, previous: Optional[Dict[str, Any
         return previous  # unchanged repo: no LLM call
     pack = evidence_pack(dossier)
     base = {"sentences": [], "produced_by": "cartographer:deterministic", "repo_hash": rh, "problems": []}
-    if client is None or not client.available() or len(pack) < 2:
+    import os
+
+    if client is None or not client.available() or len(pack) < 2 or os.environ.get("HERMES_LLM_CODE_SNIPPETS", "1") == "0":
         return base
     listing = "\n".join(f"{i} ({src}): {wrap_untrusted_content(t, src, 300)}" for i, t, src in pack)
     prompt = (f"Project name: {dossier.get('project_name')}\nEvidence:\n{listing}\n\n"
