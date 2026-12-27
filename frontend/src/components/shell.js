@@ -12,6 +12,7 @@ export const NAV_ITEMS = [
   { id: 'search', label: 'Search', icon: 'search', hint: 'Query intelligence corpus' },
   { id: 'projects', label: 'My Projects', icon: 'projects', hint: 'Contextual project matches' },
   { id: 'saved', label: 'Saved Library', icon: 'saved', hint: 'Longitudinal saved items' },
+  { id: 'court', label: 'Claim Court', icon: 'court', hint: 'Audited AI release claims' },
   { id: 'changes', label: 'Changes', icon: 'changes', hint: 'Intelligence delta tracking' },
   { id: 'runtime', label: 'Runtime', icon: 'runtime', hint: 'Engine & source health' },
 ];

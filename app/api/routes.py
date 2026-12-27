@@ -539,6 +539,7 @@ VALID_REFRESH_SCOPES = {
     "search_refresh",
     "story_recheck",
     "saved_hydration",
+    "court_audit",
 }
 
 @router.post("/projects", summary="Add a new project and enqueue async initial scan", status_code=202, response_model=Project)
@@ -843,16 +844,36 @@ class CourtRequest(_BaseModel):
 
 @router.post("/court/audit", summary="Put an AI release claim on trial (agents + evidence tools)")
 def court_audit(req: CourtRequest):
+    import os
     from app.court.llm import pick_llm
     from app.court.service import VerdictStore, audit_text
     refs = {k: v for k, v in (("github", req.github), ("huggingface", req.huggingface)) if v}
     res = audit_text(req.text, req.subject, req.source_url, refs, llm=pick_llm(req.llm),
-                     store=VerdictStore() if req.save else None)
+                     store=VerdictStore(os.path.join(os.path.dirname(os.path.abspath(get_db_path())), "court.db")) if req.save else None)
     flagged = [v for v in res["verdicts"] if v["label"] in ("overstated", "contradicted")]
     return {**res, "flagged": len(flagged), "alert": bool(flagged)}
 
 
-@router.get("/court/verdicts", summary="Stored verdicts (the Hype Ledger)")
-def court_verdicts(limit: int = Query(50, ge=1, le=500), label: Optional[str] = None):
+@router.get("/court/verdicts", summary="Stored Claim Court verdicts (live Hype Ledger)")
+def court_verdicts(limit: int = Query(100, ge=1, le=500), label: Optional[str] = None):
+    import os
     from app.court.service import VerdictStore
-    return {"verdicts": VerdictStore().recent(limit, label)}
+    path = os.path.join(os.path.dirname(os.path.abspath(get_db_path())), "court.db")
+    if not os.path.exists(path):
+        return {"verdicts": [], "count": 0}
+    rows = VerdictStore(path).recent(limit, label)
+    rows = [r for r in rows if (r.get("claim", {}).get("source_url") or "").strip()]
+    return {"verdicts": rows, "count": len(rows)}
+
+
+@router.get("/court/summary", summary="Claim Court totals and last daily run")
+def court_summary():
+    import os
+    from collections import Counter
+    from app.court.daily import last_run
+    from app.court.service import VerdictStore
+    path = os.path.join(os.path.dirname(os.path.abspath(get_db_path())), "court.db")
+    if not os.path.exists(path):
+        return {"total": 0, "labels": {}, "last_run": None}
+    rows = [r for r in VerdictStore(path).recent(500) if (r.get("claim", {}).get("source_url") or "").strip()]
+    return {"total": len(rows), "labels": dict(Counter(r["label"] for r in rows)), "last_run": last_run(path)}

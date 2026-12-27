@@ -10,6 +10,7 @@ export const VIEW_TITLES = Object.freeze({
   search: "Corpus Search & Discovery",
   projects: "Project Intelligence Alignment",
   saved: "Saved Intelligence Library",
+  court: "Claim Court · Hype Ledger",
   changes: "Intelligence Changes & Transitions",
   runtime: "Engine Runtime & Telemetry",
   story: "Story Dossier",

@@ -162,3 +162,86 @@ def test_ledger_skips_verdicts_without_source_url():
     assert "Blank source claim" not in out
     assert "Sourced claim" in out
     assert "https://huggingface.co/org/model" in out
+
+
+# ---------------------------------------------------------------- daily-cycle integration
+from datetime import datetime, timedelta, timezone
+
+from app.court.daily import candidate_claims, court_db_path, last_run, run_court_audit
+from app.models.schemas import Event
+
+
+class _FakeDB:
+    def __init__(self, path, events):
+        self.db_path, self._events = str(path), events
+
+    def get_recent_events(self, days=3, limit=400):
+        return self._events
+
+    def search_events_fts(self, *a, **k):
+        return []
+
+
+def _ev(i, title, url="https://example.org/post", text=""):
+    return Event(id=f"hn:{i}", title=title, text=text, url=url)
+
+
+def test_daily_stage_selects_only_checkable_sourced_claims():
+    evs = [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro"),
+           _ev(2, "Our team offsite photos"),
+           _ev(3, "Kite-7B released with open weights", url="https://huggingface.co/kite/kite-7b"),
+           _ev(4, "Nova-8B scores 80.0% on GPQA Diamond", url=None)]
+    pairs = candidate_claims(evs)
+    ids = [e.id for e, _ in pairs]
+    assert "hn:1" in ids and "hn:3" in ids and "hn:2" not in ids and "hn:4" not in ids
+    kite = [c for e, c in pairs if e.id == "hn:3"][0]
+    assert kite.artifact_refs["huggingface"] == "kite/kite-7b" and kite.artifact_refs["hermes_event"] == "hn:3"
+
+
+def test_daily_stage_stores_verdicts_beside_operational_db_and_rechecks_weekly(tmp_path):
+    db = _FakeDB(tmp_path / "ops.db", [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro")])
+    tools = EvidenceTools(fixtures=[fx("a", "We could not reproduce the reported 71.2% on SWE-bench Pro for Nova-7B. We got 58.4% on SWE-bench Pro.")])
+    now = datetime.now(timezone.utc)
+    first = run_court_audit(db, now=now, llm=NoLLM(), tools=tools)
+    assert first["audited"] == 1 and first["labels"] == {"contradicted": 1}
+    assert court_db_path(db) == str(tmp_path / "court.db")
+    again = run_court_audit(db, now=now, llm=NoLLM(), tools=tools)
+    assert again["audited"] == 0 and again["skipped_fresh"] == 1
+    later = run_court_audit(db, now=now + timedelta(days=8), llm=NoLLM(), tools=tools)
+    assert later["audited"] == 1
+    assert last_run(court_db_path(db))["audited"] == 1
+
+
+def test_daily_stage_never_raises_when_evidence_tools_break(tmp_path):
+    class Boom(EvidenceTools):
+        def fixture_docs(self, *a, **k):
+            raise RuntimeError("upstream down")
+    db = _FakeDB(tmp_path / "ops.db", [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro")])
+    res = run_court_audit(db, llm=NoLLM(), tools=Boom(fixtures=[fx("a", "x")]))
+    assert res["status"] in ("failed", "partial", "completed")  # reported, not raised
+
+
+def test_daily_refresh_wrapper_is_isolated(monkeypatch):
+    import app.court.daily as daily
+    from app.runtime.jobs import run_court_audit_stage
+    monkeypatch.setattr(daily, "run_court_audit", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    assert run_court_audit_stage(object())["status"] == "skipped"
+
+
+def test_court_audit_is_a_valid_sync_scope():
+    from app.api import routes
+    assert "court_audit" in routes.VALID_REFRESH_SCOPES
+
+
+def test_court_api_reads_verdicts_beside_operational_db(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api import routes
+    from app.api.server import app
+    monkeypatch.setattr(routes, "get_db_path", lambda: str(tmp_path / "ops.db"))
+    db = _FakeDB(tmp_path / "ops.db", [_ev(1, "Nova-7B scores 71.2% on SWE-bench Pro")])
+    run_court_audit(db, llm=NoLLM(), tools=EvidenceTools(fixtures=[fx("a", "We could not reproduce the reported 71.2% on SWE-bench Pro for Nova-7B. We got 58.4% on SWE-bench Pro.")]))
+    c = TestClient(app)
+    v = c.get("/court/verdicts").json()
+    s = c.get("/court/summary").json()
+    assert v["count"] == 1 and v["verdicts"][0]["label"] == "contradicted"
+    assert s["total"] == 1 and s["labels"] == {"contradicted": 1} and s["last_run"]["audited"] == 1

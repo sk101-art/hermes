@@ -415,5 +415,5 @@ def _sentence_with_number(text: str, v: float) -> Optional[str]:
 
 
 def _guess_subject(text: str) -> Optional[str]:
-    m = re.search(r"\b([A-Z][\w.\-]*(?:[ -][A-Z0-9][\w.\-]*){0,3})\b(?=\s+(?:scores|achieves|beats|outperforms|is|runs|reaches|gets|hits))", text)
+    m = re.search(r"\b([A-Z][\w.\-]*(?:[ -][A-Z0-9][\w.\-]*){0,3})\b(?=\s+(?:scores|scored|achieves|achieved|beats|outperforms|surpasses|matches|is|are|runs|reaches|gets|hits|posts|delivers|released|releases|ships|launches|launched|now|weights|goes))", text)
     return m.group(1) if m else None

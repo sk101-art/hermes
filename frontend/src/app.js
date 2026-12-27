@@ -9,7 +9,7 @@ import { getApiBaseUrl } from './api/client.js';
 import { router } from './state/router.js';
 import { operationManager } from './state/operation-manager.js';
 import { store } from './state/store.js';
-import { renderShell } from './components/shell.js';
+import { renderShell, NAV_ITEMS } from './components/shell.js';
 import { mountErrorBoundary } from './components/error-boundary.js';
 import { requestManager } from './state/request-manager.js';
 import {
@@ -31,6 +31,7 @@ import { renderSearchView } from './views/search.js';
 import { renderProjectsView } from './views/projects.js';
 import { renderSavedView } from './views/saved.js';
 import { renderChangesView } from './views/changes.js';
+import { renderCourtView } from './views/court.js';
 import { renderRuntimeView } from './views/runtime.js';
 import { renderStoryDetailView } from './views/story-detail.js';
 
@@ -101,6 +102,7 @@ function setupRoutes() {
     .on('search', (route) => loadView('search', renderSearchView, route.params))
     .on('projects', (route) => loadView('projects', renderProjectsView, route.params))
     .on('saved', (route) => loadView('saved', renderSavedView, route.params))
+    .on('court', (route) => loadView('court', renderCourtView, route.params))
     .on('changes', (route) => loadView('changes', renderChangesView, route.params))
     .on('runtime', (route) => loadView('runtime', renderRuntimeView, route.params))
     .on('story', (route) => loadView('story', renderStoryDetailView, route.params))
@@ -261,6 +263,13 @@ function updateShellState(state) {
       link.removeAttribute('aria-current');
     }
   });
+
+  // Keep the breadcrumb in step with the active route (it was only set on first paint)
+  const crumb = document.querySelector('.breadcrumb-current');
+  if (crumb) {
+    const nav = NAV_ITEMS.find((n) => n.id === state.view);
+    crumb.textContent = nav ? nav.label : (state.view === 'story' ? 'Story Dossier' : crumb.textContent);
+  }
 
   // Update connection status indicators
   const dots = document.querySelectorAll('.connection-indicator .status-dot, #btn-api-status .status-dot');

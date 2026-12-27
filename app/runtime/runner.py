@@ -114,6 +114,11 @@ def _execute_operation_scope(db: Database, op, now: datetime) -> None:
         run_longitudinal_recheck(db, now=now)
     elif op.scope == "saved_hydration":
         run_saved_hydration(db, now=now)
+    elif op.scope == "court_audit":
+        from app.runtime.jobs import run_court_audit_stage
+        res = run_court_audit_stage(db, now=now)
+        if res.get("status") == "failed":
+            raise ValueError(f"court_audit failed: {res.get('error', 'see logs')}")
     elif op.scope == "project_scan":
         # Targeted operation: scan ONLY the project named by op.target_id,
         # never all projects.

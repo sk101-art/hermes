@@ -42,3 +42,17 @@ def _isolate_hermes_env():
             os.environ.pop(k, None)
         else:
             os.environ[k] = v
+
+
+@pytest.fixture(autouse=True)
+def _offline_claim_court(request, monkeypatch):
+    """The daily refresh now includes a Claim Court stage that calls live GitHub /
+    Hugging Face APIs. Outside the Claim Court tests themselves, stub it so the rest
+    of the suite stays offline and deterministic."""
+    if request.node.fspath.basename == "test_court.py":
+        yield
+        return
+    import app.runtime.jobs as jobs
+    monkeypatch.setattr(jobs, "run_court_audit_stage",
+                        lambda *a, **k: {"status": "skipped", "reason": "stubbed in tests"})
+    yield

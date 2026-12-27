@@ -86,6 +86,12 @@ export const api = {
     );
   },
 
+  // Claim Court
+  getCourtVerdicts: (params = { limit: 200 }, options = {}) => {
+    return requestManager.request('/court/verdicts', { params, viewKey: 'court', ...options });
+  },
+  getCourtSummary: (options = {}) => requestManager.request('/court/summary', { viewKey: 'court', ...options }),
+
   // Saved Library
   getSavedItems: (params = { limit: 50, include_current: false }, options = {}) => {
     return requestManager.request('/saved', {

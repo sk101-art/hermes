@@ -785,6 +785,16 @@ def run_saved_hydration(
     }
 
 
+def run_court_audit_stage(db: Database, dry_run: bool = False, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Claim Court stage of the daily cycle. Fully isolated: returns a status, never raises."""
+    try:
+        from app.court.daily import run_court_audit
+        return run_court_audit(db, dry_run=dry_run, now=now)
+    except Exception as e:  # missing optional deps or any unexpected error
+        logger.warning(f"Claim Court stage skipped: {type(e).__name__}")
+        return {"status": "skipped", "error": type(e).__name__}
+
+
 def run_daily_refresh(
     db: Database,
     dry_run: bool = False,
@@ -795,7 +805,7 @@ def run_daily_refresh(
 ) -> Dict[str, Any]:
     """
     Executes the comprehensive Daily Refresh job pipeline sequentially:
-    Ingestion -> Semantic Processing -> Claims Processing -> Longitudinal Recheck ->
+    Ingestion -> Semantic Processing -> Claims Processing -> Claim Court -> Longitudinal Recheck ->
     Context Scan -> Context Match -> Inbox Generation -> Morning Briefing.
     """
     if now is None:
@@ -844,6 +854,8 @@ def run_daily_refresh(
         semantic_res = run_semantic_processing(db, dry_run=False, now=now)
         # 3. Claims
         claims_res = run_claims_processing(db, dry_run=False, now=now)
+        # 3b. Claim Court: audit today's AI release claims (isolated; never fails the day)
+        court_res = run_court_audit_stage(db, now=now)
         # 4. Recheck
         recheck_res = run_longitudinal_recheck(db, dry_run=False, now=now)
         # 5. Context Scan
