@@ -58,3 +58,20 @@ def _offline_claim_court(request, monkeypatch):
     monkeypatch.setattr(jobs, "run_court_audit_stage",
                         lambda *a, **k: {"status": "skipped", "reason": "stubbed in tests"})
     yield
+
+
+@pytest.fixture(autouse=True)
+def _offline_v2_agents(request, monkeypatch):
+    """v2 agent tests never touch the network (recorded fixtures only).
+    Set HERMES_LIVE=1 to run the opt-in live smoke test instead."""
+    if os.environ.get("HERMES_LIVE") == "1":
+        yield
+        return
+    import app.agents.conductor as conductor
+
+    for name in ("fetch_package_meta", "fetch_scorecard", "fetch_release_notes", "fetch_pypi_advisories",
+                 "fetch_osv_vuln_detail", "fetch_npm_audit", "plan_parent_bump"):
+        monkeypatch.setattr(conductor, name, lambda *_a, **_kw: None)
+    monkeypatch.setattr(conductor, "scan_maven_services",
+                        lambda *_a, **_kw: {"counts": {}, "checked": 0, "advisories": [], "osv_failed": False})
+    yield

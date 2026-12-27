@@ -87,7 +87,7 @@ def test_controller_grouping_and_cross_repo_classes(tmp_path):
     )
     d = build_dossier(tmp_path, project_name="grouped")
     texts = [c.text for c in d.capabilities]
-    assert any(t.startswith("authentication") and "register" in t and "login" in t for t in texts)
+    assert any(t.startswith("auth endpoints") and "register" in t and "login" in t for t in texts)
     assert not any("REQUEST /api/v1/auth" in t for t in texts)
 
     other = tmp_path / "debate_repo"

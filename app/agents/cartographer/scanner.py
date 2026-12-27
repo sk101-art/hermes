@@ -9,7 +9,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.cartographer.models import (
     CapabilityItem,
@@ -228,8 +228,23 @@ def _scan_python_ast(path: Path, rel: str) -> Tuple[ModuleSummary, List[Tuple[st
     return ModuleSummary(path=rel, lines=lines, imports=sorted(set(imports))[:15], symbols=sorted(set(symbols))[:15]), full_imports, hints
 
 
+_README_SKIP = re.compile(
+    r"install|setup|set up|getting started|quick ?start|prerequisite|requirement|licen[cs]e|contribut|"
+    r"environment|\benv\b|deploy|tech(nology)? stack|\bstack\b|built with|dependenc|scripts|commands|"
+    r"structure|folder|directory|faq|credit|acknowledg|contact|author|team|maintainer|why|problem|motivation|"
+    r"background|roadmap|todo|to-do|changelog|testing|\btests?\b|troubleshoot|screenshot|demo video|badge|table of contents|support",
+    re.I,
+)
+
+
 def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[CapabilityItem], bool]:
-    candidates = [root / "README.md", root / "readme.md"]
+    """Find the main README and extract feature bullets under any heading style.
+
+    General rule: bullets (or numbered items) are features unless their section is
+    clearly about setup/stack/meta (deny-list). Sections whose title looks like a
+    feature list are taken first.
+    """
+    candidates = [root / "README.md", root / "readme.md", root / "Readme.md"]
     for child in sorted(root.iterdir()):
         if child.is_dir() and not _is_ignored(child.name):
             candidates.extend([child / "README.md", child / "readme.md"])
@@ -237,25 +252,40 @@ def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[CapabilityItem],
         if p.exists() and p.is_file():
             raw = p.read_text(encoding="utf-8", errors="ignore")
             rel_readme = p.relative_to(root).as_posix()
+            no_code = re.sub(r"```.*?```", "", raw, flags=re.S)
             paras = [
                 re.sub(r"\s+", " ", b).strip()
-                for b in re.split(r"\n\s*\n", raw)
-                if b.strip() and not b.strip().startswith(("#", "```", "!", "|", "<"))
+                for b in re.split(r"\n\s*\n", no_code)
+                if b.strip() and not b.strip().startswith(("#", "!", "|", "<", "-", "*", "[!", ">"))
+                and not re.match(r"^\s*\d+\.\s", b)
             ]
-            summary = _trim_sentence(" ".join(paras[:2]), 320) if paras else ""
-            caps: List[CapabilityItem] = []
+            joined = re.sub(r"<[^>]+>", " ", " ".join(paras[:2]))
+            joined = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", joined)
+            summary = _trim_sentence(re.sub(r"\s+", " ", joined).strip(), 320) if paras else ""
+            preferred: List[CapabilityItem] = []
+            others: List[CapabilityItem] = []
             section = ""
-            in_good = False
-            for ln in raw.splitlines():
+            skip = False
+            good = False
+            for ln in no_code.splitlines():
                 hm = re.match(r"^\s*#{1,4}\s+(.*)$", ln)
                 if hm:
-                    section = hm.group(1).strip()
-                    in_good = bool(_GOOD_HEADING.search(section)) and not bool(_BAD_HEADING.search(section))
+                    section = re.sub(r"[^\w\s&/.-]", "", hm.group(1)).strip()
+                    skip = bool(_README_SKIP.search(section))
+                    good = bool(_GOOD_HEADING.search(section))
                     continue
-                if in_good and re.match(r"^\s*[-*]\s+\w+", ln):
-                    txt = _trim_sentence(ln.lstrip("-* ").strip(), 140)
-                    if txt and len(caps) < 8:
-                        caps.append(CapabilityItem(text=txt, source=f"{rel_readme}#{section}"))
+                if skip or not section:
+                    continue
+                bm = re.match(r"^\s{0,3}(?:[-*+]|\d+[.)])\s+(.+)$", ln)
+                if not bm:
+                    continue
+                txt = re.sub(r"\*\*|__|`", "", bm.group(1)).strip()
+                txt = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", txt)
+                if len(txt) < 12 or txt.lower().startswith(("http", "npm ", "pip ", "cd ", "git ")):
+                    continue
+                item = CapabilityItem(text=_trim_sentence(txt, 160), source=f"{rel_readme}#{section}", status="readme")
+                (preferred if good else others).append(item)
+            caps = (preferred + others)[:8]
             return p, summary, caps, len(paras) <= 1
     return None, "", [], False
 
@@ -341,6 +371,9 @@ def _is_data_class(node: ast.ClassDef) -> bool:
     return False
 
 
+_FAULT_WORDS_RE = re.compile(r"chaos|fault|failure.?inject|inject.?failure", re.I)
+
+
 def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[str], Optional[str]]:
     agent_caps: List[CapabilityItem] = []
     route_groups: Dict[Tuple[str, str], List[Tuple[str, str, int]]] = {}
@@ -399,63 +432,69 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                         prefix = "/" + (rpath.strip("/").split("/")[0] if rpath.strip("/") else "")
                         route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
 
-    # Deduplicate identical route prefixes across copied controllers; group all
-    # ChaosController/fault-injection routes into one family capability, and group
-    # other controllers generically by stem.
-    _FAULT_PFX = {"/chaos", "/memory-leak", "/deadlock", "/slow", "/throw", "/sql-lock", "/exhaust-pool"}
+    # Group routes by controller/module (general rule, no project names):
+    # - a controller whose name or path says chaos/fault/failure/inject is a
+    #   "fault injection" family, merged across services;
+    # - other controllers become one line each, named from the class stem;
+    # - prefix-only class mappings (REQUEST /api/...) are never capabilities.
     fault_services: List[str] = []
     fault_routes = set()
     fault_first_src: Optional[str] = None
     ctrl_groups: Dict[str, Tuple[List[str], Optional[str]]] = {}
     merged: Dict[str, Tuple[List[str], List[Tuple[str, str, int]]]] = {}
     for (rel, prefix), items in route_groups.items():
-        low_rel = rel.lower()
-        if "chaoscontroller" in low_rel or "failureinjectioncontroller" in low_rel or prefix in _FAULT_PFX:
-            svc = rel.split("/")[1] if "/" in rel else rel
+        real = [it for it in items if it[0] != "REQUEST"]
+        if not real:
+            continue
+        stem = Path(rel).stem
+        if _FAULT_WORDS_RE.search(stem) or _FAULT_WORDS_RE.search(rel.rsplit("/", 1)[0]):
+            parts = rel.split("/")
+            svc = next((x for x in parts if x.endswith(("-service", "-gateway", "service", "gateway"))), parts[0])
             if svc not in fault_services:
                 fault_services.append(svc)
-            for m, rp, ln in items:
+            for m, rp, ln in real:
                 fault_routes.add((m, rp))
                 if not fault_first_src:
                     fault_first_src = f"{rel}:{ln}"
             continue
-        stem = Path(rel).stem
-        if stem.endswith("Controller") and stem not in ("Controller",):
-            label = re.sub(r"Controller$", "", stem).lower()
-            acts, _src = ctrl_groups.setdefault(label, ([], f"{rel}:{items[0][2]}"))
-            for m, rp, _ in items:
-                if m != "REQUEST" and rp.strip("/") not in acts:
-                    acts.append(rp.strip("/"))
+        if stem.endswith("Controller") and stem != "Controller":
+            words = re.sub(r"(?<!^)(?=[A-Z])", " ", re.sub(r"Controller$", "", stem)).lower()
+            label = f"{words} endpoints"
+            acts, _src = ctrl_groups.setdefault(label, ([], f"{rel}:{real[0][2]}"))
+            for m, rp, _ in real:
+                leaf = rp.strip("/").split("/")[-1] or "/"
+                if leaf not in acts:
+                    acts.append(leaf)
             continue
         sources, all_items = merged.setdefault(prefix, ([], []))
         if rel not in sources:
             sources.append(rel)
-        for it in items:
-            if it[0] != "REQUEST" and (it[0], it[1]) not in {(x[0], x[1]) for x in all_items}:
+        for it in real:
+            if (it[0], it[1]) not in {(x[0], x[1]) for x in all_items}:
                 all_items.append(it)
 
     caps: List[CapabilityItem] = []
     if fault_routes:
         caps.append(CapabilityItem(
             text=f"fault injection endpoints ({len(fault_routes)} routes across {', '.join(sorted(fault_services))})",
-            source=fault_first_src or "ChaosController.java",
+            source=fault_first_src or "",
         ))
     for label, (acts, src) in ctrl_groups.items():
         detail = f" ({', '.join(acts[:4])})" if acts else ""
         caps.append(CapabilityItem(text=f"{label}{detail}", source=src or label))
     for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):
-        if not items or len(caps) >= 8:
+        if not items or len(caps) >= 14:
             continue
         sample = ", ".join(f"{m} {rp}" for m, rp, _ in items[:3])
         if len(items) > 3:
             sample += ", ..."
         where = sources[0] if len(sources) == 1 else f"{sources[0]} (+{len(sources) - 1} services)"
         caps.append(CapabilityItem(
-            text=f"{prefix} endpoints ({len(items)} routes: {sample})",
+            text=f"{prefix} endpoints ({len(items)} route{'s' if len(items) != 1 else ''}: {sample})",
             source=f"{where}:{items[0][2]}",
         ))
     for ac in agent_caps:
-        if len(caps) >= 12:
+        if len(caps) >= 20:
             break
         caps.append(ac)
     return caps, sorted(set(agent_names)), main_doc
@@ -526,6 +565,7 @@ def _parse_frontend_api_edges(root: Path, components: List[Component]) -> List[F
 
 
 def _build_non_python_edges(root: Path, components: List[Component]) -> List[FlowEdge]:
+    name_hint = "gateway"
     edges: List[FlowEdge] = []
     seen = set()
     comp_names = {c.name.lower(): c.name for c in components}
@@ -538,15 +578,24 @@ def _build_non_python_edges(root: Path, components: List[Component]) -> List[Flo
             if low.startswith("application") and low.endswith((".yml", ".yaml", ".properties")):
                 text = p.read_text(encoding="utf-8", errors="ignore")
                 for i, line in enumerate(text.splitlines(), 1):
-                    m = re.search(r"uri:\s*lb://([A-Za-z0-9_\-]+)", line, re.I)
+                    m = re.search(r"uri:\s*(lb|https?)://([A-Za-z0-9_\-.]+)", line, re.I)
                     if m:
-                        target = m.group(1).lower()
-                        dst = comp_names.get(target, m.group(1))
-                        src = next((c.name for c in components if "gateway" in c.name.lower()), "api-gateway")
+                        host = m.group(2).split(".")[0].lower()
+                        if host in ("localhost", "127", "0", "example"):
+                            continue
+                        dst = comp_names.get(host)
+                        if dst is None and m.group(1).lower() != "lb":
+                            continue  # plain http:// only counts when it names a known service
+                        dst = dst or m.group(2)
+                        owner = max((c for c in components if c.path != "." and rel.startswith(c.path + "/")),
+                                    key=lambda c: len(c.path), default=None)
+                        src = owner.name if owner else next((c.name for c in components if "gateway" in c.name.lower()), name_hint)
+                        if src == dst:
+                            continue
                         key = (src, dst)
                         if key not in seen:
                             seen.add(key)
-                            edges.append(FlowEdge(src=src, dst=dst, evidence=f"{rel}:{i} uri: lb://{m.group(1)}"))
+                            edges.append(FlowEdge(src=src, dst=dst, evidence=f"{rel}:{i} uri: {m.group(1)}://{m.group(2)}"))
     edges.extend(_parse_docker_compose_edges(root, components))
     edges.extend(_parse_frontend_api_edges(root, components))
     return edges
@@ -656,6 +705,118 @@ def _build_data_flow_mermaid(project_name: str, components: List[Component], edg
         if e.src in ids and e.dst in ids:
             lines.append(f"  {ids[e.src]} --> {ids[e.dst]}")
     return "\n".join(lines)
+
+
+_JS_EXT = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+_NEXT_PAGE_RE = re.compile(r"^page\.(?:jsx?|tsx?|mdx)$")
+_NEXT_ROUTE_RE = re.compile(r"^route\.(?:js|ts)$")
+_HTTP_EXPORT_RE = re.compile(r"export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b")
+_EXPRESS_RE = re.compile(r"\b(?:app|router|server|api)\.(get|post|put|patch|delete)\(\s*['\"`](/[^'\"`]*)")
+_PRISMA_MODEL_RE = re.compile(r"^\s*model\s+(\w+)\s*\{", re.M)
+_PRISMA_PROVIDER_RE = re.compile(r"provider\s*=\s*\"(postgresql|mysql|sqlite|mongodb|sqlserver|cockroachdb)\"")
+
+
+def _next_route_path(rel_dir: str) -> Optional[str]:
+    """Map a Next.js app/ or pages/ directory to its URL path; drop (groups) and private _folders."""
+    parts = rel_dir.split("/")
+    for marker in ("app", "pages"):
+        if marker in parts:
+            idx = len(parts) - 1 - parts[::-1].index(marker)
+            segs = [x for x in parts[idx + 1:] if x and not (x.startswith("(") and x.endswith(")")) and not x.startswith("_") and not x.startswith("@")]
+            return "/" + "/".join(segs)
+    return None
+
+
+def _extract_js_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[str], Dict[str, Any]]:
+    """General JS/TS understanding: Next.js app/pages routes, API route handlers,
+    Express-style routers, UI component folders and Prisma data models."""
+    pages: List[Tuple[str, str]] = []
+    api: List[Tuple[str, str, str]] = []
+    comp_dirs: Dict[str, int] = {}
+    facts: Dict[str, Any] = {"models": [], "db_provider": None}
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d) and d not in (".next", "out", "coverage", "public"))
+        rel_dir = Path(dirpath).relative_to(root).as_posix()
+        if rel_dir == ".":
+            rel_dir = ""
+        lowdir = "/" + rel_dir.lower() + "/"
+        if any(t in lowdir for t in ("/test/", "/tests/", "/__tests__/", "/e2e/", "/scripts/")):
+            continue
+        for fn in sorted(files):
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            if fn == "schema.prisma":
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+                facts["models"] = _PRISMA_MODEL_RE.findall(txt)[:20]
+                pm = _PRISMA_PROVIDER_RE.search(txt)
+                facts["db_provider"] = pm.group(1) if pm else None
+                facts["prisma_src"] = rel
+                continue
+            if not fn.lower().endswith(_JS_EXT) or any(t in fn.lower() for t in (".test.", ".spec.", ".config.", ".setup.", ".d.ts")):
+                continue
+            segs = rel_dir.split("/") if rel_dir else []
+            in_router = "app" in segs or "pages" in segs
+            if in_router and _NEXT_PAGE_RE.match(fn):
+                rp = _next_route_path(rel_dir)
+                if rp is not None:
+                    pages.append((rp, f"{rel}:1"))
+                continue
+            if in_router and _NEXT_ROUTE_RE.match(fn):
+                rp = _next_route_path(rel_dir)
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                for i, ln in enumerate(text.splitlines(), 1):
+                    m = _HTTP_EXPORT_RE.search(ln)
+                    if m and rp is not None:
+                        api.append((m.group(1), rp, f"{rel}:{i}"))
+                continue
+            if "pages" in segs and "api" in segs:
+                rp = _next_route_path(rel_dir + "/" + re.sub(r"\.(jsx?|tsx?)$", "", fn))
+                rp = re.sub(r"/index$", "", rp or "")
+                api.append(("ANY", rp or "/api", f"{rel}:1"))
+                continue
+            if "pages" in segs and not fn.startswith("_"):
+                stem = re.sub(r"\.(jsx?|tsx?)$", "", fn)
+                rp = _next_route_path(rel_dir + ("" if stem == "index" else "/" + stem))
+                if rp is not None:
+                    pages.append((rp, f"{rel}:1"))
+                continue
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                continue
+            for i, ln in enumerate(text.splitlines(), 1):
+                m = _EXPRESS_RE.search(ln)
+                if m:
+                    api.append((m.group(1).upper(), m.group(2), f"{rel}:{i}"))
+            if "components" in segs and fn.endswith((".jsx", ".tsx")):
+                ci = segs.index("components")
+                group = segs[ci + 1] if len(segs) > ci + 1 else "components"
+                comp_dirs[group] = comp_dirs.get(group, 0) + 1
+    caps: List[CapabilityItem] = []
+    if pages:
+        uniq = sorted({rp for rp, _ in pages}, key=lambda x: (x.count("/"), x))
+        sample = ", ".join(uniq[:6]) + (", ..." if len(uniq) > 6 else "")
+        caps.append(CapabilityItem(text=f"web pages ({len(uniq)}: {sample})", source=sorted(pages)[0][1], status="code"))
+    if api:
+        groups: Dict[str, List[Tuple[str, str, str]]] = {}
+        for m, rp, src in api:
+            segs = [x for x in rp.split("/") if x]
+            key = "/".join(segs[:2]) if segs[:1] == ["api"] else (segs[0] if segs else "")
+            groups.setdefault(key, []).append((m, rp, src))
+        for key, items in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:6]:
+            uniq_items = sorted({(m, rp) for m, rp, _ in items})
+            sample = ", ".join(f"{m} {rp}" for m, rp in uniq_items[:4]) + (", ..." if len(uniq_items) > 4 else "")
+            caps.append(CapabilityItem(text=f"/{key} API ({len(uniq_items)} handler{'s' if len(uniq_items) != 1 else ''}: {sample})", source=items[0][2], status="code"))
+    if facts["models"]:
+        prov = f" on {facts['db_provider']}" if facts["db_provider"] else ""
+        caps.append(CapabilityItem(text=f"data model{prov}: {', '.join(facts['models'][:8])}", source=facts["prisma_src"], status="code"))
+    if comp_dirs:
+        top = sorted(comp_dirs.items(), key=lambda kv: -kv[1])[:5]
+        caps.append(CapabilityItem(
+            text="UI components: " + ", ".join(f"{g} ({n})" for g, n in top),
+            source="components/", status="code",
+        ))
+    return caps, [rp for rp, _ in pages], facts
 
 
 def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max_py_files: int = 120) -> ProjectDossier:
@@ -815,6 +976,19 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
         ((root / "automation" / "n8n").exists(), "n8n workflows"),
         ("langgraph" in dep_names, "LangGraph"),
         ("mcp" in dep_names or "fastmcp" in dep_names, "MCP server/client"),
+        ("next" in dep_names, "Next.js"),
+        ("express" in dep_names, "Express"),
+        ("hono" in dep_names, "Hono"),
+        ("prisma" in dep_names or "@prisma/client" in dep_names, "Prisma ORM"),
+        ("next-auth" in dep_names or "@auth/core" in dep_names, "Auth.js / NextAuth"),
+        ("tailwindcss" in dep_names, "Tailwind CSS"),
+        ("mysql2" in dep_names or "mysql" in dep_names, "MySQL"),
+        ("pg" in dep_names or "postgres" in dep_names, "Postgres"),
+        ("mongoose" in dep_names or "mongodb" in dep_names, "MongoDB"),
+        ("@supabase/supabase-js" in dep_names, "Supabase"),
+        ("firebase" in dep_names, "Firebase"),
+        ("three" in dep_names or "@react-three/fiber" in dep_names, "Three.js"),
+        ("framer-motion" in dep_names or "gsap" in dep_names, "Animation (framer-motion/GSAP)"),
     ]:
         if cond and label not in infra:
             infra.append(label)
@@ -823,9 +997,19 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
     components = _detect_components(root, subprojects)
     edges = _build_evidence_edges(components, mod_imports) + _build_non_python_edges(root, components)
     code_caps, agent_names, main_doc = _extract_code_capabilities(root)
+    for c in code_caps:
+        if not c.status:
+            c.status = "code"
+    js_caps: List[CapabilityItem] = []
+    if "node" in stack:
+        js_caps, _pages, js_facts = _extract_js_capabilities(root)
+        if js_facts.get("db_provider"):
+            label = {"postgresql": "Postgres", "mysql": "MySQL", "sqlite": "SQLite", "mongodb": "MongoDB"}.get(js_facts["db_provider"], js_facts["db_provider"])
+            if label not in infra:
+                infra.append(label)
     caps: List[CapabilityItem] = []
-    for item in list(readme_caps) + code_caps:
-        if len(caps) < 12:
+    for item in code_caps + js_caps + list(readme_caps):
+        if len(caps) < 16:
             caps.append(item)
     if not caps:
         for ep in entrypoints[:3]:

@@ -56,6 +56,65 @@ CREATE TABLE IF NOT EXISTS watch_rules (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS dossiers (
+    project TEXT PRIMARY KEY,
+    run_id TEXT,
+    repo_hash TEXT,
+    body_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cards (
+    id TEXT NOT NULL,
+    project TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    PRIMARY KEY (id, project)
+);
+
+CREATE TABLE IF NOT EXISTS chart_specs (
+    id TEXT NOT NULL,
+    project TEXT NOT NULL,
+    run_id TEXT,
+    body_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (id, project)
+);
+
+CREATE TABLE IF NOT EXISTS package_meta (
+    project TEXT NOT NULL,
+    package TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project, package)
+);
+
+CREATE TABLE IF NOT EXISTS briefs (
+    date TEXT PRIMARY KEY,
+    body_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS matches (
+    id TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    card_id TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    branch TEXT,
+    status TEXT NOT NULL,
+    detail TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run ON agent_steps(run_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at);
 """
@@ -77,12 +136,161 @@ class AgentStore:
     def close(self) -> None:
         self.conn.close()
 
-    def start_run(self, run_id: str, trigger: str = "manual") -> None:
+    def start_run(self, run_id: str, trigger: str = "manual", project: Optional[str] = None) -> None:
         self.conn.execute(
-            "INSERT INTO agent_runs (id, status, trigger, started_at, summary_json) VALUES (?, 'running', ?, ?, '{}')",
-            (run_id, trigger, _now()),
+            "INSERT OR REPLACE INTO agent_runs (id, status, trigger, started_at, summary_json) VALUES (?, 'running', ?, ?, ?)",
+            (run_id, trigger, _now(), json.dumps({"project": project} if project else {})),
         )
         self.conn.commit()
+
+    def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        r = self.conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["summary"] = json.loads(d.pop("summary_json") or "{}")
+        return d
+
+    def expire_stale_runs(self, max_age_s: int = 3600) -> int:
+        """Lease: a run left 'running' longer than ``max_age_s`` is marked expired."""
+        cutoff = (datetime.now(timezone.utc).timestamp() - max_age_s)
+        n = 0
+        for r in self.conn.execute("SELECT id, started_at FROM agent_runs WHERE status = 'running'").fetchall():
+            try:
+                if datetime.fromisoformat(r["started_at"]).timestamp() < cutoff:
+                    self.conn.execute("UPDATE agent_runs SET status = 'expired', finished_at = ? WHERE id = ?", (_now(), r["id"]))
+                    n += 1
+            except ValueError:
+                continue
+        self.conn.commit()
+        return n
+
+    # --- v2 artifacts -------------------------------------------------------
+    def save_dossier(self, project: str, body: Dict[str, Any], run_id: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO dossiers (project, run_id, repo_hash, body_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (project, run_id, body.get("repo_hash", ""), json.dumps(body, default=str), _now()),
+        )
+        self.conn.commit()
+
+    def get_dossier(self, project: str) -> Optional[Dict[str, Any]]:
+        r = self.conn.execute("SELECT body_json, updated_at FROM dossiers WHERE project = ?", (project,)).fetchone()
+        if not r:
+            return None
+        d = json.loads(r["body_json"])
+        d["updated_at"] = r["updated_at"]
+        return d
+
+    def list_dossier_projects(self) -> List[str]:
+        return [r[0] for r in self.conn.execute("SELECT project FROM dossiers ORDER BY project").fetchall()]
+
+    def save_cards(self, project: str, run_id: str, cards: List[Dict[str, Any]]) -> None:
+        """Upsert this run's cards; cards not seen in this run are marked resolved.
+        ``first_seen`` survives across runs so the UI can say "open since"."""
+        now = _now()
+        ids = []
+        for c in cards:
+            ids.append(c["id"])
+            row = self.conn.execute("SELECT first_seen, status FROM cards WHERE id = ? AND project = ?", (c["id"], project)).fetchone()
+            first = row["first_seen"] if row else now
+            status = row["status"] if row and row["status"] in ("approved", "dismissed") else "open"
+            c["first_seen"] = first
+            self.conn.execute(
+                "INSERT OR REPLACE INTO cards (id, project, run_id, severity, body_json, first_seen, last_seen, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (c["id"], project, run_id, c["severity"], json.dumps(c, default=str), first, now, status),
+            )
+        q = "UPDATE cards SET status = 'resolved' WHERE project = ? AND status = 'open'"
+        if ids:
+            q += " AND id NOT IN (%s)" % ",".join("?" * len(ids))
+        self.conn.execute(q, (project, *ids))
+        self.conn.commit()
+
+    def open_cards(self, project: Optional[str] = None) -> List[Dict[str, Any]]:
+        q = "SELECT body_json, first_seen, status FROM cards WHERE status IN ('open', 'approved')"
+        args: tuple = ()
+        if project:
+            q += " AND project = ?"
+            args = (project,)
+        out = []
+        for r in self.conn.execute(q, args).fetchall():
+            d = json.loads(r["body_json"])
+            d["first_seen"] = r["first_seen"]
+            d["status"] = r["status"]
+            out.append(d)
+        return out
+
+    def get_card(self, card_id: str) -> Optional[Dict[str, Any]]:
+        r = self.conn.execute("SELECT body_json, status FROM cards WHERE id = ?", (card_id,)).fetchone()
+        if not r:
+            return None
+        d = json.loads(r["body_json"])
+        d["status"] = r["status"]
+        return d
+
+    def set_card_status(self, card_id: str, status: str) -> None:
+        self.conn.execute("UPDATE cards SET status = ? WHERE id = ?", (status, card_id))
+        self.conn.commit()
+
+    def save_charts(self, project: str, run_id: str, charts: List[Dict[str, Any]]) -> None:
+        for c in charts:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO chart_specs (id, project, run_id, body_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (c["id"], project, run_id, json.dumps(c, default=str), _now()),
+            )
+        self.conn.commit()
+
+    def charts_for(self, project: str) -> List[Dict[str, Any]]:
+        return [json.loads(r[0]) for r in self.conn.execute(
+            "SELECT body_json FROM chart_specs WHERE project = ? ORDER BY id", (project,)).fetchall()]
+
+    def save_metas(self, project: str, metas: Dict[str, Dict[str, Any]]) -> None:
+        for pkg, body in metas.items():
+            self.conn.execute(
+                "INSERT OR REPLACE INTO package_meta (project, package, body_json, updated_at) VALUES (?, ?, ?, ?)",
+                (project, pkg, json.dumps(body, default=str), _now()),
+            )
+        self.conn.commit()
+
+    def metas_for(self, project: str) -> Dict[str, Dict[str, Any]]:
+        return {r[0]: json.loads(r[1]) for r in self.conn.execute(
+            "SELECT package, body_json FROM package_meta WHERE project = ?", (project,)).fetchall()}
+
+    def save_brief(self, date: str, body: Dict[str, Any]) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO briefs (date, body_json, created_at) VALUES (?, ?, ?)",
+                          (date, json.dumps(body, default=str), _now()))
+        self.conn.commit()
+
+    def latest_brief(self) -> Optional[Dict[str, Any]]:
+        r = self.conn.execute("SELECT body_json FROM briefs ORDER BY date DESC LIMIT 1").fetchone()
+        return json.loads(r[0]) if r else None
+
+    def save_matches(self, project: str, matches: List[Dict[str, Any]]) -> None:
+        self.conn.execute("DELETE FROM matches WHERE project = ?", (project,))
+        for m in matches:
+            self.conn.execute("INSERT OR REPLACE INTO matches (id, project, body_json, updated_at) VALUES (?, ?, ?, ?)",
+                              (m["id"], project, json.dumps(m, default=str), _now()))
+        self.conn.commit()
+
+    def matches_for(self, project: Optional[str] = None) -> List[Dict[str, Any]]:
+        q, args = "SELECT body_json FROM matches", ()
+        if project:
+            q, args = q + " WHERE project = ?", (project,)
+        return [json.loads(r[0]) for r in self.conn.execute(q, args).fetchall()]
+
+    def record_approval(self, card_id: str, project: str, status: str, branch: Optional[str] = None, detail: str = "") -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO approvals (card_id, project, branch, status, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (card_id, project, branch, status, detail, _now()),
+        )
+        self.conn.commit()
+
+    def llm_calls_today(self) -> Dict[str, int]:
+        day = datetime.now(timezone.utc).date().isoformat()
+        r = self.conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM llm_usage WHERE created_at >= ?",
+            (day,),
+        ).fetchone()
+        return {"calls": int(r[0]), "tokens": int(r[1])}
 
     def finish_run(self, run_id: str, status: str = "completed", summary: Optional[Dict[str, Any]] = None) -> None:
         self.conn.execute(

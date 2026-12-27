@@ -1,58 +1,118 @@
-"""HERMES v2 deterministic Conductor: cartographer -> scout -> guardian -> impact.
+"""HERMES v2 Conductor (deterministic): Cartographer -> Scout -> Guardian -> Impact
+-> Editor/Critic -> Visualizer, with an agent trace in ``data/agents.db``.
 
-Records every agent step in ``AgentStore`` (data/agents.db) and never touches
-the immutable baseline ``data/tech_intel.db``.
+Rules that hold for every project (no project names, no hard-coded advisories):
+- current risk uses installed/locked versions; declared floors are a separate
+  "fresh install" finding capped at plan;
+- exposure decides urgency: shipped > unknown > dev/demo (dev and demo cap at plan);
+- an advisory that names specific functions is downgraded one level when the
+  code that imports the package never calls them;
+- every external source is cached and timeout-bounded; a failed source is
+  reported as unchecked, never as clean.
 """
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from app.agents.cards.builder import advisory_evidence, build_cards
+from app.agents.cards.critic import review
+from app.agents.cards.models import SEV_RANK, Card, Evidence, Finding
+from app.agents.cards import visualizer
 from app.agents.cartographer import build_dossier
 from app.agents.guardian.analyzer import (
+    _severity_from_advisory,
     analyze_npm_audit,
     analyze_pypi_signal,
     card_severity,
     compute_shipped_npm,
-    downgrade_uncalled,
     find_shipped_js_imports,
     format_action,
-    _severity_from_advisory,
 )
-from app.agents.impact import find_call_sites
+from app.agents.guardian.checks import (
+    demo_dirs,
+    impact_from_releases,
+    license_conflict,
+    project_license,
+    symbol_sites,
+    usage_sites,
+    vulnerable_symbols,
+)
 from app.agents.scout.fetcher import (
     HttpCache,
     fetch_npm_audit,
     fetch_osv_vuln_detail,
     fetch_pypi_advisories,
 )
-from app.agents.scout.maven import scan_maven_services
+from app.agents.scout.maven import osv_fixed_version, plan_parent_bump, scan_maven_services
+from app.agents.scout.meta import fetch_package_meta, fetch_release_notes, fetch_scorecard, months_since
 from app.agents.store import AgentStore
 
+STEP_DOWN = {"critical": "high", "high": "plan", "plan": "fyi", "fyi": "fyi"}
+MAX_META = 40
+MAX_IMPACT = 8
+STALE_MONTHS = 18
 
-def _scan_java_jjwt_sites(root_path: str | Path) -> tuple[list[str], bool]:
-    """Scan Java source files for jjwt parser call sites and JWE decryption usage."""
-    root = Path(root_path)
-    sites: list[str] = []
-    jwe_called = False
-    for p in sorted(root.rglob("*.java")):
-        if any(part.startswith((".venv", "venv")) or part in ("node_modules", "target", "build") for part in p.parts):
-            continue
+
+def _sev(s: str) -> str:
+    return s if s in SEV_RANK else "plan"
+
+
+def _cap(sev: str, cap: str = "plan") -> str:
+    return cap if SEV_RANK[_sev(sev)] < SEV_RANK[cap] else _sev(sev)
+
+
+class _Timer:
+    def __init__(self, store: AgentStore, run_id: str, timings: Dict[str, float]):
+        self.store, self.run_id, self.timings = store, run_id, timings
+
+    def step(self, agent: str, fn: Callable[[], Tuple[Any, Dict[str, Any]]]):
+        t0 = time.perf_counter()
         try:
-            text = p.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            continue
-        for i, line in enumerate(text.splitlines(), 1):
-            if "parseEncryptedClaims" in line:
-                jwe_called = True
-                sites.append(f"{p.name}:{i}")
-            elif "parseSignedClaims" in line or "Jwts.parser(" in line or "Jwts.builder(" in line:
-                sites.append(f"{p.name}:{i}")
-    return sites[:8], jwe_called
+            result, info = fn()
+            status = info.pop("status", "ok")
+            err = info.pop("error", None)
+        except Exception as exc:  # an agent failure never kills the run
+            result, info, status, err = None, {}, "failed", f"{type(exc).__name__}: {exc}"[:300]
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        self.timings[agent] = ms
+        self.store.record_step(self.run_id, agent, status, duration_ms=ms, items_in=int(info.pop("items_in", 0)),
+                               items_out=int(info.pop("items_out", 0)), error=err, meta=info)
+        return result, status
+
+
+def _reach_npm(pkg: str, shipped_paths: Dict[str, List[str]], js_imports: Dict[str, str]) -> Tuple[str, str]:
+    if pkg in js_imports:
+        return "shipped", f"imported at {js_imports[pkg]}"
+    if pkg in shipped_paths:
+        return "shipped", "dependencies -> " + " -> ".join(shipped_paths[pkg])
+    return "dev", "devDependencies only"
+
+
+def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[str]) -> None:
+    """Downgrade one level when the advisory names functions the importing code never calls."""
+    if not import_sites or f.exposure == "dev":
+        return
+    syms = vulnerable_symbols(detail_text)
+    if not syms:
+        return
+    hits = symbol_sites(root, f.ecosystem, import_sites, syms)
+    if hits:
+        f.call_sites = list(dict.fromkeys(hits + f.call_sites))[:8]
+        f.severity_note = f"The advisory concerns {', '.join(syms[:3])}, which your code uses at {', '.join(hits[:3])}."
+        f.facts["vulnerable_symbols"] = syms
+        return
+    f.severity = STEP_DOWN[_sev(f.severity)]  # type: ignore[assignment]
+    f.severity_note = (f"Downgraded one level: the advisory concerns {', '.join(syms[:3])}, which none of the "
+                       f"{len(import_sites)} file(s) importing it call.")
+    f.facts["vulnerable_symbols"] = syms
+    f.facts["files_checked"] = len(import_sites)
 
 
 def run_pipeline(
@@ -61,257 +121,378 @@ def run_pipeline(
     cache_path: str | Path = "data/cache.db",
     agents_db_path: str | Path = "data/agents.db",
     use_network: bool = True,
+    run_id: Optional[str] = None,
+    trigger: str = "manual",
 ) -> Dict[str, Any]:
-    run_id = f"run:{project_name}:{uuid.uuid4().hex[:8]}"
+    root = Path(root_path)
+    run_id = run_id or f"run:{project_name}:{uuid.uuid4().hex[:8]}"
     store = AgentStore(agents_db_path)
     cache = HttpCache(cache_path)
-    store.start_run(run_id, trigger="manual")
+    store.start_run(run_id, trigger=trigger, project=project_name)
     t_total = time.perf_counter()
-    failed_sources: List[str] = []
+    timings: Dict[str, float] = {}
+    timer = _Timer(store, run_id, timings)
+    failed: List[str] = []
     agents_run: List[str] = []
-    timings_ms: Dict[str, float] = {}
+    findings: List[Finding] = []
+    metas: Dict[str, Dict[str, Any]] = {}
 
     try:
-        # 1. Cartographer
-        t0 = time.perf_counter()
-        dossier = build_dossier(root_path, project_name=project_name)
-        timings_ms["cartographer"] = round((time.perf_counter() - t0) * 1000, 1)
-        store.record_step(
-            run_id, "cartographer", dossier.status,
-            duration_ms=timings_ms["cartographer"],
-            items_in=1, items_out=len(dossier.dependencies),
-            error=dossier.failure_reason,
-        )
+        # 1. Cartographer --------------------------------------------------
+        def _carto():
+            d = build_dossier(root, project_name=project_name)
+            return d, {"status": "ok" if d.status != "failed" else "failed", "error": d.failure_reason,
+                       "items_in": 1, "items_out": len(d.dependencies) + len(d.capabilities)}
+        dossier, _ = timer.step("cartographer", _carto)
         agents_run.append("cartographer")
+        if dossier is None or dossier.status == "failed":
+            summary = _finish(store, run_id, project_name, agents_run, dossier, [], [], failed, timings, t_total, 0)
+            return summary
+        demos = demo_dirs(root, [sp.path for sp in dossier.subprojects])
 
-        # 2. Scout
-        t0 = time.perf_counter()
-        pypi_signals: Dict[str, Any] = {}
-        npm_signals: List[Any] = []
-        if use_network:
+        # 2. Scout ------------------------------------------------------------
+        def _scout():
+            sig = {"pypi": {}, "npm": [], "maven": None}
+            if not use_network:
+                return sig, {"items_in": len(dossier.dependencies), "status": "ok"}
+            jobs = []
             for dep in dossier.dependencies:
                 if dep.ecosystem != "pypi":
                     continue
                 cur = dep.locked_version or dep.installed_version
                 if cur:
-                    sig = fetch_pypi_advisories(dep.name, cur, cache=cache)
-                    if sig is None:
-                        failed_sources.append(f"pypi:{dep.name}=={cur}")
-                    else:
-                        pypi_signals[f"{dep.name}:cur"] = sig
+                    jobs.append((dep.name, cur, "cur"))
                 if dep.floor_version and dep.floor_version != cur:
-                    sig_f = fetch_pypi_advisories(dep.name, dep.floor_version, cache=cache)
-                    if sig_f is None:
-                        failed_sources.append(f"pypi:{dep.name}=={dep.floor_version}")
-                    else:
-                        pypi_signals[f"{dep.name}:floor"] = sig_f
+                    jobs.append((dep.name, dep.floor_version, "floor"))
+            for name, ver, tag in jobs:
+                s = fetch_pypi_advisories(name, ver, cache=cache)
+                if s is None:
+                    failed.append(f"pypi:{name}=={ver}")
+                else:
+                    sig["pypi"][f"{name}:{tag}"] = s
             for sp in dossier.subprojects:
-                if sp.role == "example":
+                sp_dir = root if sp.path == "." else root / sp.path
+                if sp.role == "example" or not (sp_dir / "package-lock.json").exists():
                     continue
-                sp_dir = Path(root_path) if sp.path == "." else Path(root_path) / sp.path
-                if (sp_dir / "package-lock.json").exists():
-                    sig_n = fetch_npm_audit(sp_dir)
-                    if sig_n is None:
-                        failed_sources.append(f"npm_audit:{sp.path}")
+                s = fetch_npm_audit(sp_dir)
+                if s is None:
+                    failed.append(f"npm_audit:{sp.path} (failed or timed out)")
+                else:
+                    sig["npm"].append((sp, sp_dir, s))
+            poms = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
+            if poms:
+                mv = scan_maven_services(root, poms, cache=cache)
+                if mv.get("checked") and mv.get("osv_failed"):
+                    failed.append("osv:maven (api.osv.dev unreachable)")
+                sig["maven"] = mv
+            # metadata for direct deps (freshness, maintenance, licenses)
+            wanted = [d for d in dossier.dependencies if d.ecosystem in ("pypi", "npm")][:MAX_META]
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                for d, m in zip(wanted, ex.map(lambda d: fetch_package_meta(d.ecosystem, d.name, cache=cache), wanted)):
+                    if m is None:
+                        failed.append(f"registry:{d.ecosystem}:{d.name}")
                     else:
-                        npm_signals.append((sp_dir, sig_n))
-        timings_ms["scout"] = round((time.perf_counter() - t0) * 1000, 1)
-        store.record_step(
-            run_id, "scout", "partial" if failed_sources else "ok",
-            duration_ms=timings_ms["scout"],
-            items_in=len(dossier.dependencies),
-            items_out=len(pypi_signals) + len(npm_signals),
-        )
+                        metas[d.name] = m
+            n = len(sig["pypi"]) + len(sig["npm"]) + (1 if sig["maven"] else 0) + len(metas)
+            return sig, {"items_in": len(dossier.dependencies), "items_out": n, "status": "partial" if failed else "ok"}
+        signals, _ = timer.step("scout", _scout)
         agents_run.append("scout")
+        signals = signals or {"pypi": {}, "npm": [], "maven": None}
 
-        # 3. Guardian + 4. Impact Analyst (unified cards list)
-        t0 = time.perf_counter()
-        cards: List[Dict[str, Any]] = []
-        call_sites = 0
-        flagged_pkgs: List[str] = []
-
-        for dep in dossier.dependencies:
-            if dep.ecosystem != "pypi":
-                continue
-            cur = dep.locked_version or dep.installed_version
-            sig_c = pypi_signals.get(f"{dep.name}:cur")
-            sig_f = pypi_signals.get(f"{dep.name}:floor") or sig_c
-            fs_c = analyze_pypi_signal(sig_c, version_kind="locked" if dep.locked_version else "installed") if sig_c else []
-            fs_f = analyze_pypi_signal(sig_f, version_kind="floor") if sig_f else []
-            if fs_c or fs_f:
-                floor_only = len(fs_c) == 0 and len(fs_f) > 0
-                use = fs_f if floor_only else fs_c
+        # 3. Guardian ---------------------------------------------------------
+        def _guardian():
+            out: List[Finding] = []
+            # Python
+            for dep in dossier.dependencies:
+                if dep.ecosystem != "pypi":
+                    continue
+                cur = dep.locked_version or dep.installed_version
+                s_cur = signals["pypi"].get(f"{dep.name}:cur")
+                s_floor = signals["pypi"].get(f"{dep.name}:floor")
+                fc = analyze_pypi_signal(s_cur, version_kind="locked" if dep.locked_version else "installed") if s_cur else []
+                ff = analyze_pypi_signal(s_floor, version_kind="floor") if s_floor else []
+                if not fc and not ff:
+                    continue
+                floor_only = not fc and bool(ff) and bool(cur)
+                use = fc or ff
                 sevs = []
-                for f in fs_c:
+                for f in fc:
                     s = f.severity
                     if s == "unrated":
-                        det = fetch_osv_vuln_detail(f.advisory_id, cache=cache)
-                        if det:
-                            s = _severity_from_advisory(det)
+                        det = fetch_osv_vuln_detail(f.advisory_id, cache=cache) if use_network else None
+                        s = _severity_from_advisory(det) if det else "plan"
                     sevs.append(s)
-                sev, _ = card_severity(sevs, len(fs_c), len(fs_f))
-                safe = use[0].safe_version
-                action = format_action(dep.name, safe, cur, floor_only=floor_only, manifest_file=dep.manifest_file)
-                note = find_call_sites(root_path, dep.name, max_sites=5)
-                call_sites += len(note.call_sites)
-                why = (
-                    f"Declared floor in {dep.manifest_file} allows a vulnerable version (installed {cur or 'unknown'})."
-                    if floor_only
-                    else f"Installed/locked version {cur or dep.floor_version} matches {len(use)} advisory/advisories; imported in {len(note.call_sites)} file(s)."
-                )
-                cards.append({
-                    "severity": sev,
-                    "title": f"{dep.name}@{cur or dep.floor_version}",
-                    "action": action,
-                    "evidence": [f.advisory_id for f in use[:5]],
-                    "call_sites": note.call_sites,
-                    "why_it_matters": why,
-                })
-                flagged_pkgs.append(dep.name)
-
-        for sp_dir, sig_n in npm_signals:
-            locked: Dict[str, str] = {}
-            shipped_set: set[str] = set()
-            shipped_paths: Dict[str, List[str]] = {}
-            try:
-                pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore")) if (sp_dir / "package.json").exists() else {}
-                lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
-                for k, m in (lk.get("packages") or {}).items():
-                    if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version"):
-                        locked[k.split("node_modules/")[-1]] = str(m["version"])
-                shipped_set, shipped_paths = compute_shipped_npm(pj, lk)
-            except Exception:
-                pass
-            findings_n = analyze_npm_audit(sig_n, locked_versions=locked)
-            js_imports = find_shipped_js_imports(sp_dir, [f.package for f in findings_n])
-            for f in findings_n:
-                is_shipped = (f.package in shipped_set) or (f.package in js_imports)
-                if f.package in shipped_paths:
-                    reach = "shipped: dependencies -> " + " -> ".join(shipped_paths[f.package])
-                elif f.package in js_imports:
-                    reach = f"shipped: imported at {js_imports[f.package]}"
+                sev, _why = card_severity(sevs, len(fc), len(ff))
+                ver = cur if fc else dep.floor_version
+                usage = usage_sites(root, "pypi", dep.name)
+                if dep.dev or (not usage["shipped"] and usage["test"]):
+                    exposure, reach = "dev", ("dev requirements" if dep.dev else f"only imported by tests ({usage['test'][0]})")
+                elif usage["shipped"]:
+                    exposure, reach = "shipped", f"imported at {usage['shipped'][0]}"
                 else:
-                    reach = "dev: devDependencies"
-                sev = f.severity
-                reason = ""
-                if not is_shipped and sev in ("critical", "high"):
-                    sev = "plan"
-                    reason = "build/test tool, not shipped"
-                ev_list = [f.advisory_id] if (f.advisory_id.startswith(("GHSA-", "CVE-", "PYSEC-", "https://"))) else ([f.source_url] if f.source_url else [])
-                cs = [js_imports[f.package]] if f.package in js_imports else []
-                cards.append({
-                    "severity": sev,
-                    "title": f"{f.package}@{f.checked_version or 'unknown'} (npm)",
-                    "action": f.action or "run `npm audit fix`",
-                    "evidence": ev_list,
-                    "call_sites": cs,
-                    "why_it_matters": f"{reach} — {f.summary}",
-                    "reason": reason,
-                    "reach": reach,
-                    "is_shipped": is_shipped,
-                })
-                flagged_pkgs.append(f.package)
+                    exposure, reach = "unknown", f"declared in {dep.manifest_file}; no direct import found"
+                ev = [e for e in (advisory_evidence(f.advisory_id, f.summary, "pypi") for f in use) if e]
+                fnd = Finding(
+                    kind="security", project=project_name, package=dep.name, ecosystem="pypi", version=ver,
+                    severity=_sev(sev if sev != "unrated" else "plan"), exposure=exposure, reach=reach,
+                    found=use[0].summary, advisory_ids=[f.advisory_id for f in use], evidence=ev,
+                    action=format_action(dep.name, use[0].safe_version, cur, floor_only=floor_only, manifest_file=dep.manifest_file),
+                    safe_version=use[0].safe_version, crosses_major=use[0].crosses_major, floor_only=floor_only,
+                    manifest=dep.manifest_file, call_sites=usage["shipped"][:5],
+                )
+                if floor_only:
+                    fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
+                _symbol_rule(fnd, root, " ".join(f.summary for f in use), usage["shipped"])
+                if fnd.exposure == "dev":
+                    fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
+                out.append(fnd)
 
-        # Generic Maven BOM + OSV advisories (no hard-coded advisory IDs)
-        pom_rels = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
-        if use_network and pom_rels:
-            mvn = scan_maven_services(root_path, pom_rels, cache=cache)
-            grouped_mvn: Dict[tuple[str, str], List[str]] = {}
-            for a in mvn["advisories"]:
-                grouped_mvn.setdefault((a["name"], a["version"]), []).append(str(a["id"]))
-            for (pkg_name, pkg_ver), adv_ids in grouped_mvn.items():
-                sevs = []
-                for aid in adv_ids:
-                    det = fetch_osv_vuln_detail(aid, cache=cache)
-                    if det:
-                        sevs.append(_severity_from_advisory(det))
-                sev, _ = card_severity(sevs, len(adv_ids), len(adv_ids))
-                call_site_list: List[str] = []
-                if "jjwt" in pkg_name.lower():
-                    jjwt_sites, jwe_called = _scan_java_jjwt_sites(root_path)
-                    sev, _ = downgrade_uncalled(sev, vulnerable_fn_called=jwe_called, call_sites=jjwt_sites)
-                    call_site_list = jjwt_sites
-                    call_sites += len(jjwt_sites)
-                    store.add_watch_rule(
-                        f"watch:{pkg_name}:{pkg_ver}",
-                        pkg_name,
-                        pkg_ver,
-                        f"Re-check {', '.join(adv_ids[:3])} when a newer release appears.",
+            # npm
+            for sp, sp_dir, sig in signals["npm"]:
+                try:
+                    pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore"))
+                    lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
+                except Exception:
+                    pj, lk = {}, {}
+                locked = {k.split("node_modules/")[-1]: str(m.get("version")) for k, m in (lk.get("packages") or {}).items()
+                          if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version")}
+                _shipped, paths = compute_shipped_npm(pj, lk)
+                rfs = analyze_npm_audit(sig, locked_versions=locked)
+                js_imports = find_shipped_js_imports(sp_dir, [f.package for f in rfs])
+                in_demo = any(sp.path == d or sp.path.startswith(d + "/") for d in demos)
+                for f in rfs:
+                    exposure, reach = _reach_npm(f.package, paths, js_imports)
+                    if in_demo:
+                        exposure, reach = "dev", f"demo/sample app at {sp.path}"
+                    ev = [e for e in [advisory_evidence(f.advisory_id, f.summary, "npm audit")] if e]
+                    if not ev and f.source_url:
+                        ev = [Evidence(title=f.summary, url=f.source_url, source="npm audit")]
+                    sites = [js_imports[f.package]] if f.package in js_imports else []
+                    rel_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in sites]
+                    fnd = Finding(
+                        kind="security", project=project_name, package=f.package, ecosystem="npm",
+                        version=f.checked_version, severity=_sev(f.severity if f.severity != "unrated" else "plan"),
+                        exposure=exposure, reach=reach, found=f.summary, advisory_ids=[f.advisory_id] if ev else [],
+                        evidence=ev, action=f.action or "run `npm audit fix`", safe_version=f.safe_version,
+                        crosses_major=f.crosses_major, manifest=f"{sp.path}/package.json" if sp.path != "." else "package.json",
+                        call_sites=rel_sites,
                     )
-                cards.append({
-                    "severity": sev,
-                    "title": f"{pkg_name}@{pkg_ver} (maven)",
-                    "action": f"review advisories for {pkg_name}@{pkg_ver}",
-                    "evidence": adv_ids[:5],
-                    "call_sites": call_site_list,
-                    "why_it_matters": f"Maven dependency {pkg_name}@{pkg_ver} matched {len(adv_ids)} OSV advisory/advisories.",
-                })
+                    if sites:
+                        all_sites = usage_sites(sp_dir, "npm", f.package)["shipped"]
+                        _symbol_rule(fnd, sp_dir, f.summary, all_sites)
+                        fnd.call_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in (fnd.call_sites or sites)]
+                    if exposure == "dev":
+                        fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
+                    out.append(fnd)
 
-        sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
-        # Merge cards sharing the same normalised action AND shipped/dev status (single source of truth).
-        import re as _re
-        merged_cards: Dict[tuple[str, bool], Dict[str, Any]] = {}
-        for c in cards:
-            act_key = _re.sub(r"\s*\([^)]*\)", "", c["action"]).strip().lower()
-            is_ship = bool(c.get("is_shipped", True))
-            key = (act_key, is_ship)
-            reach_tag = f" ({c['reach']})" if c.get("reach") else ""
-            tagged = f"{c['title']} [{c['severity']}]{reach_tag}"
-            if key not in merged_cards:
-                merged_cards[key] = dict(c)
-                merged_cards[key]["is_shipped"] = is_ship
-                merged_cards[key]["action"] = _re.sub(r"\s*\(fixes [^)]*\)", "", _re.sub(r"\s*\(updates [^)]*\)", "", c["action"])).strip()
-                merged_cards[key]["title"] = tagged
-                merged_cards[key]["evidence"] = list(c.get("evidence") or [])
-            else:
-                existing = merged_cards[key]
-                if sev_rank.get(c["severity"], 9) < sev_rank.get(existing["severity"], 9):
-                    existing["severity"] = c["severity"]
-                if tagged not in existing["title"]:
-                    existing["title"] = f"{existing['title']}, {tagged}"
-                for ev in c.get("evidence") or []:
-                    if ev not in existing["evidence"]:
-                        existing["evidence"].append(ev)
-        # Dev cap applied after merging: no dev card may exceed plan.
-        cards = list(merged_cards.values())
-        for c in cards:
-            if not c.get("is_shipped", True) and c["severity"] in ("critical", "high"):
-                c["severity"] = "plan"
-                c["reason"] = "build/test tool, not shipped"
-        cards.sort(key=lambda c: (sev_rank.get(c["severity"], 9), -len(c.get("call_sites") or [])))
-        sev_counts = Counter(c["severity"] for c in cards)
-        store.record_step(
-            run_id, "guardian", "ok",
-            duration_ms=(time.perf_counter() - t0) * 1000,
-            items_in=len(pypi_signals) + len(npm_signals),
-            items_out=len(cards),
-            meta={"severities": dict(sev_counts)},
-        )
+            # Maven
+            mv = signals.get("maven")
+            if mv and mv.get("advisories"):
+                by_pkg: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+                for a in mv["advisories"]:
+                    by_pkg.setdefault((a["name"], a["version"]), []).append(a)
+                parent_needs: Dict[str, Dict[str, str]] = {}
+                pkg_findings: Dict[str, Finding] = {}
+                for (ga, ver), advs in by_pkg.items():
+                    sevs, titles, safes, details = [], [], [], []
+                    for a in advs:
+                        det = fetch_osv_vuln_detail(str(a["id"]), cache=cache) if use_network else None
+                        if det:
+                            sevs.append(_severity_from_advisory(det))
+                            titles.append(str(det.get("summary") or det.get("details") or "")[:200])
+                            details.append(str(det.get("details") or det.get("summary") or ""))
+                            fx = osv_fixed_version(det, ga, ver)
+                            if fx:
+                                safes.append(fx)
+                    sev, _ = card_severity(sevs or ["plan"], len(advs), len(advs))
+                    safe = max(safes, key=lambda v: [int(n) for n in re.findall(r"\d+", v)]) if safes else None
+                    poms = advs[0].get("poms") or []
+                    in_demo = any(any(p.startswith(d + "/") for d in demos) for p in poms) and bool(poms)
+                    usage = usage_sites(root, "maven", ga)
+                    if in_demo:
+                        exposure, reach = "dev", f"demo/sample service ({poms[0].rsplit('/', 1)[0]})"
+                    elif usage["shipped"]:
+                        exposure, reach = "shipped", f"imported at {usage['shipped'][0]}"
+                    else:
+                        exposure, reach = "unknown", f"declared in {poms[0] if poms else 'pom.xml'}"
+                    ev = [e for e in (advisory_evidence(str(a["id"]), titles[i] if i < len(titles) else "", "osv")
+                                      for i, a in enumerate(advs)) if e]
+                    managed_by = advs[0].get("managed_by")
+                    if safe and managed_by:
+                        parent_needs.setdefault(managed_by, {})[ga] = safe
+                    action = (f"upgrade {ga} to {safe} in {', '.join(poms[:2]) or 'pom.xml'}" if safe
+                              else "no fix released: pin, isolate, or replace")
+                    fnd = Finding(
+                        kind="security", project=project_name, package=ga, ecosystem="maven", version=ver,
+                        severity=_sev(sev if sev != "unrated" else "plan"), exposure=exposure, reach=reach,
+                        found=titles[0] if titles else f"OSV advisory {advs[0]['id']}", advisory_ids=[str(a["id"]) for a in advs],
+                        evidence=ev, action=action, safe_version=safe, manifest=poms[0] if poms else "pom.xml",
+                        call_sites=usage["shipped"][:5],
+                        crosses_major=bool(safe and re.findall(r"\d+", safe)[:1] != re.findall(r"\d+", ver)[:1]),
+                    )
+                    _symbol_rule(fnd, root, " ".join(details), usage["shipped"])
+                    if exposure == "dev":
+                        fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
+                    pkg_findings[ga] = fnd
+                    fnd.facts["managed_by"] = managed_by
+                    out.append(fnd)
+                # One parent/BOM bump that fixes every managed advisory at once.
+                for parent, needs in parent_needs.items():
+                    target = plan_parent_bump(parent, needs, cache=cache) if use_network else None
+                    _pg, pa, pv = parent.split(":")
+                    fixed = sorted(needs)
+                    for ga in fixed:
+                        f = pkg_findings[ga]
+                        if target:
+                            f.action = (f"bump {pa} {pv} -> {target} (fixes {', '.join(x.split(':')[-1] for x in fixed)})")
+                            f.safe_version = target
+                            f.crosses_major = target.split(".")[0] != pv.split(".")[0]
+                            if f.crosses_major:
+                                f.action += " (major upgrade: test before deploying)"
+                            elif target.split(".")[:2] != pv.split(".")[:2]:
+                                f.action += " (minor framework upgrade: run the full test suite)"
+                        else:
+                            f.action = f"override {ga} to {needs[ga]} (no {pa} release manages a safe version yet)"
+
+            # Maintenance, licenses, Scorecard (direct deps with metadata)
+            proj_lic = project_license(root)
+            is_web = any(x in dossier.infra for x in ("FastAPI", "Flask", "Next.js", "Express", "Hono", "Spring Boot"))
+            for dep in dossier.dependencies:
+                m = metas.get(dep.name)
+                if not m:
+                    continue
+                exposure = "dev" if dep.dev else "shipped"
+                ver = dep.locked_version or dep.installed_version or dep.floor_version
+                mo = months_since(m.get("last_release"))
+                deprecated = m.get("deprecated")
+                reg_url = (f"https://pypi.org/project/{dep.name}/" if dep.ecosystem == "pypi"
+                           else f"https://www.npmjs.com/package/{dep.name}")
+                if deprecated or (mo is not None and mo >= STALE_MONTHS):
+                    last = str(m.get("last_release") or "")[:10]
+                    txt = f"{dep.name}: deprecated ({str(deprecated)[:120]})" if deprecated else f"{dep.name}: last release {last}, {mo} months ago"
+                    out.append(Finding(
+                        kind="maintenance", project=project_name, package=dep.name, ecosystem=dep.ecosystem,
+                        version=ver, severity="plan" if exposure == "shipped" else "fyi", exposure=exposure,
+                        reach="direct dependency", found=txt,
+                        evidence=[Evidence(title=f"{dep.name} on the registry: latest {m.get('latest')} ({last})", url=reg_url, source="registry")],
+                        action=str(deprecated)[:160] if deprecated else "", manifest=dep.manifest_file,
+                        facts={"months_since_release": mo, "last_release": last},
+                    ))
+                conflict = license_conflict(proj_lic, m.get("license"), shipped=exposure == "shipped", is_web=is_web)
+                if conflict:
+                    sev, why = conflict
+                    out.append(Finding(
+                        kind="license", project=project_name, package=dep.name, ecosystem=dep.ecosystem, version=ver,
+                        severity=sev, exposure="shipped", reach="direct dependency",
+                        found=f"{dep.name} is licensed {m.get('license')}.", severity_note=why.capitalize() + ".",
+                        evidence=[Evidence(title=f"{dep.name} license: {m.get('license')}", url=reg_url, source="registry")],
+                        action=f"confirm you can meet {m.get('license')} terms, or replace {dep.name} with a permissively licensed alternative",
+                        manifest=dep.manifest_file, facts={"license": m.get("license"), "project_license": proj_lic},
+                    ))
+            if use_network:
+                weak = []
+                sc_fail = 0
+                shipped_slugs = [(d.name, metas[d.name].get("repo")) for d in dossier.dependencies
+                                 if d.name in metas and metas[d.name].get("repo") and not d.dev][:15]
+                for name, slug in shipped_slugs:
+                    sc = fetch_scorecard(slug, cache=cache)
+                    if sc is None:
+                        sc_fail += 1
+                        continue
+                    metas[name]["scorecard"] = sc.get("score")
+                    if isinstance(sc.get("score"), (int, float)) and sc["score"] < 4:
+                        weak.append((name, sc))
+                if sc_fail:
+                    failed.append(f"scorecard: {sc_fail} of {len(shipped_slugs)} lookups failed")
+                for name, sc in weak:
+                    m = metas[name]
+                    checks = ", ".join(c["name"] for c in sc["low_checks"][:4] if c.get("name"))
+                    out.append(Finding(
+                        kind="maintenance", project=project_name, package=name, ecosystem=m["ecosystem"], version=None,
+                        severity="fyi", exposure="shipped", reach="direct dependency",
+                        found=f"{name}: OpenSSF Scorecard {sc['score']} out of 10 (weak: {checks or 'several checks'})",
+                        evidence=[Evidence(title=f"Scorecard for {sc['slug']}: {sc['score']}", url=sc["url"], source="scorecard")],
+                        facts={"scorecard": sc["score"]},
+                    ))
+            sev_counts = Counter(f.severity for f in out)
+            return out, {"items_in": len(dossier.dependencies), "items_out": len(out), "severities": dict(sev_counts)}
+        g_out, _ = timer.step("guardian", _guardian)
         agents_run.append("guardian")
-        store.record_step(
-            run_id, "impact", "ok",
-            duration_ms=0.0,
-            items_in=len(cards),
-            items_out=call_sites,
-        )
+        findings = g_out or []
+
+        # 4. Impact Analyst: release notes between current and safe version ------
+        def _impact():
+            if not use_network:
+                return 0, {"status": "ok", "skipped": "offline"}
+            n_read = n_match = 0
+            cand = [f for f in findings if f.kind == "security" and f.exposure != "dev" and f.call_sites
+                    and f.safe_version and f.package in metas and metas[f.package].get("repo")]
+            for f in cand[:MAX_IMPACT]:
+                rel = fetch_release_notes(metas[f.package]["repo"], cache=cache)
+                if rel is None:
+                    failed.append(f"github releases:{metas[f.package]['repo']}")
+                    continue
+                eco_root = root
+                note = impact_from_releases(eco_root, f.ecosystem, f.package, f.version, f.safe_version, rel, f.call_sites)
+                n_read += note.releases_read
+                if note.matches:
+                    n_match += len(note.matches)
+                    f.impact = f"Upgrading touches your code: {note.summary}."
+                    f.facts["impact_matches"] = [m.model_dump() for m in note.matches[:5]]
+                elif note.releases_read:
+                    f.facts["impact_summary"] = note.summary
+            return n_match, {"items_in": len(cand), "items_out": n_match, "releases_read": n_read}
+        timer.step("impact", _impact)
         agents_run.append("impact")
 
-        timings_ms["guardian_impact"] = round((time.perf_counter() - t0) * 1000, 1)
-        duration_ms = round((time.perf_counter() - t_total) * 1000, 1)
-        summary = {
-            "project": project_name,
-            "agents": agents_run,
-            "deps": len(dossier.dependencies),
-            "severities": dict(sev_counts),
-            "call_sites": call_sites,
-            "failed_sources": len(failed_sources),
-            "unchecked": [f"{s} (lookup failed or timed out)" for s in failed_sources],
-            "timings_ms": timings_ms,
-            "duration_ms": duration_ms,
-            "cards": cards,
-        }
-        store.finish_run(run_id, status="completed", summary=summary)
-        return summary
+        # 5. Editor + Critic --------------------------------------------------
+        def _editor():
+            cards = build_cards(findings)
+            ok, rejected = review(cards)
+            return (ok, rejected), {"items_in": len(findings), "items_out": len(ok), "rejected": len(rejected)}
+        res, _ = timer.step("editor", _editor)
+        cards, rejected = res if res else ([], [])
+        agents_run.append("editor")
+
+        # 6. Visualizer ------------------------------------------------------
+        def _viz():
+            d = dossier.model_dump()
+            specs = [visualizer.dependency_graph(project_name, d, cards), visualizer.advisory_bars(project_name, cards),
+                     visualizer.freshness_timeline(project_name, metas)]
+            return specs, {"items_in": len(cards), "items_out": len(specs)}
+        charts, _ = timer.step("visualizer", _viz)
+        agents_run.append("visualizer")
+
+        store.save_dossier(project_name, dossier.model_dump(), run_id)
+        store.save_cards(project_name, run_id, [c.model_dump() for c in cards])
+        store.save_charts(project_name, run_id, [c.model_dump() for c in charts or []])
+        store.save_metas(project_name, {k: {kk: vv for kk, vv in v.items() if kk != "releases"} for k, v in metas.items()})
+        call_sites = sum(len(c.call_sites) for c in cards)
+        return _finish(store, run_id, project_name, agents_run, dossier, cards, rejected, failed, timings, t_total, call_sites)
     finally:
         cache.close()
         store.close()
+
+
+def _finish(store: AgentStore, run_id: str, project: str, agents: List[str], dossier, cards: List[Card],
+            rejected: List[dict], failed: List[str], timings: Dict[str, float], t0: float, call_sites: int) -> Dict[str, Any]:
+    sev_counts = Counter(c.severity for c in cards)
+    summary = {
+        "run_id": run_id,
+        "project": project,
+        "agents": agents,
+        "deps": len(dossier.dependencies) if dossier else 0,
+        "dossier_status": dossier.status if dossier else "failed",
+        "failure_reason": dossier.failure_reason if dossier else "cartographer crashed",
+        "severities": dict(sev_counts),
+        "call_sites": call_sites,
+        "failed_sources": len(failed),
+        "unchecked": failed,
+        "timings_ms": timings,
+        "duration_ms": round((time.perf_counter() - t0) * 1000, 1),
+        "cards": [c.legacy() for c in cards],
+        "rejected": rejected,
+    }
+    store.finish_run(run_id, status="completed" if dossier and dossier.status != "failed" else "failed",
+                     summary={k: v for k, v in summary.items() if k != "cards"} | {"card_count": len(cards)})
+    return summary

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,19 +36,22 @@ class HttpCache:
             "CREATE TABLE IF NOT EXISTS http_cache (key TEXT PRIMARY KEY, expires_at REAL NOT NULL, body TEXT NOT NULL)"
         )
         self.conn.commit()
+        self._lock = threading.Lock()
 
     def get(self, key: str) -> Optional[Any]:
-        row = self.conn.execute("SELECT expires_at, body FROM http_cache WHERE key = ?", (key,)).fetchone()
+        with self._lock:
+            row = self.conn.execute("SELECT expires_at, body FROM http_cache WHERE key = ?", (key,)).fetchone()
         if not row or row[0] < time.time():
             return None
         return json.loads(row[1])
 
     def set(self, key: str, value: Any, ttl_seconds: int = 21600) -> None:
-        self.conn.execute(
-            "INSERT OR REPLACE INTO http_cache (key, expires_at, body) VALUES (?, ?, ?)",
-            (key, time.time() + ttl_seconds, json.dumps(value)),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO http_cache (key, expires_at, body) VALUES (?, ?, ?)",
+                (key, time.time() + ttl_seconds, json.dumps(value)),
+            )
+            self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
@@ -145,7 +150,7 @@ def fetch_pypi_advisories(
         return None
 
 
-def fetch_npm_audit(project_dir: str | Path, timeout_s: float = 20.0) -> Optional[Signal]:
+def fetch_npm_audit(project_dir: str | Path, timeout_s: float = 60.0) -> Optional[Signal]:
     """Run ``npm audit --json`` inside ``project_dir`` and return structured vulnerabilities."""
     p = Path(project_dir)
     if not (p / "package-lock.json").exists():
@@ -157,7 +162,7 @@ def fetch_npm_audit(project_dir: str | Path, timeout_s: float = 20.0) -> Optiona
             capture_output=True,
             text=True,
             timeout=timeout_s,
-            shell=True,
+            shell=(os.name == "nt"),
         )
         if not proc.stdout.strip():
             return None

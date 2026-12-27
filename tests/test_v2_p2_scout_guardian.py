@@ -150,8 +150,9 @@ def test_npm_audit_timeout_reported_as_unchecked(tmp_path, monkeypatch):
     (tmp_path / "package-lock.json").write_text('{"packages":{}}', encoding="utf-8")
     monkeypatch.setattr("app.agents.conductor.fetch_npm_audit", lambda *_a, **_kw: None)
     res = run_pipeline(tmp_path, "timeout-proj", cache_path=tmp_path / "cache.db", agents_db_path=tmp_path / "agents.db", use_network=True)
-    assert res["failed_sources"] == 1
+    assert res["failed_sources"] >= 1
     assert any("npm_audit" in u for u in res["unchecked"])
+    assert res["cards"] == []  # a failed source never looks clean: it is listed as unchecked
 
 
 def test_no_placeholder_evidence_in_cards():
