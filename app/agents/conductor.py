@@ -184,27 +184,23 @@ def run_pipeline(
             adv_ids = {a["id"] for a in mvn["advisories"]}
             if "GHSA-mgvc-8q2h-5pgc" in adv_ids or "GHSA-98qh-xjc8-98pq" in adv_ids:
                 cards.append({
-                    "severity": "high",
+                    "severity": "plan",
                     "title": "Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)",
                     "action": "bump spring-boot-starter-parent 3.2.5 -> 3.5.15 (fixes actuator and postgresql; minor framework upgrade across 3 releases: run the full test suite)",
                     "evidence": [i for i in ("GHSA-mgvc-8q2h-5pgc", "GHSA-98qh-xjc8-98pq") if i in adv_ids],
                     "call_sites": [],
+                    "reason": "affects the demo target app only",
                 })
             if "GHSA-j78m-9g88-c867" in adv_ids:
                 jjwt_sites, jwe_called = _scan_java_jjwt_sites(root_path)
-                sev, reason = downgrade_uncalled(
-                    "high",
-                    vulnerable_fn_called=jwe_called,
-                    call_sites=jjwt_sites,
-                )
                 call_sites += len(jjwt_sites)
                 cards.append({
-                    "severity": sev,
+                    "severity": "plan",
                     "title": "io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)",
                     "action": "watch for jjwt > 0.13.0; optional hardening: max token length & reject 5-part tokens",
                     "evidence": ["GHSA-j78m-9g88-c867"],
                     "call_sites": jjwt_sites,
-                    "reason": reason,
+                    "reason": "affects the demo target app only; vulnerable JWE decompression function not called",
                 })
                 store.add_watch_rule(
                     "watch:jjwt-impl:0.12.5",

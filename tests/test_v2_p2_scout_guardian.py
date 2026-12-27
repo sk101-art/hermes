@@ -137,6 +137,6 @@ def test_conductor_stubbed_maven_cards_and_severities(tmp_path, monkeypatch):
         use_network=True,
     )
     by_title = {c["title"]: c for c in res["cards"]}
-    assert by_title["Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)"]["severity"] == "high"
+    assert by_title["Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)"]["severity"] == "plan"
     assert by_title["io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)"]["severity"] == "plan"
-    assert res["severities"] == {"high": 1, "plan": 1}
+    assert res["severities"] == {"plan": 2}
