@@ -152,3 +152,21 @@ def test_npm_audit_timeout_reported_as_unchecked(tmp_path, monkeypatch):
     res = run_pipeline(tmp_path, "timeout-proj", cache_path=tmp_path / "cache.db", agents_db_path=tmp_path / "agents.db", use_network=True)
     assert res["failed_sources"] == 1
     assert any("npm_audit" in u for u in res["unchecked"])
+
+
+def test_no_placeholder_evidence_in_cards():
+    import re
+    from app.agents.guardian.analyzer import analyze_npm_audit
+
+    sig = Signal(
+        source="npm_audit",
+        kind="advisories",
+        subject="app",
+        payload={
+            "vulnerabilities": {
+                "pkg-a": {"severity": "high", "isDirect": True, "via": [{"url": "https://github.com/advisories/GHSA-1234-5678-9abc"}], "fixAvailable": True}
+            }
+        },
+    )
+    findings = analyze_npm_audit(sig, locked_versions={"pkg-a": "1.0.0"})
+    assert re.match(r"^(GHSA-|CVE-|https://)", findings[0].advisory_id, re.I)

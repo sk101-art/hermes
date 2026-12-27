@@ -171,17 +171,21 @@ def run_pipeline(
         dev_npm = {d.name for d in dossier.dependencies if d.ecosystem == "npm" and d.dev}
         for sp_dir, sig_n in npm_signals:
             locked: Dict[str, str] = {}
+            lock_dev = set()
             try:
                 lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
                 for k, m in (lk.get("packages") or {}).items():
                     if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version"):
-                        locked[k.split("node_modules/")[-1]] = str(m["version"])
+                        pkg_k = k.split("node_modules/")[-1]
+                        locked[pkg_k] = str(m["version"])
+                        if m.get("dev") or m.get("devOptional"):
+                            lock_dev.add(pkg_k)
             except Exception:
                 pass
             for f in analyze_npm_audit(sig_n, locked_versions=locked):
                 sev = f.severity
                 reason = ""
-                if (f.package in dev_npm or f.package in _BUILD_TOOLS) and sev in ("critical", "high"):
+                if (f.package in dev_npm or f.package in lock_dev or f.package in _BUILD_TOOLS) and sev in ("critical", "high"):
                     sev = "plan"
                     reason = "build/test tool, not shipped"
                 ev_list = [f.advisory_id] if (f.advisory_id.startswith(("GHSA-", "CVE-", "PYSEC-", "https://"))) else ([f.source_url] if f.source_url else [])
@@ -232,15 +236,17 @@ def run_pipeline(
                 })
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
-        # Merge cards sharing the exact same action (highest severity wins).
+        # Merge cards sharing the same normalised action (highest severity wins).
+        import re as _re
         merged_cards: Dict[str, Dict[str, Any]] = {}
         for c in cards:
-            act = c["action"]
-            if act not in merged_cards:
-                merged_cards[act] = dict(c)
-                merged_cards[act]["evidence"] = list(c.get("evidence") or [])
+            act_key = _re.sub(r"\s*\([^)]*\)", "", c["action"]).strip().lower()
+            if act_key not in merged_cards:
+                merged_cards[act_key] = dict(c)
+                merged_cards[act_key]["action"] = _re.sub(r"\s*\(fixes [^)]*\)", "", _re.sub(r"\s*\(updates [^)]*\)", "", c["action"])).strip()
+                merged_cards[act_key]["evidence"] = list(c.get("evidence") or [])
             else:
-                existing = merged_cards[act]
+                existing = merged_cards[act_key]
                 if sev_rank.get(c["severity"], 9) < sev_rank.get(existing["severity"], 9):
                     existing["severity"] = c["severity"]
                 if c["title"] not in existing["title"]:
