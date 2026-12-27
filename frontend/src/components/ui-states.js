@@ -8,6 +8,7 @@
  * - Degraded states surface actionable diagnostic information.
  */
 
+import { hMark } from '../icons/index.js';
 import { getIcon } from '../icons/index.js';
 import { escapeHtml } from '../utils/adapters.js';
 
@@ -19,7 +20,7 @@ import { escapeHtml } from '../utils/adapters.js';
 export function renderLoadingState(message = 'Connecting to local intelligence engine…', headingTag = 'h1') {
   return `<div class="state-container state-loading" role="status" aria-live="polite">
     <div class="state-icon-wrapper">
-      <div class="spinner" aria-hidden="true"></div>
+      ${hMark(true)}
     </div>
     <${headingTag} class="state-title" style="font-size:var(--text-xl);margin:var(--space-2) 0;">Loading Intelligence</${headingTag}>
     <p class="state-description">${escapeHtml(message)}</p>

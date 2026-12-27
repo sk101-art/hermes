@@ -3,7 +3,7 @@
  * Main layout shell: Sidebar, Topbar, Content Viewport, Connection Status, and Mobile Drawer.
  */
 
-import { getIcon } from '../icons/index.js';
+import { getIcon, hMark } from '../icons/index.js';
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
 import { verdictKey } from '../views/screens.js';
 
@@ -82,7 +82,7 @@ export function renderShell(state) {
     <!-- Sidebar Navigation Landmark -->
     <aside class="sidebar" id="app-sidebar" aria-label="Sidebar">
       <div class="brand-section">
-        <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="8" height="26" fill="#26365f"/><rect x="9" y="9" width="8" height="8" fill="#7f96c8"/><rect x="18" width="8" height="26" fill="#c3d1ec"/></svg>
+        ${hMark(false, 'brand-mark')}
         <div class="brand-info">
           <span class="brand-title">hermes</span>
         </div>

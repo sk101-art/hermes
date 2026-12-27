@@ -12,7 +12,7 @@ import { chartBlock, mountCharts } from '../components/charts.js';
 import { renderTopology } from '../components/topology.js';
 import {
   todayHeadline, renderWall, renderFixList, renderHistory, renderChanges, renderHero, renderPath, renderFixRow, renderFixLive,
-  leadCard, answerWord, renderProofPanel, verdictKey, PROJECT_TABS,
+  leadCard, answerWord, renderThinking, renderProofPanel, verdictKey, PROJECT_TABS,
 } from './screens.js';
 import { rateAgentSpeed, rateLlmLoad, rateDependencyHealth, ratingChip } from '../utils/ratings.js';
 
@@ -796,7 +796,8 @@ export async function renderRadarView(container) {
 }
 
 /** Pure: an answer with citations linked to cards. */
-const ASK_STAGES = ['Working out which project you mean', 'Reading what HERMES found', 'Checking the sources', 'Writing the answer'];
+/** People who asked their system for less motion get everything at once. */
+const calm = () => typeof window !== 'undefined' && Boolean(window.matchMedia) && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SEV_DOT = { critical: 'Fix now', high: 'Fix soon', plan: 'Plan a fix', fyi: 'Worth knowing' };
 
 function greeting() {
@@ -845,7 +846,8 @@ export function renderAnswer(a, question = '') {
     return `<a class="hq-src" href="${href}"><span class="hq-n" aria-hidden="true">${i + 1}</span>${s.severity ? `<span class="v2-sev-dot v2-sevbg-${escapeHtml(s.severity)}" title="${escapeHtml(SEV_DOT[s.severity] || '')}"></span>` : ''}${escapeHtml(s.label)}</a>`;
   }).join('');
   const steps = ensureArray(a.steps);
-  const worked = a.latency_ms != null || steps.length
+  const thought = ensureArray(a.thinking).length ? renderThinking(a.thinking, { done: true, seconds: a.took_s }) : '';
+  const worked = thought ? '' : a.latency_ms != null || steps.length
     ? `<details class="hq-worked"><summary>${a.latency_ms != null ? (Number(a.latency_ms) < 100 ? 'Answered at once' : `Worked for ${(Number(a.latency_ms) / 1000).toFixed(1)} s`) : 'How this was answered'} · read ${sources.length} record${sources.length === 1 ? '' : 's'} · ${escapeHtml(a.produced_by && a.produced_by !== 'rules' ? `answered by ${a.produced_by}` : 'answered by rules')}</summary>
         <ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>` : '';
   const follow = ensureArray(a.follow_ups).map((q) => `<button type="button" class="hq-follow" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
@@ -854,9 +856,9 @@ export function renderAnswer(a, question = '') {
   const improved = a.improved ? ' · improved by AI after checking its sources' : '';
   const word = answerWord(question, a);
   const top = ensureArray(a.sources).find((s) => s.fixable && s.project);
-  return `<div class="v2-answer hq-msg hq-ai">${word ? `<p class="hq-verdict ${word.c}">${word.t}</p>` : ''}<div class="hq-body">
+  return `<div class="v2-answer hq-msg hq-ai">${thought}${word ? `<p class="hq-verdict ${word.c}">${word.t}</p>` : ''}<div class="hq-body">
     ${word ? '' : badge}
-    <div class="hq-text">${answerHtml(a.answer)}</div>${pending}
+    <div class="hq-text">${answerHtml(word ? String(a.answer || '').replace(/^\s*(yes|no)[.,:]\s+(?=\S)/i, '').replace(/^./, (c) => c.toUpperCase()) : a.answer)}</div>${pending}
     ${chips ? `<div class="hq-sources"><span class="v2-muted">Sources</span>${chips}</div>` : '<p class="v2-muted">Sources: none</p>'}
     <div class="hq-tools">${top ? `<a class="btn btn-primary" href="#/health?project=${encodeURIComponent(top.project)}">Open the fix</a>` : ''}<button type="button" class="btn btn-secondary hq-copy" data-copy="${escapeHtml(a.answer)}">Copy the answer</button></div>
     ${worked.replace('</summary>', `${escapeHtml(improved)}</summary>`)}
@@ -896,13 +898,13 @@ export async function renderAskView(container, store, params = {}) {
 
   const empty = () => `<div class="hq-empty"><h2 class="hq-hello">${greeting()}. What do you want to know?</h2>
       <div class="hq-suggest">${suggestions.map((q) => `<button type="button" class="hq-card" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div></div>`;
-  const draw = (stage = '') => {
+  const draw = () => {
     const turns = [];
     history.forEach((m) => { if (m.role === 'user') turns.push({ q: m.q, a: null }); else if (turns.length) turns[turns.length - 1].a = m.a; });
     const last = turns.pop();
     if (!last) { thread.innerHTML = empty(); side.hidden = true; side.innerHTML = ''; return; }
     thread.innerHTML = `${turns.length ? `<details class="hq-earlier"><summary class="lnk">Earlier questions (${turns.length})</summary>${turns.slice().reverse().map((t) => `<details class="hq-old"><summary>${escapeHtml(t.q)}</summary>${renderAnswer(t.a)}</details>`).join('')}</details>` : ''}
-      <div><p class="hq-q">${escapeHtml(last.q)}</p>${last.a ? renderAnswer(last.a, last.q) : `<p class="hq-stage">${escapeHtml(stage)}…</p>`}</div>`;
+      <div><p class="hq-q">${escapeHtml(last.q)}</p>${last.a ? renderAnswer(last.a, last.q) : '<div id="hq-think" aria-live="off"></div><p class="sr-only" role="status">HERMES is thinking</p>'}</div>`;
     const proof = renderProofPanel(last.a);
     side.innerHTML = proof; side.hidden = !proof;
   };
@@ -911,39 +913,57 @@ export async function renderAskView(container, store, params = {}) {
     if (!q) return;
     input.value = '';
     history.push({ role: 'user', q });
-    draw(ASK_STAGES[0]);
+    draw();
     window.scrollTo(0, 0);
-    let i = 0;
-    const tick = setInterval(() => { i = Math.min(ASK_STAGES.length - 1, i + 1); const el = thread.querySelector('.hq-stage'); if (el) el.textContent = `${ASK_STAGES[i]}…`; }, 900);
+    const t0 = Date.now();
+    const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    let skip = false;
+    let closed = false;  // the reader folded the steps away: keep them folded while it works
+    const show = (steps, quick) => {
+      const box = thread.querySelector('#hq-think');
+      if (!box) return;
+      const d = box.querySelector('.tk');
+      if (d) closed = !d.open;
+      box.innerHTML = `${renderThinking(steps, { open: !closed })}${quick ? '<button type="button" class="lnk" id="hq-skip">Show the short answer now</button>' : ''}`;
+      const b = box.querySelector('#hq-skip');
+      if (b) b.addEventListener('click', () => { skip = true; b.disabled = true; });
+    };
+    show([{ title: 'Reading your question' }]);
     try {
       const a = await api.askHermes(q, scope.value || null);
-      if (a.upgrade_id) a.upgrading = true;
-      history.push({ role: 'ai', a });
-      if (a.upgrade_id) {
-        const slot = history[history.length - 1];
-        clearInterval(tick);
-        draw();
-        const t0 = Date.now();
-        while (Date.now() - t0 < 20000) {
-          await new Promise((r) => setTimeout(r, 1500));
-          if (!thread.isConnected) return;
-          let up = null;
-          try { up = await api.getAskUpgrade(a.upgrade_id); } catch { break; }
-          if (up && up.state === 'done') {
-            if (up.answer) slot.a = { ...up.answer, deploy: up.answer.deploy || a.deploy, improved: true };
-            else slot.a = { ...a, ai_skipped: up.reason, steps: [...ensureArray(a.steps).slice(0, -1), `Wrote the answer with fixed rules (${up.reason || 'AI not used'})`] };
-            break;
-          }
-        }
-        if (slot.a.upgrading) slot.a = { ...slot.a, upgrading: false };
+      const steps = ensureArray(a.thinking);
+      // The steps are finished work from the server; they are laid out one at a time so they can be read.
+      for (let n = 1; n <= steps.length && !skip; n += 1) {
+        show(steps.slice(0, n), Boolean(a.upgrade_id));
+        await pause(calm() ? 0 : 650);
+        if (!thread.isConnected) return;
       }
+      let final = a;
+      let write = { title: 'Wrote the answer', lines: ['From fixed rules, using only the records above.'] };
+      while (a.upgrade_id && !skip && Date.now() - t0 < 25000) {
+        let up = null;
+        try { up = await api.getAskUpgrade(a.upgrade_id); } catch { break; }
+        const stages = ensureArray(up.stages);
+        if (up.state === 'done') {
+          if (up.answer) {
+            final = { ...up.answer, deploy: up.answer.deploy || a.deploy, thinking: steps, improved: true };
+            write = { title: 'Wrote the answer', lines: [...stages, `Written by ${up.answer.produced_by}. Every source it named was checked.`] };
+          } else write.lines = [...stages, `From fixed rules, because: ${up.reason || 'AI was not used'}.`];
+          break;
+        }
+        show([...steps, { title: stages[stages.length - 1] || 'Writing the answer', lines: stages.slice(0, -1) }], true);
+        await pause(700);
+        if (!thread.isConnected) return;
+      }
+      if (skip) write.lines = ['From fixed rules, because you asked for the short answer.'];
+      if (steps.length) final = { ...final, thinking: [...steps, write], took_s: (Date.now() - t0) / 1000 };
+      history.push({ role: 'ai', a: final });
     } catch (err) {
       const msg = err && err.isTimeout ? 'That took too long (usually a slow free AI model). Please ask again.'
         : err && (err.isNetworkError || err.status === 0) ? 'HERMES is not running. Start it with start.bat and ask again.'
           : `Something went wrong: ${(err && err.message) || 'unknown error'}`;
       history.push({ role: 'ai', a: { answer: msg, citations: [], produced_by: 'rules' } });
     } finally {
-      clearInterval(tick);
       saveHistory(history);
       draw();
     }

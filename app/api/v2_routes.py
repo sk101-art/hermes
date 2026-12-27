@@ -423,7 +423,7 @@ _ASK_UPGRADES: Dict[str, Dict[str, Any]] = {}
 def ask_hermes(req: AskRequest):
     import time as _t
 
-    from app.agents.ask import ask_ai, ask_rules, enrich
+    from app.agents.ask import ask_ai, ask_rules, enrich, thinking
     from app.agents.daily import make_client
 
     q = (req.question or "").strip()
@@ -436,8 +436,9 @@ def ask_hermes(req: AskRequest):
         res["latency_ms"] = round((_t.perf_counter() - t0) * 1000)
         if res.get("about"):
             return res
+        res["thinking"] = thinking(store, res, q)
         uid = uuid.uuid4().hex[:12]
-        job = _ASK_UPGRADES[uid] = {"state": "running", "answer": None, "reason": ""}
+        job = _ASK_UPGRADES[uid] = {"state": "running", "answer": None, "reason": "", "stages": []}
         res["upgrade_id"] = uid
         for k in [k for k, v in list(_ASK_UPGRADES.items()) if v["state"] != "running"][:-50]:
             _ASK_UPGRADES.pop(k, None)  # keep memory small
@@ -446,7 +447,7 @@ def ask_hermes(req: AskRequest):
             st = _store()
             t1 = _t.perf_counter()
             try:
-                ans, why = ask_ai(st, q[:1000], make_client(st), project=req.project)
+                ans, why = ask_ai(st, q[:1000], make_client(st), project=req.project, progress=job["stages"].append)
                 if ans:
                     ans = _source_lines(st, enrich(st, ans, q))
                     ans["latency_ms"] = round((_t.perf_counter() - t1) * 1000)

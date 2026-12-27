@@ -4,7 +4,7 @@
  * Rule: everything shown comes from stored data. When a value is missing the piece says so or is left out.
  */
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
-import { getIcon } from '../icons/index.js';
+import { getIcon, hMark } from '../icons/index.js';
 
 const KEYS = { 'Fix before deploy': 'fix', Caution: 'caution', 'Safe to deploy': 'safe' };
 /** The one mapping from a deploy word to a colour. Anything unknown is "not checked", never "safe". */
@@ -230,6 +230,25 @@ export function renderPath(c) {
 export function answerWord(question, a) {
   if (!a || !a.deploy || !/^\s*(is|are|can|should|could|may)\b.*\b(safe|deploy|release|publish|ship|launch|go live)/i.test(question || '')) return null;
   return { fix: { t: 'No.', c: 'is-no' }, caution: { t: 'Yes, with care.', c: 'is-long' }, safe: { t: 'Yes.', c: '' }, none: { t: 'Can’t say yet.', c: 'is-long' } }[verdictKey(a.deploy.word)];
+}
+
+/**
+ * Pure: how HERMES got to an answer. Open and moving while it works, one closed line when it is done.
+ * steps: [{title, lines, code}] from the server; `shown` of them are on screen, the last one is in progress unless done.
+ */
+export function renderThinking(steps, { done = false, seconds = null, shown = Infinity, open = null } = {}) {
+  const all = ensureArray(steps);
+  const list = all.slice(0, shown);
+  if (!list.length) return '';
+  const last = list.length - 1;
+  const took = seconds === null || seconds === undefined ? 'How I got there' : `Thought for ${Number(seconds) < 10 ? Number(seconds).toFixed(1) : Math.round(seconds)} s`;
+  return `<details class="tk${done ? ' is-done' : ''}"${(open === null ? !done : open) ? ' open' : ''}>
+    <summary>${hMark(!done)}<span class="tk-now">${escapeHtml(done ? took : list[last].title)}</span><span class="tk-n">${done ? `${list.length} steps` : ''}</span></summary>
+    <ol>${list.map((s, i) => {
+      const now = !done && i === last;
+      const lines = ensureArray(s.lines);
+      return `<li class="${now ? 'is-now' : ''}">${lines.length ? `<details${done ? '' : ' open'}><summary>${escapeHtml(s.title)}</summary><ul${s.code ? ' class="mono"' : ''}>${lines.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details>` : `<span class="tk-t">${escapeHtml(s.title)}</span>`}</li>`;
+    }).join('')}</ol></details>`;
 }
 
 /** Pure: "The lines that prove it": the user's own code next to each numbered source. */

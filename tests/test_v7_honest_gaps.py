@@ -120,3 +120,18 @@ def test_benchmark_report_explains_itself(tmp_path, monkeypatch):
            "unchecked": ["npm:. (x)"], "proofs": [{"verdict": "Review needed", "reason": "The project has no automated tests."}]}
     s = b.summarize([row], {})
     assert s["proof_reasons"] == {"The project has no automated tests.": 1} and s["unchecked_javascript"] == ["a/b"]
+
+
+def test_thinking_steps_hold_only_what_was_read(tmp_path):
+    from app.agents.ask import enrich, thinking
+
+    st = _st(tmp_path)
+    st.save_dossier("web", {"summary": "s", "dependencies": [{"name": "x"}, {"name": "y"}]}, "b")
+    st.save_cards("web", "b", [{"id": "c", "project": "web", "kind": "security", "severity": "critical", "exposure": "shipped", "headline": "next 1 has a hole",
+                                "do_this": "update", "items": [{"package": "next"}], "facts": {"call_check": {"outcome": "unknown"}}, "call_sites": []}])
+    q = "Is web safe to deploy?"
+    steps = thinking(st, enrich(st, ask_rules(st, q), q), q)
+    text = " ".join([s["title"] + " " + " ".join(s["lines"]) for s in steps])
+    assert "2 packages on its list" in text and "1 open problem in what runs" in text and "could not tell" in text and "Fix before deploy" in text
+    assert "Opened your code" not in text  # no file could be read, so that step is not claimed
+    st.close()

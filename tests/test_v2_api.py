@@ -138,7 +138,7 @@ def test_ask_returns_instantly_then_offers_an_upgrade(api, monkeypatch):
 
     client, tmp_path, proj = api
     _seed(tmp_path, proj)
-    monkeypatch.setattr(ask_mod, "ask_ai", lambda st, q, c, project=None: (None, "no AI model configured"))
+    monkeypatch.setattr(ask_mod, "ask_ai", lambda st, q, c, project=None, progress=None: (None, "no AI model configured"))
     r = client.post("/ask", json={"question": "Is proj safe to deploy?"}).json()
     assert r["produced_by"] == "rules" and r["upgrade_id"] and r["answer"].splitlines()[0].startswith(("Not safe", "proj can be", "Nothing urgent"))
     for _ in range(50):

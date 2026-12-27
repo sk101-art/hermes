@@ -75,4 +75,9 @@ export function getIcon(name) {
   return ICONS[name] || ICONS.helpCircle;
 }
 
+/** The H logo. When HERMES is working its three blocks slide up and down against each other. */
+export function hMark(busy = false, cls = '') {
+  return `<svg class="hm${busy ? ' is-busy' : ''}${cls ? ` ${cls}` : ''}" viewBox="0 0 26 26" aria-hidden="true"><rect class="hm-l" width="8" height="26" fill="#26365f"/><rect class="hm-m" x="9" y="9" width="8" height="8" fill="#7f96c8"/><rect class="hm-r" x="18" width="8" height="26" fill="#c3d1ec"/></svg>`;
+}
+
 export default ICONS;

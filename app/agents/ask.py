@@ -4,7 +4,7 @@ the deterministic retrieval result is returned instead."""
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Callable, Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -159,7 +159,8 @@ def ask_rules(store: AgentStore, question: str, project: Optional[str] = None) -
     return {"answer": "\n".join(lines), "citations": [h["id"] for h in hits[:3]], "produced_by": "rules"}
 
 
-def ask_ai(store: AgentStore, question: str, client, project: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+def ask_ai(store: AgentStore, question: str, client, project: Optional[str] = None,
+           progress: Callable[[str], None] = lambda _m: None) -> Tuple[Optional[Dict[str, Any]], str]:
     """AI answer grounded in the same records; returns (answer, "") or (None, reason it was not used)."""
     if _ABOUT_Q.search(question):
         return None, "question about HERMES itself"
@@ -178,12 +179,14 @@ def ask_ai(store: AgentStore, question: str, client, project: Optional[str] = No
     prompt = (f"Question: {question}\n{verdict}\nAnswer ONLY from these records, in plain everyday English a non-engineer "
               f"understands. First sentence: a direct answer (yes/no/verdict). Then at most 3 short sentences on what is wrong "
               f"and what to do. No record ids, markdown or jargon in the answer text. Put the record ids you used in cited_ids.\n{ctx}")
+    progress(f"Giving an AI model {len(hits)} record{'s' if len(hits) != 1 else ''} to write from")
     try:
         res, prov = client.structured("fast", prompt, Answer)
     except Exception as exc:
         return None, f"AI call failed ({type(exc).__name__})"
     if res is None:
         return None, "AI gave no valid answer (limit reached, timeout or bad format)"
+    progress("Checking that every source the AI named really exists")
     valid = {h["id"] for h in hits}
     if not res.cited_ids:
         return None, "AI answer named no source"
@@ -204,6 +207,41 @@ def ask(store: AgentStore, question: str, client=None, project: Optional[str] = 
         out["ai_skipped"] = why
         return out
     return ask_rules(store, question, project)
+
+
+def thinking(store: AgentStore, res: Dict[str, Any], question: str) -> List[Dict[str, Any]]:
+    """What HERMES really did for this answer, one step at a time, with what it found.
+
+    Every line is read back from the records and files the answer used. A step with nothing to show is left out."""
+    names = store.list_dossier_projects()
+    srcs = [s for s in res.get("sources") or [] if s.get("severity")]
+    proj = res.get("project") or named_project(store, question)
+    steps = [{"title": "Worked out what you are asking about",
+              "lines": [f"The project {proj}." if proj else f"No single project named, so I looked at all {len(names)}: {', '.join(names[:6])}{' and more' if len(names) > 6 else ''}."]}]
+    pool = [c for c in store.open_cards(proj) if c.get("kind") != "match"]
+    live = [c for c in pool if c.get("exposure") != "dev"]
+    deps = len((store.get_dossier(proj) or {}).get("dependencies") or []) if proj else 0
+    lines = ([f"{deps} package{'s' if deps != 1 else ''} on its list."] if deps else []) + [
+        f"{len(live)} open problem{'s' if len(live) != 1 else ''} in what runs, {len(pool) - len(live)} only in build and test tools."]
+    steps.append({"title": f"Read what I know about {proj}" if proj else "Read the open problems in every project", "lines": lines + [s["label"] for s in srcs]})
+    code = [f"{s['code']['file']}, line {s['code']['line']}: {s['code']['text']}" for s in srcs if s.get("code")]
+    if code:
+        steps.append({"title": "Opened your code at those places", "lines": code, "code": True})
+    cards = {c["id"]: c for c in pool}
+    said = []
+    for s in srcs:
+        c = cards.get(s["id"]) or {}
+        chk = (c.get("facts") or {}).get("call_check")
+        word = {"called": "your code calls the unsafe part", "not_called": "your code never calls the unsafe part, so it is less urgent",
+                "unknown": "I could not tell if your code calls the unsafe part, so I count it as real"}.get((chk or {}).get("outcome") if isinstance(chk, dict) else None)
+        if word:
+            said.append(f"{((c.get('items') or [{}])[0]).get('package') or s['label']}: {word}.")
+    if said:
+        steps.append({"title": "Checked whether the problem can reach your app", "lines": said})
+    if res.get("deploy"):
+        d = res["deploy"]
+        steps.append({"title": "Decided the verdict", "lines": [f"{d['word']}: {d['reason']}."] + ([f"Also: {d['gap']}."] if d.get("gap") else [])})
+    return steps
 
 
 def enrich(store: AgentStore, res: Dict[str, Any], question: str) -> Dict[str, Any]:

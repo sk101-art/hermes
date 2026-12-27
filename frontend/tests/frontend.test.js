@@ -612,7 +612,7 @@ test('active navigation link carries aria-current="page"', async () => {
 
 test('loading state renders spinner and description', () => {
   const rendered = renderLoadingState('Retrieving updates');
-  assert.ok(rendered.includes('spinner'));
+  assert.ok(rendered.includes('hm is-busy'));
   assert.ok(rendered.includes('Retrieving updates'));
 });
 

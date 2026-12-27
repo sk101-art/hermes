@@ -101,3 +101,12 @@ test('a project that was not checked never shows "all clear" anywhere', async ()
   assert.ok(!m.includes('All clear') && !m.includes('nothing found') && m.includes('Not checked'));
   assert.ok(v.renderFixesTab([], { word: 'Not checked' }).includes('package.json'));
 });
+
+test('thinking is open and moving while it works, one closed line when done', () => {
+  const steps = [{ title: 'Read what I know', lines: ['<b>x'] }, { title: 'Opened your code', lines: ['api.py, line 4: import git'], code: true }];
+  const live = s.renderThinking(steps, { shown: 1 });
+  assert.ok(live.includes('class="tk" open') && live.includes('is-busy') && live.includes('is-now') && live.includes('&lt;b&gt;x') && !live.includes('Opened your code'));
+  const done = s.renderThinking(steps, { done: true, seconds: 3.42 });
+  assert.ok(done.includes('Thought for 3.4 s') && done.includes('2 steps') && !done.includes('is-busy') && !done.includes(' open'));
+  assert.equal(s.renderThinking([]), '');
+});

@@ -251,3 +251,30 @@ summary { min-height: 32px; padding-block: 4px; }
   .v2-hm-cell::before { content: attr(data-label); font-size: 0.8125rem; }
 }
 .v2-lvl-blind { background: #fff; color: var(--v-none-ink); box-shadow: inset 0 0 0 1.5px var(--border-default); border-color: transparent; }
+
+/* The working logo: three blocks sliding against each other */
+.hm { width: 26px; height: 26px; overflow: visible; flex: none; }
+.state-loading .hm { width: 40px; height: 40px; margin: 6px 0; }
+.hm.is-busy rect { animation: hm-slide 1.5s cubic-bezier(.65, 0, .35, 1) infinite alternate; }
+.hm.is-busy .hm-m { animation-name: hm-mid; animation-duration: .75s; }
+.hm.is-busy .hm-r { animation-direction: alternate-reverse; }
+@keyframes hm-slide { from { transform: translateY(-8px); } to { transform: translateY(8px); } }
+@keyframes hm-mid { from { transform: translateY(-7px); } to { transform: translateY(7px); } }
+
+/* Thinking: the steps behind an answer */
+.tk { margin: 14px 0 20px; max-width: 660px; }
+.tk > summary { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 8px 0; list-style: none; cursor: pointer; font-weight: 500; }
+.tk summary::-webkit-details-marker { display: none; }
+.tk > summary::after, .tk li > details > summary::after { content: ""; flex: none; width: 7px; height: 7px; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg) translate(-2px, -2px); color: var(--ink-muted); }
+.tk[open] > summary::after, .tk li > details[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.tk.is-done > summary { color: var(--ink-muted); } .tk.is-done .hm { width: 18px; height: 18px; } .tk.is-done > summary { gap: 10px; }
+.tk-n { font-weight: 400; color: var(--ink-muted); font-size: .875rem; } .tk-n:empty { display: none; }
+.tk ol { list-style: none; margin: 4px 0 0 12px; padding: 0 0 0 26px; border-left: 1px solid var(--border-subtle); display: grid; gap: 4px; }
+.tk ol > li { position: relative; }
+.tk ol > li::before { content: ""; position: absolute; left: -31px; top: 12px; width: 9px; height: 9px; background: var(--d-fix); border-radius: 2px; }
+.tk ol > li.is-now::before { background: #fff; box-shadow: inset 0 0 0 2px var(--d-fix); }
+.tk li > details > summary { display: flex; align-items: center; gap: 10px; min-height: 32px; list-style: none; cursor: pointer; }
+.tk-t { display: flex; align-items: center; min-height: 32px; }
+.tk ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; color: var(--ink-muted); font-size: .875rem; overflow-wrap: anywhere; }
+.tk ul.mono { font-size: .8125rem; }
+@media (prefers-reduced-motion: reduce) { .hm.is-busy rect { animation: none; } }

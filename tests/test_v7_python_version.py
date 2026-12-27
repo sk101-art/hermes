@@ -40,5 +40,5 @@ def test_the_check_itself(sample, ok):
 
 
 def test_every_file_runs_on_python_3_11():
-    problems = {str(p.relative_to(ROOT)): b for p in FILES if (b := _reused_quote(p.read_text(encoding="utf-8")))}
+    problems = {str(p.relative_to(ROOT)): b for p in FILES if (b := _reused_quote(p.read_text(encoding="utf-8-sig")))}
     assert not problems, f"These lines need Python 3.12: {problems}"
