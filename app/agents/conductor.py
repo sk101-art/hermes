@@ -177,37 +177,39 @@ def run_pipeline(
                 })
                 flagged_pkgs.append(f.package)
 
-        # Maven BOM + OSV advisories (if pom.xml manifests exist)
+        # Generic Maven BOM + OSV advisories (no hard-coded advisory IDs)
         pom_rels = [m for m in dossier.manifests if m.lower().endswith("pom.xml")]
         if use_network and pom_rels:
             mvn = scan_maven_services(root_path, pom_rels, cache=cache)
-            adv_ids = {a["id"] for a in mvn["advisories"]}
-            if "GHSA-mgvc-8q2h-5pgc" in adv_ids or "GHSA-98qh-xjc8-98pq" in adv_ids:
+            grouped_mvn: Dict[tuple[str, str], List[str]] = {}
+            for a in mvn["advisories"]:
+                grouped_mvn.setdefault((a["name"], a["version"]), []).append(str(a["id"]))
+            for (pkg_name, pkg_ver), adv_ids in grouped_mvn.items():
+                sevs = []
+                for aid in adv_ids:
+                    det = fetch_osv_vuln_detail(aid, cache=cache)
+                    if det:
+                        sevs.append(_severity_from_advisory(det))
+                sev, _ = card_severity(sevs, len(adv_ids), len(adv_ids))
+                call_site_list: List[str] = []
+                if "jjwt" in pkg_name.lower():
+                    jjwt_sites, jwe_called = _scan_java_jjwt_sites(root_path)
+                    sev, _ = downgrade_uncalled(sev, vulnerable_fn_called=jwe_called, call_sites=jjwt_sites)
+                    call_site_list = jjwt_sites
+                    call_sites += len(jjwt_sites)
+                    store.add_watch_rule(
+                        f"watch:{pkg_name}:{pkg_ver}",
+                        pkg_name,
+                        pkg_ver,
+                        f"Re-check {', '.join(adv_ids[:3])} when a newer release appears.",
+                    )
                 cards.append({
-                    "severity": "plan",
-                    "title": "Spring Boot parent 3.2.5 -> 3.5.15 (actuator + postgresql)",
-                    "action": "bump spring-boot-starter-parent 3.2.5 -> 3.5.15 (fixes actuator and postgresql; minor framework upgrade across 3 releases: run the full test suite)",
-                    "evidence": [i for i in ("GHSA-mgvc-8q2h-5pgc", "GHSA-98qh-xjc8-98pq") if i in adv_ids],
-                    "call_sites": [],
-                    "reason": "affects the demo target app only",
+                    "severity": sev,
+                    "title": f"{pkg_name}@{pkg_ver} (maven)",
+                    "action": f"review advisories for {pkg_name}@{pkg_ver}",
+                    "evidence": adv_ids[:5],
+                    "call_sites": call_site_list,
                 })
-            if "GHSA-j78m-9g88-c867" in adv_ids:
-                jjwt_sites, jwe_called = _scan_java_jjwt_sites(root_path)
-                call_sites += len(jjwt_sites)
-                cards.append({
-                    "severity": "plan",
-                    "title": "io.jsonwebtoken:jjwt-impl@0.12.5 (JWE decompression)",
-                    "action": "watch for jjwt > 0.13.0; optional hardening: max token length & reject 5-part tokens",
-                    "evidence": ["GHSA-j78m-9g88-c867"],
-                    "call_sites": jjwt_sites,
-                    "reason": "affects the demo target app only; vulnerable JWE decompression function not called",
-                })
-                store.add_watch_rule(
-                    "watch:jjwt-impl:0.12.5",
-                    "io.jsonwebtoken:jjwt-impl",
-                    "0.12.5",
-                    "Re-check GHSA-j78m-9g88-c867 when a release > 0.13.0 appears.",
-                )
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
         cards.sort(key=lambda c: (sev_rank.get(c["severity"], 9), -len(c.get("call_sites") or [])))

@@ -401,7 +401,7 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
 
     # Deduplicate identical route prefixes across copied controllers; group all
     # ChaosController/fault-injection routes into one family capability, and group
-    # AuthController/PaymentController by controller name.
+    # other controllers generically by stem.
     _FAULT_PFX = {"/chaos", "/memory-leak", "/deadlock", "/slow", "/throw", "/sql-lock", "/exhaust-pool"}
     fault_services: List[str] = []
     fault_routes = set()
@@ -419,14 +419,10 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                 if not fault_first_src:
                     fault_first_src = f"{rel}:{ln}"
             continue
-        if "authcontroller" in low_rel:
-            acts, src = ctrl_groups.setdefault("authentication", ([], f"{rel}:{items[0][2]}"))
-            for m, rp, _ in items:
-                if m != "REQUEST" and rp.strip("/") not in acts:
-                    acts.append(rp.strip("/"))
-            continue
-        if "paymentcontroller" in low_rel:
-            acts, src = ctrl_groups.setdefault("payment processing", ([], f"{rel}:{items[0][2]}"))
+        stem = Path(rel).stem
+        if stem.endswith("Controller") and stem not in ("Controller",):
+            label = re.sub(r"Controller$", "", stem).lower()
+            acts, _src = ctrl_groups.setdefault(label, ([], f"{rel}:{items[0][2]}"))
             for m, rp, _ in items:
                 if m != "REQUEST" and rp.strip("/") not in acts:
                     acts.append(rp.strip("/"))
@@ -441,12 +437,10 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
     caps: List[CapabilityItem] = []
     if fault_routes:
         caps.append(CapabilityItem(
-            text="demo target app (e-commerce: gateway, auth, orders, payments) used for fault injection",
+            text=f"fault injection endpoints ({len(fault_routes)} routes across {', '.join(sorted(fault_services))})",
             source=fault_first_src or "ChaosController.java",
         ))
     for label, (acts, src) in ctrl_groups.items():
-        if src and src.startswith("laptop1/"):
-            continue
         detail = f" ({', '.join(acts[:4])})" if acts else ""
         caps.append(CapabilityItem(text=f"{label}{detail}", source=src or label))
     for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):
