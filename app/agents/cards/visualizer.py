@@ -114,7 +114,7 @@ def advisory_bars(project: str, cards: List[Card]) -> ChartSpec:
                 "yAxis": {"type": "category", "data": order, "inverse": True}, "series": series})
     total = sum(sum(r.values()) for r in rows.values())
     return ChartSpec(id=f"{project}:advisories", kind="bar", title="Known problems by package",
-                     summary=f"{total} known problem{"" if total == 1 else "s"} in {len(rows)} package{"" if len(rows) == 1 else "s"} of {project}.",
+                     summary=f"{total} known problem{'' if total == 1 else 's'} in {len(rows)} package{'' if len(rows) == 1 else 's'} of {project}.",
                      option=opt, table=[{"package": p, **rows[p]} for p in order])
 
 

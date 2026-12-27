@@ -26,7 +26,7 @@ echo  [1/4] Starting HERMES Backend API (port 8765)...
 start "HERMES Backend API" cmd /k ""%PY%" -m app.api.server --port 8765"
 
 REM Wait until the API really answers (up to 60 s), and say so plainly when it does not.
-powershell -NoProfile -Command "$ok=$false; for ($i=0; $i -lt 60; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8765/v2/version | Out-Null; $ok=$true; break } catch { Start-Sleep 1 } }; if ($ok) { Write-Host '  [ok] The API is running.' } else { Write-Host '  [PROBLEM] The API did not start. Read the last lines in the window named HERMES Backend API.' -ForegroundColor Red }"
+powershell -NoProfile -Command "$ok=$false; for ($i=0; $i -lt 60; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8765/v2/history?days=1 | Out-Null; $ok=$true; break } catch { Start-Sleep 1 } }; if ($ok) { Write-Host '  [ok] The API is running.' } else { Write-Host '  [PROBLEM] The API did not start. Read the last lines in the window named HERMES Backend API.' -ForegroundColor Red }"
 
 REM n8n is optional: if it is installed, start it and point HERMES at its webhook.
 set "HAVE_N8N="
