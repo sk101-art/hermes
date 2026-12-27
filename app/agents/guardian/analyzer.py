@@ -71,6 +71,53 @@ def min_safe_version(
     return max(per_adv, key=_ver_key)
 
 
+def card_severity(
+    current_severities: Iterable[str],
+    current_count: int,
+    floor_count: int,
+) -> Tuple[Literal["critical", "high", "plan", "fyi", "unrated", "unverified"], str]:
+    """Exposure-aware card severity.
+
+    - Current advisories > 0: highest severity among current advisories.
+    - Current == 0 and floor > 0: capped at ``plan`` (``fresh-install risk``).
+    """
+    if current_count == 0 and floor_count > 0:
+        return "plan", "fresh-install risk"
+    rank = {"critical": 4, "high": 3, "plan": 2, "fyi": 1, "unrated": 0, "unverified": 0}
+    best: Literal["critical", "high", "plan", "fyi", "unrated", "unverified"] = "unrated"
+    for s in current_severities:
+        if rank.get(s, 0) > rank.get(best, 0):
+            best = s  # type: ignore[assignment]
+    return best, "current exposure"
+
+
+def format_action(
+    package: str,
+    safe_version: Optional[str],
+    current_version: Optional[str],
+    floor_only: bool = False,
+    manifest_file: str = "requirements.txt",
+) -> str:
+    """Return environment-aware action text without ever suggesting a downgrade."""
+    if not safe_version:
+        return "no fix released: pin, isolate, or replace"
+    if floor_only:
+        cur_note = f" (installed {current_version} is already safe)" if current_version else ""
+        return f"raise the floor in {manifest_file} to >={safe_version}{cur_note}"
+    if current_version and _ver_key(safe_version) <= _ver_key(current_version):
+        return f"installed {current_version} is already >= {safe_version}; raise floor in {manifest_file}"
+    if current_version and "+" in current_version:
+        tag = current_version.split("+", 1)[1]
+        if package.lower() in ("torch", "torchaudio", "torchvision") and tag.startswith("cu"):
+            return (
+                f"pip install {package}=={safe_version}+{tag} "
+                f"--index-url https://download.pytorch.org/whl/{tag} "
+                f"(warning: plain pip would install a CPU build)"
+            )
+        return f"pip install {package}=={safe_version}+{tag} (preserve local +{tag} build)"
+    return f"upgrade {package} to >={safe_version}"
+
+
 def _severity_from_advisory(v: Dict) -> Literal["critical", "high", "plan", "fyi", "unrated"]:
     db_sev = str((v.get("database_specific") or {}).get("severity") or v.get("severity") or "").upper()
     if "CRITICAL" in db_sev:

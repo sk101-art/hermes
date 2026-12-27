@@ -52,3 +52,26 @@ def test_guardian_parses_npm_audit_critical_and_high():
     assert by_pkg["vite"].severity == "critical"
     assert by_pkg["vite"].safe_version == "8.4.6"
     assert by_pkg["dep-a"].severity == "high"
+
+
+def test_exposure_severity_and_action_wording():
+    from app.agents.guardian.analyzer import card_severity, format_action
+
+    # Floor-only critical -> capped at plan (fresh-install risk)
+    sev, label = card_severity(["critical"], current_count=0, floor_count=2)
+    assert sev == "plan"
+    assert label == "fresh-install risk"
+
+    # Current moderate -> plan, current critical -> critical
+    assert card_severity(["plan"], current_count=1, floor_count=1)[0] == "plan"
+    assert card_severity(["critical"], current_count=1, floor_count=1)[0] == "critical"
+
+    # Floor-only action wording
+    act = format_action("sentence-transformers", "5.6.0", "6.0.0", floor_only=True, manifest_file="requirements.txt")
+    assert "raise the floor in requirements.txt to >=5.6.0" in act
+    assert "installed 6.0.0 is already safe" in act
+
+    # Never suggest a downgrade when current >= safe
+    nd = format_action("fastapi", "0.109.1", "0.128.8", floor_only=False, manifest_file="requirements.txt")
+    assert "already >= 0.109.1" in nd
+    assert "upgrade fastapi" not in nd
