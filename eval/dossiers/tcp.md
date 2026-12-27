@@ -23,14 +23,12 @@
 - **ui/server** (`ui/server`) — api
 
 ## Capabilities
-- /chaos endpoints (5 routes: REQUEST /chaos, GET /chaos/timeout, GET /chaos/error, ...) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+5 services):25`)*
-- /api endpoints (5 routes: REQUEST /api/v1/failures/gateway, REQUEST /api/v1/auth, REQUEST /api/v1/failures/auth, ...) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/controller/FailureInjectionController.java (+4 services):13`)*
-- /memory-leak endpoints (2 routes: GET /memory-leak, GET /memory-leak/clear) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):87`)*
-- /deadlock endpoints (2 routes: GET /deadlock, GET /deadlock/clear) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):120`)*
-- /slow endpoints (1 routes: GET /slow) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):53`)*
-- /throw endpoints (1 routes: GET /throw) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):69`)*
-- /sql-lock endpoints (1 routes: GET /sql-lock) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):210`)*
-- /exhaust-pool endpoints (1 routes: GET /exhaust-pool) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java (+3 services):233`)*
+- fault injection endpoints (21 routes across api-gateway, auth-service, order-service, payment-service) *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
+- /api endpoints (3 routes: REQUEST /api/v1/auth, REQUEST /api/orders, REQUEST /api/payments) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java (+2 services):24`)*
+- /register endpoints (1 routes: POST /register) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:44`)*
+- /login endpoints (1 routes: POST /login) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:59`)*
+- /validate endpoints (1 routes: POST /validate) *(source: `laptop1/auth-service/src/main/java/com/ecommerce/auth/controller/AuthController.java:70`)*
+- /process endpoints (1 routes: POST /process) *(source: `laptop1/payment-service/src/main/java/com/autosre/paymentservice/PaymentController.java:15`)*
 
 ## Data flow
 ```mermaid

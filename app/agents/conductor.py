@@ -213,6 +213,8 @@ def run_pipeline(
                     "Re-check GHSA-j78m-9g88-c867 when a release > 0.13.0 appears.",
                 )
 
+        sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
+        cards.sort(key=lambda c: (sev_rank.get(c["severity"], 9), -len(c.get("call_sites") or [])))
         sev_counts = Counter(c["severity"] for c in cards)
         store.record_step(
             run_id, "guardian", "ok",

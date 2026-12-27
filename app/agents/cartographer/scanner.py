@@ -399,9 +399,23 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                         prefix = "/" + (rpath.strip("/").split("/")[0] if rpath.strip("/") else "")
                         route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
 
-    # Deduplicate identical route prefixes across copied controllers (e.g. ChaosController).
+    # Deduplicate identical route prefixes across copied controllers; group all
+    # ChaosController/fault-injection routes into one family capability.
+    _FAULT_PFX = {"/chaos", "/memory-leak", "/deadlock", "/slow", "/throw", "/sql-lock", "/exhaust-pool"}
+    fault_services: List[str] = []
+    fault_routes = set()
+    fault_first_src: Optional[str] = None
     merged: Dict[str, Tuple[List[str], List[Tuple[str, str, int]]]] = {}
     for (rel, prefix), items in route_groups.items():
+        if "chaoscontroller" in rel.lower() or "failureinjectioncontroller" in rel.lower() or prefix in _FAULT_PFX:
+            svc = rel.split("/")[1] if "/" in rel else rel
+            if svc not in fault_services:
+                fault_services.append(svc)
+            for m, rp, ln in items:
+                fault_routes.add((m, rp))
+                if not fault_first_src:
+                    fault_first_src = f"{rel}:{ln}"
+            continue
         sources, all_items = merged.setdefault(prefix, ([], []))
         if rel not in sources:
             sources.append(rel)
@@ -410,6 +424,11 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                 all_items.append(it)
 
     caps: List[CapabilityItem] = []
+    if fault_routes:
+        caps.append(CapabilityItem(
+            text=f"fault injection endpoints ({len(fault_routes)} routes across {', '.join(sorted(fault_services))})",
+            source=fault_first_src or "ChaosController.java",
+        ))
     for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):
         if len(caps) >= 8:
             break
