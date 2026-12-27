@@ -321,3 +321,14 @@
 .v2-proofres-poor { background: #fbe9e7; border-color: #e3a49c; }
 .v2-verdict { margin-right: var(--space-2); }
 .v2-log { max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: #fffdf7; padding: var(--space-2); border-radius: var(--radius-sm); }
+
+/* Deploy badge (one rule everywhere) */
+.v2-deploy { display: inline-flex; flex-direction: column; gap: 2px; padding: 6px 12px; border-radius: var(--radius-md); border: 1px solid; font-size: var(--text-sm); line-height: 1.35; }
+.v2-deploy b { font-size: .95rem; }
+.v2-deploy span { color: var(--ink); font-weight: 400; }
+.v2-deploy-good { background: #e9f6ee; border-color: #9fd3b2; color: #1f5f3a; }
+.v2-deploy-fair { background: #fbf3e0; border-color: #e5c98a; color: #6e4b0e; }
+.v2-deploy-poor { background: #fbe9e7; border-color: #e3a49c; color: #8a2318; }
+.hq-upgrading { font-size: var(--text-xs); font-style: italic; }
+.v2-tile-deploy { display: block; margin: var(--space-2) 0; }
+.v2-page-deploy { margin: 0 0 var(--space-3); }

@@ -171,7 +171,10 @@ def project_rows(store) -> List[Dict[str, Any]]:
         shipped = [c for c in cards if c.get("exposure") != "dev"]
         interp = d.get("interpretation") or {}
         summary = interp.get("summary") or d.get("summary") or ""
-        row["tile"] = {"project": name, "critical": sum(1 for c in shipped if c.get("severity") == "critical"),
+        from app.agents.status import project_status
+
+        row["deploy"] = project_status(store, name)
+        row["tile"] = {"project": name, "deploy": row["deploy"], "critical": sum(1 for c in shipped if c.get("severity") == "critical"),
                        "high": sum(1 for c in shipped if c.get("severity") == "high"), "cards": len(cards),
                        "summary": summary, "last_scan": d.get("updated_at")}
         rows.append(row)
@@ -204,7 +207,9 @@ def v2_project(name: str):
         for c in pcards:
             if c.get("patch"):
                 c["proof"] = _load_proof(store, c)
-        return {"dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
+        from app.agents.status import project_status
+
+        return {"deploy": project_status(store, name), "dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
                 "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:
@@ -344,11 +349,14 @@ def ask_suggestions():
         store.close()
 
 
-@router.post("/ask", summary="Ask HERMES (grounded in dossiers and cards; cites card ids)")
+_ASK_UPGRADES: Dict[str, Dict[str, Any]] = {}
+
+
+@router.post("/ask", summary="Ask HERMES: instant rules answer (verdict first) + an AI-written upgrade fetched separately")
 def ask_hermes(req: AskRequest):
     import time as _t
 
-    from app.agents.ask import ask, enrich
+    from app.agents.ask import ask_ai, ask_rules, enrich
     from app.agents.daily import make_client
 
     q = (req.question or "").strip()
@@ -357,11 +365,44 @@ def ask_hermes(req: AskRequest):
     store = _store()
     t0 = _t.perf_counter()
     try:
-        res = enrich(store, ask(store, q[:1000], client=make_client(store), project=req.project), q)
+        res = enrich(store, ask_rules(store, q[:1000], project=req.project), q)
         res["latency_ms"] = round((_t.perf_counter() - t0) * 1000)
+        if res.get("about"):
+            return res
+        uid = uuid.uuid4().hex[:12]
+        job = _ASK_UPGRADES[uid] = {"state": "running", "answer": None, "reason": ""}
+        res["upgrade_id"] = uid
+        for k in [k for k, v in list(_ASK_UPGRADES.items()) if v["state"] != "running"][:-50]:
+            _ASK_UPGRADES.pop(k, None)  # keep memory small
+
+        def work():
+            st = _store()
+            t1 = _t.perf_counter()
+            try:
+                ans, why = ask_ai(st, q[:1000], make_client(st), project=req.project)
+                if ans:
+                    ans = enrich(st, ans, q)
+                    ans["latency_ms"] = round((_t.perf_counter() - t1) * 1000)
+                    job.update(state="done", answer=ans)
+                else:
+                    job.update(state="done", reason=why)
+            except Exception as exc:
+                job.update(state="done", reason=f"AI step failed ({type(exc).__name__})")
+            finally:
+                st.close()
+
+        threading.Thread(target=work, daemon=True, name=f"hermes-ask-{uid}").start()
         return res
     finally:
         store.close()
+
+
+@router.get("/ask/upgrade/{uid}", summary="The AI-written version of an Ask answer, when (and if) it is ready")
+def ask_upgrade(uid: str):
+    job = _ASK_UPGRADES.get(uid)
+    if not job:
+        raise HTTPException(status_code=404, detail="unknown answer id")
+    return job
 
 
 @router.post("/actions/{card_id}/approve", summary="Create a local git branch with the card's patch (never pushes)")

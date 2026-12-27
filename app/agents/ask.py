@@ -4,7 +4,7 @@ the deterministic retrieval result is returned instead."""
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -55,28 +55,32 @@ _SEV_WORD = {"critical": "fix now", "high": "fix soon", "plan": "plan a fix", "f
 
 
 def project_summary(store: AgentStore, project: str) -> Dict[str, Any]:
-    """Plain-English answer about one project, built from its findings (used when no AI model answers)."""
-    d = store.get_dossier(project) or {}
+    """Plain-English answer about one project: a one-line verdict first, then at most 3 points."""
+    from app.agents.status import project_status
+    from app.agents.text import short
+
+    st = project_status(store, project)
     cards = [c for c in store.open_cards(project) if c.get("kind") != "match"]
     order = {"critical": 0, "high": 1, "plan": 2, "fyi": 3}
-    cards.sort(key=lambda c: order.get(c.get("severity"), 9))
-    what = ((d.get("interpretation") or {}).get("summary") or d.get("summary") or "").strip()
-    if isinstance(what, list):
-        what = " ".join(x.get("text", "") for x in what if isinstance(x, dict))
-    urgent = [c for c in cards if c.get("severity") in ("critical", "high")]
-    lines = []
-    if what:
-        lines.append(f"{project} is described as: {what[:240]}")
-    if not cards:
-        lines.append(f"HERMES found nothing wrong with {project}.")
+    cards.sort(key=lambda c: (c.get("exposure") == "dev", order.get(c.get("severity"), 9)))
+    live = [c for c in cards if c.get("exposure") != "dev"]
+    dev = [c for c in cards if c.get("exposure") == "dev"]
+    if st["word"] == "Fix before deploy":
+        n = st.get("blocking", 1)
+        verdict = f"Not safe to deploy yet: {n} urgent problem{'s' if n != 1 else ''} in {project}."
+    elif st["word"] == "Caution":
+        verdict = f"{project} can be deployed with care: {st['reason']}."
     else:
-        lines.append(f"{project} has {len(urgent)} urgent problem{'s' if len(urgent) != 1 else ''} and "
-                     f"{len(cards) - len(urgent)} smaller thing{'s' if len(cards) - len(urgent) != 1 else ''} to review.")
-        for c in cards[:4]:
-            lines.append(f"• {c.get('headline')} ({_SEV_WORD.get(c.get('severity'), c.get('severity'))}). What to do: {c.get('do_this')}")
-    return {"answer": "\n".join(lines), "citations": [c["id"] for c in cards[:4]] + [f"dossier:{project}"],
-            "project": project, "produced_by": "rules"}
-
+        verdict = f"Nothing urgent in {project}." + (f" {len(dev)} build-tool package{'s have' if len(dev) != 1 else ' has'} a low-risk warning." if dev else "")
+    lines = [verdict]
+    for c in (live or cards)[:3]:
+        lines.append(f"• {c.get('headline')} ({_SEV_WORD.get(c.get('severity'), c.get('severity'))}). What to do: {short(c.get('do_this'), 140)}")
+    d = store.get_dossier(project) or {}
+    what = ((d.get("interpretation") or {}).get("summary") or d.get("summary") or "")
+    if isinstance(what, str) and what.strip() and not cards:
+        lines.append(f"What it is: {short(what, 200)}")
+    return {"answer": "\n".join(lines), "citations": [c["id"] for c in (live or cards)[:3]] + [f"dossier:{project}"],
+            "project": project, "produced_by": "rules", "deploy": st}
 
 def rank_projects(store: AgentStore) -> Dict[str, Any]:
     order = {"critical": 0, "high": 1, "plan": 2, "fyi": 3}
@@ -98,30 +102,80 @@ def rank_projects(store: AgentStore) -> Dict[str, Any]:
 _RANK_Q = re.compile(r"\b(which|what)\b.*\b(project|repo)s?\b.*\b(most|worst|first|attention|urgent|riskiest)\b|\b(rank|compare) (my )?projects\b", re.I)
 
 
-def ask(store: AgentStore, question: str, client=None, project: Optional[str] = None) -> Dict[str, Any]:
+_ABOUT_Q = re.compile(r"^\s*(hi|hello|hey|help|who are you|what are you|what can you do|how do(es)? (this|you|hermes) work|what is hermes)\b", re.I)
+
+
+def about_hermes() -> Dict[str, Any]:
+    return {"answer": ("I'm HERMES. I watch your projects and tell you, in plain English, what is wrong, how urgent it is, "
+                       "and what to do. Every answer comes from what I found in your projects, with the source shown.\n"
+                       "Try asking:\n• Which project needs attention most?\n• What is wrong with <project>?\n"
+                       "• Is <project> safe to deploy?\n• What should I fix first in <project>?"),
+            "citations": [], "produced_by": "rules", "about": True}
+
+
+def ask_rules(store: AgentStore, question: str, project: Optional[str] = None) -> Dict[str, Any]:
+    """Instant answer from fixed rules (never calls an AI model)."""
+    if _ABOUT_Q.search(question):
+        return about_hermes()
     if not project and _RANK_Q.search(question):
         return rank_projects(store)
     project = project or named_project(store, question)
-    hits = retrieve(store, question, project)
-    if project and not hits:
-        return project_summary(store, project)
-    if not hits:
-        return {"answer": "I have nothing about that in your projects' dossiers or cards yet.", "citations": [], "produced_by": "rules"}
-    if client is not None and client.available():
-        ctx = "\n".join(f"[{h['id']}] {wrap_untrusted_content(h['text'], h['id'], 700)}" for h in hits)
-        prompt = (f"Question: {question}\n\nAnswer ONLY from these records, in plain everyday English a non-engineer "
-                  f"understands: at most 5 short sentences, say what is wrong and what to do, no record ids or jargon "
-                  f"in the answer text. Put the record ids you used in cited_ids. If the records do not answer it, say so.\n{ctx}")
-        res, prov = client.structured("fast", prompt, Answer)
-        valid = {h["id"] for h in hits}
-        if res and res.cited_ids and all(c in valid for c in res.cited_ids):
-            return {"answer": res.answer, "citations": res.cited_ids, "produced_by": prov}
     if project:
         return project_summary(store, project)
+    hits = retrieve(store, question, None)
+    if not hits:
+        return {"answer": "I could not find anything about that in your projects. Try naming a project, for example "
+                          "\"Is forex safe to deploy?\"", "citations": [], "produced_by": "rules"}
     from app.agents.text import short
-    lines = [f"• {short(h['text'], 200)}" for h in hits[:4]]
-    return {"answer": "Here is what HERMES found that relates to your question:\n" + "\n".join(lines),
-            "citations": [h["id"] for h in hits[:4]], "produced_by": "rules"}
+    lines = ["Here is what HERMES found that relates to your question:"] + [f"• {short(h['text'], 200)}" for h in hits[:3]]
+    return {"answer": "\n".join(lines), "citations": [h["id"] for h in hits[:3]], "produced_by": "rules"}
+
+
+def ask_ai(store: AgentStore, question: str, client, project: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """AI answer grounded in the same records; returns (answer, "") or (None, reason it was not used)."""
+    if _ABOUT_Q.search(question):
+        return None, "question about HERMES itself"
+    if client is None or not client.available():
+        return None, "no AI model configured"
+    project = project or named_project(store, question)
+    hits = retrieve(store, question, project)
+    if not hits:
+        return None, "nothing relevant to give the AI"
+    verdict = ""
+    if project:
+        from app.agents.status import project_status
+        st = project_status(store, project)
+        verdict = f"Deploy verdict for {project} (from fixed rules, repeat it as the first sentence): {st['word']}: {st['reason']}.\n"
+    ctx = "\n".join(f"[{h['id']}] {wrap_untrusted_content(h['text'], h['id'], 700)}" for h in hits)
+    prompt = (f"Question: {question}\n{verdict}\nAnswer ONLY from these records, in plain everyday English a non-engineer "
+              f"understands. First sentence: a direct answer (yes/no/verdict). Then at most 3 short sentences on what is wrong "
+              f"and what to do. No record ids, markdown or jargon in the answer text. Put the record ids you used in cited_ids.\n{ctx}")
+    try:
+        res, prov = client.structured("fast", prompt, Answer)
+    except Exception as exc:
+        return None, f"AI call failed ({type(exc).__name__})"
+    if res is None:
+        return None, "AI gave no valid answer (limit reached, timeout or bad format)"
+    valid = {h["id"] for h in hits}
+    if not res.cited_ids:
+        return None, "AI answer named no source"
+    if not all(c in valid for c in res.cited_ids):
+        return None, "AI cited a source that does not exist"
+    from app.agents.text import plain
+    return {"answer": plain(res.answer) if "\n" not in res.answer else res.answer.replace("**", ""), "citations": res.cited_ids,
+            "produced_by": prov, "project": project}, ""
+
+
+def ask(store: AgentStore, question: str, client=None, project: Optional[str] = None) -> Dict[str, Any]:
+    """One-shot (used by n8n / MCP): AI answer if it validates, else the rules answer."""
+    if client is not None:
+        res, why = ask_ai(store, question, client, project)
+        if res:
+            return res
+        out = ask_rules(store, question, project)
+        out["ai_skipped"] = why
+        return out
+    return ask_rules(store, question, project)
 
 
 def enrich(store: AgentStore, res: Dict[str, Any], question: str) -> Dict[str, Any]:
@@ -147,5 +201,5 @@ def enrich(store: AgentStore, res: Dict[str, Any], question: str) -> Dict[str, A
     res["steps"] = ["Worked out which project you mean" if proj else "Looked across all projects",
                     f"Read {len(sources)} record{'s' if len(sources) != 1 else ''} HERMES found",
                     "Wrote the answer with " + ("an AI model, then checked every source it named" if res.get("produced_by", "rules") != "rules"
-                                                else "fixed rules (no AI model answered in time)")]
+                                                else "fixed rules" + (f" ({res['ai_skipped']})" if res.get("ai_skipped") else ""))]
     return res

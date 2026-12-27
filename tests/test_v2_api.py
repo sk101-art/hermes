@@ -129,3 +129,23 @@ def test_one_truth_tiles_and_matrix_agree_and_drop_dev(api):
     assert tile["high"] == 1 and row["security"] == "high" and row["counts"]["security"] == 1 and row["counts"]["dev"]["security"] == 1
     brief_tile = next(t for t in client.get("/brief/today").json()["projects"] if t["project"] == "proj")
     assert brief_tile == tile
+
+
+def test_ask_returns_instantly_then_offers_an_upgrade(api, monkeypatch):
+    import time as _t
+
+    import app.agents.ask as ask_mod
+
+    client, tmp_path, proj = api
+    _seed(tmp_path, proj)
+    monkeypatch.setattr(ask_mod, "ask_ai", lambda st, q, c, project=None: (None, "no AI model configured"))
+    r = client.post("/ask", json={"question": "Is proj safe to deploy?"}).json()
+    assert r["produced_by"] == "rules" and r["upgrade_id"] and r["answer"].splitlines()[0].startswith(("Not safe", "proj can be", "Nothing urgent"))
+    for _ in range(50):
+        up = client.get(f"/ask/upgrade/{r['upgrade_id']}").json()
+        if up["state"] == "done":
+            break
+        _t.sleep(0.05)
+    assert up["answer"] is None and up["reason"] == "no AI model configured"
+    assert client.post("/ask", json={"question": "who are you"}).json().get("about")
+    assert client.get("/v2/projects/proj").json()["deploy"]["word"] in ("Fix before deploy", "Caution", "Safe to deploy")

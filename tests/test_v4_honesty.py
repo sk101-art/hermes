@@ -52,6 +52,5 @@ def test_ask_answers_about_the_project_you_named(tmp_path):
     assert named_project(st, "what is wrong with forex project?") == "forex"
     assert named_project(st, "is ascel safe?") == "ascel - Copy"
     res = ask(st, "what is wrong with forex project?")
-    assert res["answer"].startswith("forex") and "ascel" not in res["answer"]
-    assert "nothing wrong" in res["answer"]
+    assert res["answer"].startswith("Nothing urgent in forex.") and "ascel" not in res["answer"]
     st.close()

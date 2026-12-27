@@ -326,7 +326,8 @@ export function renderTiles(projects) {
     const state = t.critical ? 'critical' : t.high ? 'high' : 'ok';
     return `<a class="v2-tile v2-tile-${state}" href="#/health?project=${encodeURIComponent(t.project)}">
       <span class="v2-tile-name">${escapeHtml(t.project)}</span>
-      <span class="v2-tile-counts">${ratingChip(projectGrade([t.critical ? 'critical' : '', t.high ? 'high' : '', t.cards ? 'plan' : 'ok']))} <b>${Number(t.critical) || 0}</b> fix now · <b>${Number(t.high) || 0}</b> fix soon · ${Number(t.cards) || 0} to review</span>
+      ${t.deploy ? `<span class="v2-tile-deploy">${renderDeployBadge(t.deploy)}</span>` : ''}
+      <span class="v2-tile-counts">${t.deploy ? '' : ratingChip(projectGrade([t.critical ? 'critical' : '', t.high ? 'high' : '', t.cards ? 'plan' : 'ok']))} <b>${Number(t.critical) || 0}</b> fix now · <b>${Number(t.high) || 0}</b> fix soon · ${Number(t.cards) || 0} to review</span>
       <span class="v2-tile-summary">${escapeHtml(summary.slice(0, 180))}</span>
       ${t.last_scan ? `<span class="v2-tile-scan">scanned ${escapeHtml(new Date(t.last_scan).toLocaleDateString())}</span>` : ''}
     </a>`;
@@ -384,7 +385,8 @@ async function renderProjectPage(container, name) {
   const p = await api.getV2Project(name);
   const charts = Object.fromEntries(ensureArray(p.charts).map((c) => [c.id, c]));
   const deps = ensureArray(p.dossier.dependencies).map((d) => d.name);
-  region.innerHTML = `<p class="v2-crumbs"><a href="#/health">← All projects</a> · <a href="#/projects/${encodeURIComponent('project:' + name)}">News about this project's tools →</a></p>
+  const dep = p.deploy ? `<div class="v2-page-deploy">${renderDeployBadge(p.deploy)}</div>` : '';
+  region.innerHTML = `${dep}<p class="v2-crumbs"><a href="#/health">← All projects</a> · <a href="#/projects/${encodeURIComponent('project:' + name)}">News about this project's tools →</a></p>
     <h2 class="v2-project-name">${escapeHtml(name)}</h2>
     ${renderDossier(p.dossier)}
     <section><h2 class="v2-section-title">Open findings</h2><div class="v2-card-list">${ensureArray(p.cards).map((c, i) => renderContractCard(c, { index: i, compact: c.severity === 'fyi' })).join('') || '<p class="v2-muted">No open findings.</p>'}</div></section>
@@ -458,7 +460,7 @@ export function renderHealthMatrix(table) {
   return `<section class="v2-matrix-card" aria-label="Project health matrix">
     <div class="v2-hm-head"><span></span>${DIMS.map((d) => `<span title="${escapeHtml(d.help)}">${d.label}<small>${escapeHtml(d.help)}</small></span>`).join('')}</div>
     ${rows.map((r, ri) => `<div class="v2-hm-row">
-      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${ratingChip(projectGrade(DIMS.map((d) => r[d.key])), Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet')}</small></a>
+      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${r.deploy ? ratingChip({ word: r.deploy.word, tone: r.deploy.tone, note: r.deploy.reason }, Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet') : ratingChip(projectGrade(DIMS.map((d) => r[d.key])), Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet')}</small></a>
       ${DIMS.map((d) => {
         const lvl = r[d.key] || 'ok';
         return `<button type="button" class="v2-hm-cell v2-lvl-${escapeHtml(lvl)}" data-row="${ri}" data-dim="${d.key}" aria-expanded="false">
@@ -604,6 +606,13 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** Pure: the one deploy badge used everywhere (Today, Projects, project page, Ask). */
+export function renderDeployBadge(d) {
+  if (!d || !d.word) return '';
+  const tone = { 'Fix before deploy': 'poor', Caution: 'fair', 'Safe to deploy': 'good' }[d.word] || 'fair';
+  return `<span class="v2-deploy v2-deploy-${tone}" title="${escapeHtml(d.reason || '')}"><b>${escapeHtml(d.word)}</b>${d.reason ? `<span>${escapeHtml(d.reason)}</span>` : ''}</span>`;
+}
+
 /** Pure: one assistant answer, chat style (worked-for line, answer, source chips, follow-ups). */
 export function renderAnswer(a) {
   if (!a) return '';
@@ -618,9 +627,12 @@ export function renderAnswer(a) {
     ? `<details class="hq-worked"><summary>${a.latency_ms != null ? `Worked for ${(Number(a.latency_ms) / 1000).toFixed(1)} s` : 'How this was answered'} · read ${sources.length} record${sources.length === 1 ? '' : 's'} · ${escapeHtml(a.produced_by && a.produced_by !== 'rules' ? `answered by ${a.produced_by}` : 'answered by rules')}</summary>
         <ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>` : '';
   const follow = ensureArray(a.follow_ups).map((q) => `<button type="button" class="hq-follow" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
+  const badge = a.deploy ? `<div class="hq-deploy">${renderDeployBadge(a.deploy)}</div>` : '';
+  const pending = a.upgrading ? '<p class="hq-upgrading v2-muted">Writing a fuller answer with AI… (this one is ready to use)</p>' : '';
+  const improved = a.improved ? ' · improved by AI after checking its sources' : '';
   return `<div class="v2-answer hq-msg hq-ai"><div class="hq-avatar" aria-hidden="true">H</div><div class="hq-body">
-    ${worked}
-    <div class="hq-text">${escapeHtml(a.answer).replace(/\n/g, '<br>')}</div>
+    ${badge}${worked.replace('</summary>', `${escapeHtml(improved)}</summary>`)}
+    <div class="hq-text">${escapeHtml(a.answer).replace(/\n/g, '<br>')}</div>${pending}
     ${chips ? `<div class="hq-sources"><span class="v2-muted">Sources</span>${chips}</div>` : '<p class="v2-muted">Sources: none</p>'}
     <div class="hq-tools"><button type="button" class="btn btn-ghost hq-copy" data-copy="${escapeHtml(a.answer)}">Copy</button></div>
     ${follow ? `<div class="hq-follows">${follow}</div>` : ''}
@@ -681,7 +693,26 @@ export async function renderAskView(container) {
     const tick = setInterval(() => { i = Math.min(ASK_STAGES.length - 1, i + 1); const el = wait.querySelector('.hq-stage'); if (el) el.textContent = `${ASK_STAGES[i]}…`; }, 900);
     try {
       const a = await api.askHermes(q, scope.value || null);
+      if (a.upgrade_id) a.upgrading = true;
       history.push({ role: 'ai', a });
+      if (a.upgrade_id) {
+        const slot = history[history.length - 1];
+        clearInterval(tick);
+        draw();
+        const t0 = Date.now();
+        while (Date.now() - t0 < 20000) {
+          await new Promise((r) => setTimeout(r, 1500));
+          if (!thread.isConnected) return;
+          let up = null;
+          try { up = await api.getAskUpgrade(a.upgrade_id); } catch { break; }
+          if (up && up.state === 'done') {
+            if (up.answer) slot.a = { ...up.answer, deploy: up.answer.deploy || a.deploy, improved: true };
+            else slot.a = { ...a, ai_skipped: up.reason, steps: [...ensureArray(a.steps).slice(0, -1), `Wrote the answer with fixed rules (${up.reason || 'AI not used'})`] };
+            break;
+          }
+        }
+        if (slot.a.upgrading) slot.a = { ...slot.a, upgrading: false };
+      }
     } catch (err) {
       const msg = err && err.isTimeout ? 'That took too long (usually a slow free AI model). Please ask again.'
         : err && (err.isNetworkError || err.status === 0) ? 'HERMES is not running. Start it with start.bat and ask again.'

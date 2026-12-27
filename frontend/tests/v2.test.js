@@ -193,3 +193,16 @@ test('TRUST CHECK: no page piece contradicts itself, leaks jargon or raw markdow
   // 5. Old rows without data say so honestly
   assert.ok(text.includes('not checked yet') || text.includes('select to see why'));
 });
+
+test('deploy badge and instant answers that upgrade in place', async () => {
+  const v = await import('../src/views/v2.js');
+  const b = v.renderDeployBadge({ word: 'Fix before deploy', reason: 'gitpython: your code calls the vulnerable part (api.py:6)' });
+  assert.ok(b.includes('v2-deploy-poor') && b.includes('Fix before deploy') && b.includes('api.py:6'));
+  assert.equal(v.renderDeployBadge(null), '');
+  const waiting = v.renderAnswer({ answer: 'Not safe to deploy yet: 1 urgent problem in ascel.', upgrading: true, deploy: { word: 'Fix before deploy', reason: 'x' } });
+  assert.ok(waiting.includes('Writing a fuller answer with AI') && waiting.includes('v2-deploy-poor'));
+  const done = v.renderAnswer({ answer: 'No.', improved: true, produced_by: 'gemini', latency_ms: 4000, steps: ['a'] });
+  assert.ok(done.includes('improved by AI after checking its sources') && !done.includes('Writing a fuller answer'));
+  const tile = v.renderTiles([{ project: 'f', deploy: { word: 'Safe to deploy', reason: 'nothing found' }, critical: 0, high: 0, cards: 0 }]);
+  assert.ok(tile.includes('Safe to deploy') && tile.includes('v2-deploy-good'));
+});
