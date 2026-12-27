@@ -49,12 +49,18 @@ def _card(r: Dict, i: int) -> str:
         return "".join(f'<sup><a href="#c{i}-{num[x]}" class="cite">{num[x]}</a></sup>' for x in refs if x in num)
 
     why = re.sub(r"\s*\[((?:ev:[\w-]+)(?:\s*,\s*ev:[\w-]+)*)\]", cite, _e(r["rationale"])).rstrip(": ")
-    ev = "".join(
-        f'<li class="ev ev-{_e(e["stance"])}{' vendor' if e["party"] == "vendor" else ''}" id="c{i}-{num[e["id"]]}"><span class="num">{num[e["id"]]}</span><span class="pill">{_e(STANCE.get(e["stance"], e["stance"]))}</span>'
-        (f'<span class="party">vendor · not counted</span>' if e["party"] == "vendor" else f'<span class="party">{_e(e["party"])}</span>')
-        f'<a href="{_e(e.get("url") or "#")}" target="_blank" rel="noopener">{_e(e.get("title") or e["id"])}</a>'
-        + (f'<q>{_e(e["quote"])}</q>' if e.get("quote") else "") + "</li>"
-        for e in used) or '<li class="ev none">No independent or artifact evidence was found.</li>'
+    def ev_item(e: Dict) -> str:
+        vendor = e["party"] == "vendor"
+        party = "vendor · not counted" if vendor else e["party"]
+        quote = f'<q>{_e(e["quote"])}</q>' if e.get("quote") else ""
+        return (f'<li class="ev ev-{_e(e["stance"])}{" vendor" if vendor else ""}" id="c{i}-{num[e["id"]]}">'
+                f'<span class="num">{num[e["id"]]}</span>'
+                f'<span class="pill">{_e(STANCE.get(e["stance"], e["stance"]))}</span>'
+                f'<span class="party">{_e(party)}</span>'
+                f'<a href="{_e(e.get("url") or "#")}" target="_blank" rel="noopener">{_e(e.get("title") or e["id"])}</a>'
+                f'{quote}</li>')
+
+    ev = "".join(ev_item(e) for e in used) or '<li class="ev none">No independent or artifact evidence was found.</li>'
     checks = "".join(
         f'<li class="ck ck-{_e(c["status"])}"><i aria-hidden="true"></i><b>{_e(c["check"].replace("_", " "))}</b><span>{_e(c["note"])}</span></li>'
         for c in r["checks"])
