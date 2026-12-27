@@ -67,14 +67,16 @@ def run_pipeline(
     t_total = time.perf_counter()
     failed_sources: List[str] = []
     agents_run: List[str] = []
+    timings_ms: Dict[str, float] = {}
 
     try:
         # 1. Cartographer
         t0 = time.perf_counter()
         dossier = build_dossier(root_path, project_name=project_name)
+        timings_ms["cartographer"] = round((time.perf_counter() - t0) * 1000, 1)
         store.record_step(
             run_id, "cartographer", dossier.status,
-            duration_ms=(time.perf_counter() - t0) * 1000,
+            duration_ms=timings_ms["cartographer"],
             items_in=1, items_out=len(dossier.dependencies),
             error=dossier.failure_reason,
         )
@@ -111,9 +113,10 @@ def run_pipeline(
                         failed_sources.append(f"npm_audit:{sp.path}")
                     else:
                         npm_signals.append((sp_dir, sig_n))
+        timings_ms["scout"] = round((time.perf_counter() - t0) * 1000, 1)
         store.record_step(
             run_id, "scout", "partial" if failed_sources else "ok",
-            duration_ms=(time.perf_counter() - t0) * 1000,
+            duration_ms=timings_ms["scout"],
             items_in=len(dossier.dependencies),
             items_out=len(pypi_signals) + len(npm_signals),
         )
@@ -149,12 +152,18 @@ def run_pipeline(
                 action = format_action(dep.name, safe, cur, floor_only=floor_only, manifest_file=dep.manifest_file)
                 note = find_call_sites(root_path, dep.name, max_sites=5)
                 call_sites += len(note.call_sites)
+                why = (
+                    f"Declared floor in {dep.manifest_file} allows a vulnerable version (installed {cur or 'unknown'})."
+                    if floor_only
+                    else f"Installed/locked version {cur or dep.floor_version} matches {len(use)} advisory/advisories; imported in {len(note.call_sites)} file(s)."
+                )
                 cards.append({
                     "severity": sev,
                     "title": f"{dep.name}@{cur or dep.floor_version}",
                     "action": action,
                     "evidence": [f.advisory_id for f in use[:5]],
                     "call_sites": note.call_sites,
+                    "why_it_matters": why,
                 })
                 flagged_pkgs.append(dep.name)
 
@@ -174,6 +183,7 @@ def run_pipeline(
                     "action": f.action or "run `npm audit fix`",
                     "evidence": [f.advisory_id],
                     "call_sites": [],
+                    "why_it_matters": f"{'Direct' if f.direct else 'Transitive'} npm dependency in {sp_dir.name}/package-lock.json: {f.summary}",
                 })
                 flagged_pkgs.append(f.package)
 
@@ -209,6 +219,7 @@ def run_pipeline(
                     "action": f"review advisories for {pkg_name}@{pkg_ver}",
                     "evidence": adv_ids[:5],
                     "call_sites": call_site_list,
+                    "why_it_matters": f"Maven dependency {pkg_name}@{pkg_ver} matched {len(adv_ids)} OSV advisory/advisories.",
                 })
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
@@ -230,6 +241,7 @@ def run_pipeline(
         )
         agents_run.append("impact")
 
+        timings_ms["guardian_impact"] = round((time.perf_counter() - t0) * 1000, 1)
         duration_ms = round((time.perf_counter() - t_total) * 1000, 1)
         summary = {
             "project": project_name,
@@ -238,6 +250,8 @@ def run_pipeline(
             "severities": dict(sev_counts),
             "call_sites": call_sites,
             "failed_sources": len(failed_sources),
+            "unchecked": [f"{s} (lookup failed or timed out)" for s in failed_sources],
+            "timings_ms": timings_ms,
             "duration_ms": duration_ms,
             "cards": cards,
         }
