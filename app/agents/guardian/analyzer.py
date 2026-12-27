@@ -229,13 +229,17 @@ def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] 
         first_via = next((x for x in via if isinstance(x, dict)), {})
         title = str(first_via.get("title") or f"{raw_sev or 'unrated'} advisory in {pkg}")
         url = first_via.get("url")
+        ghsa_m = re.search(r"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}", str(url or ""), re.I)
+        adv_id = ghsa_m.group(0) if ghsa_m else (str(url) if url else str(first_via.get("source") or pkg))
+        if cm and "major upgrade" not in action.lower():
+            action = f"{action} (major upgrade: test before deploying)"
         findings.append(RiskFinding(
             package=pkg,
             ecosystem="npm",
             checked_version=locked.get(pkg) or str(meta.get("range") or "") or None,
             version_kind="locked",
             severity=sev_map.get(raw_sev, "unrated"),
-            advisory_id=str(first_via.get("source") or f"NPM-{pkg}"),
+            advisory_id=adv_id,
             summary=title[:240],
             safe_version=safe_ver,
             crosses_major=cm,
