@@ -1,0 +1,45 @@
+"""Tests for HERMES v2 Phase P1: Cartographer dossier builder."""
+import json
+from pathlib import Path
+
+from app.agents.cartographer import build_dossier, render_dossier_markdown
+
+
+def test_cartographer_scans_mixed_project(tmp_path):
+    (tmp_path / "README.md").write_text("# Demo\n\nA local demo tool.\n\n- Audits packages\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("requests>=2.31.0\npytest==8.0.0\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"vite": "^8.2.0"}, "scripts": {"dev": "vite"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "package-lock.json").write_text(
+        json.dumps({"packages": {"node_modules/vite": {"version": "8.2.2"}}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("import os\n\ndef run():\n    return 1\n", encoding="utf-8")
+
+    d = build_dossier(tmp_path, project_name="Demo")
+    assert d.status == "ok"
+    assert set(d.stack) == {"python", "node"}
+    assert "```mermaid" in render_dossier_markdown(d)
+    by_name = {dep.name: dep for dep in d.dependencies}
+    assert by_name["requests"].floor_version == "2.31.0"
+    assert by_name["pytest"].locked_version == "8.0.0"
+    assert by_name["vite"].locked_version == "8.2.2"
+
+
+def test_cartographer_missing_dir_reports_failure_reason(tmp_path):
+    missing = tmp_path / "does-not-exist"
+    d = build_dossier(missing, project_name="Missing")
+    assert d.status == "failed"
+    assert d.failure_reason is not None
+    assert "does not exist" in d.failure_reason.lower()
+
+
+def test_cartographer_scans_hermes_repo():
+    root = Path(__file__).resolve().parent.parent
+    d = build_dossier(root, project_name="hermes")
+    assert d.status == "ok"
+    assert "python" in d.stack
+    assert "node" in d.stack
+    assert len(d.dependencies) > 0
