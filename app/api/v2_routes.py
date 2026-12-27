@@ -136,19 +136,55 @@ def brief_today():
                     c["patch"] = open_ids[c["id"]].get("patch")
                     if c["patch"]:
                         c["proof"] = _load_proof(store, c)
+        b["projects"] = [r["tile"] for r in project_rows(store)]  # same numbers as Project Health
         return b
     finally:
         store.close()
 
 
-@router.get("/v2/projects", summary="Project health tiles")
+def project_rows(store) -> List[Dict[str, Any]]:
+    """The ONE place project numbers come from: live open findings + the latest package metadata.
+
+    Tiles, the health matrix, Ask and the sync panel all use this, so a number can never differ between pages."""
+    from app.agents.daily import heat_row, list_projects
+
+    try:
+        live = [n for n, _ in list_projects(_paths()["db"])]
+    except Exception:
+        live = []
+    names = live or store.list_dossier_projects()
+    heat = next((c for c in store.charts_for("*") if c["id"] == "health:heatmap"), None) or {}
+    snap = {r.get("project"): r for r in (heat.get("table") or [])}
+    rows = []
+    for name in names:
+        cards = [c for c in store.open_cards(name) if c.get("kind") != "match"]
+        row = heat_row(name, cards, {})
+        old = snap.get(name) or {}
+        if old:  # package freshness needs registry data from the last full run; everything else is live
+            row["freshness"] = old.get("freshness", "ok")
+            row["why"]["freshness"] = (old.get("why") or {}).get("freshness") or []
+            row["counts"]["freshness"] = (old.get("counts") or {}).get("freshness", 0)
+            row["counts"]["dependencies"] = (old.get("counts") or {}).get("dependencies", 0)
+        else:
+            row["checked"] = bool(store.get_dossier(name))
+        d = store.get_dossier(name) or {}
+        shipped = [c for c in cards if c.get("exposure") != "dev"]
+        interp = d.get("interpretation") or {}
+        summary = interp.get("summary") or d.get("summary") or ""
+        row["tile"] = {"project": name, "critical": sum(1 for c in shipped if c.get("severity") == "critical"),
+                       "high": sum(1 for c in shipped if c.get("severity") == "high"), "cards": len(cards),
+                       "summary": summary, "last_scan": d.get("updated_at")}
+        rows.append(row)
+    return rows
+
+
+@router.get("/v2/projects", summary="Project health tiles and matrix (computed live, one counting rule)")
 def v2_projects():
     store = _store()
     try:
-        b = store.latest_brief() or {}
-        tiles = b.get("projects") or [{"project": n} for n in store.list_dossier_projects()]
-        heat = next((c for c in store.charts_for("*") if c["id"] == "health:heatmap"), None)
-        return {"projects": tiles, "heatmap": heat}
+        rows = project_rows(store)
+        return {"projects": [r["tile"] for r in rows],
+                "heatmap": {"id": "health:heatmap", "table": [{k: v for k, v in r.items() if k != "tile"} for r in rows]}}
     finally:
         store.close()
 

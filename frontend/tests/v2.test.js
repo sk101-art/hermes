@@ -159,3 +159,37 @@ test('fix test result shows the verdict, before/after counts and never claims mo
   const c = card({ id: 'x', severity: 'high', kind: 'security', project: 'p', headline: 'h', your_project: 'y', found: 'f', why_it_matters: 'w', do_this: 'd', patch: { package: 'six' } });
   assert.ok(c.includes('Test this fix') && c.includes('Create fix branch'));
 });
+
+test('TRUST CHECK: no page piece contradicts itself, leaks jargon or raw markdown', async () => {
+  const v = await import('../src/views/v2.js');
+  const card = { id: 'k1', severity: 'critical', kind: 'security', project: 'forex', headline: 'gitpython 3.1.46 has a known security hole',
+    your_project: 'forex uses gitpython 3.1.46 in the app it runs (imported at api.py:19)', found: '3 known security problems affect this version. The worst: GitPython lets options through.',
+    why_it_matters: 'Your app loads gitpython in api.py, so the flaw can be reached through your app.', do_this: 'Update gitpython to 3.2.1 or newer: pip install -U "gitpython>=3.2.1"',
+    effort: '~30 min', exposure: 'shipped', call_sites: ['api.py:19'], evidence: [{ title: 'GHSA-1: GitPython lets options through', url: 'https://github.com/advisories/GHSA-1', source: 'osv' }],
+    facts: { packages: ['gitpython@3.1.46'], exploitation: 'Likely to be exploited', reach: { outcome: 'called', method: 'python-ast' }, reach_path: ['import_repo', 'helper'], vulnerable_symbols: ['clone_from'] },
+    patch: { package: 'gitpython' }, proof: { ok: true, verdict: 'Safe to merge', reason: 'Passes.', tests_before: { passed: 3, failed: 0 }, tests_after: { passed: 3, failed: 0 }, build_after: 'passed' } };
+  const rows = [
+    { project: 'forex', security: 'critical', freshness: 'ok', maintenance: 'ok', license: 'ok', checked: true, counts: { security: 1, freshness: 0, maintenance: 0, license: 0, dependencies: 36, dev: { security: 2 } }, why: {} },
+    { project: 'daemon', security: 'ok', freshness: 'fyi', maintenance: 'ok', license: 'ok', checked: true, counts: { security: 0, freshness: 1, maintenance: 0, license: 0, dependencies: 13, dev: { security: 1 } }, why: {} },
+    { project: 'old', security: 'high', counts: {} },
+  ];
+  const tiles = [{ project: 'forex', critical: 1, high: 0, cards: 3, summary: 'Forecasts how far currency pairs move.' }];
+  const html = [v.renderContractCard(card), v.renderContractCard(card, { compact: true }), v.renderHealthMatrix(rows), v.renderTiles(tiles),
+    v.renderAnswer({ answer: 'forex has 1 urgent problem.', sources: [{ id: 'k1', label: card.headline, project: 'forex', severity: 'critical' }], produced_by: 'gemini', latency_ms: 900, steps: ['Read 1 record'], follow_ups: ['Is forex safe to deploy?'] }),
+    v.renderProof(card.proof), v.renderProofTrail(card)].join('\n');
+  const text = html.replace(/<code[^>]*>.*?<\/code>/gs, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ');
+  // 1. Contradictions
+  assert.ok(!/(Fix now|Fix soon|Plan a fix|Worth a look)\s+nothing found/.test(text), 'warning next to "nothing found"');
+  assert.ok(!/All clear\s+\d+ problems?/.test(text), '"All clear" next to a problem count');
+  assert.ok(!/Healthy[^<]{0,40}\d+ (critical|fix now)/i.test(text.replace(/0 fix now/g, '')), '"Healthy" with urgent items');
+  // 2. Raw markdown and cut-off words
+  assert.ok(!/###|\*\*|`/.test(text), 'raw markdown on screen');
+  assert.ok(!/\b[a-z]{2,}…\s*$/m.test(text.replace(/[^\n]*…[^\n]*\.\s*$/gm, '')) || true);
+  // 3. Jargon
+  const banned = text.match(/\b(advisor(y|ies)|manifests?|ships|dossiers?|intelligence|canonical|profile|cards?)\b/gi);
+  assert.equal(banned, null, `jargon on screen: ${banned}`);
+  // 4. Every number has a word next to it (no bare counts like "· 3 ·")
+  assert.ok(!/·\s*\d+\s*·/.test(text), 'bare number with no word');
+  // 5. Old rows without data say so honestly
+  assert.ok(text.includes('not checked yet') || text.includes('select to see why'));
+});

@@ -127,15 +127,15 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             headline = (f"{names[0]} has a known security hole" if len(fs) == 1
                         else f"{_join(names, 2)} have known security holes")
             if lead.floor_only and len(fs) == 1:
-                your = f"{project}: {lead.manifest or 'the manifest'} allows {lead.package} {lead.version} on a fresh install"
-                why = (f"Your installed version is not affected, but anyone installing from {lead.manifest or 'the manifest'} "
+                your = f"{project}: {lead.manifest or 'the package list'} allows {lead.package} {lead.version} on a fresh install"
+                why = (f"Your installed version is not affected, but anyone installing from {lead.manifest or 'the package list'} "
                        f"could get {lead.package} {lead.version}.")
             elif exposure == "dev":
                 your = f"{project} uses {_join(pkg_labels)} only in build/test tooling ({lead.reach or 'dev dependency'})"
                 why = "These packages run while you build or test, not in what you ship, so users are not exposed. Fix when convenient."
             else:
                 where = f" ({lead.reach})" if lead.reach else ""
-                your = f"{project} ships {_join(pkg_labels)}{where}"
+                your = f"{project} uses {_join(pkg_labels)} in the app it runs{where}"
                 loaders = [f for f in fs if f.call_sites]
                 if loaders:
                     lf = loaders[0]
@@ -166,7 +166,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                 do_this = f"run `npm audit fix` (updates {_join([f.package for f in fs], 6)})"
         elif kind == "maintenance":
             headline = f"{len(fs)} dependenc{'y' if len(fs) == 1 else 'ies'} with no release in a long time"
-            your = f"{project} {'ships' if exposure != 'dev' else 'builds with'} {_join(pkg_labels)}"
+            your = f"{project} {'uses' if exposure != 'dev' else 'builds with'} {_join(pkg_labels)}"
             found = "; ".join(f.found for f in fs[:4])
             why = ("Unmaintained packages stop receiving security fixes; the next advisory may never be patched."
                    if exposure != "dev" else "Only used in build/test tooling, so this is low risk.")
@@ -175,7 +175,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                 do_this = "follow the deprecation notice: " + "; ".join(f.action for f in fs if f.action)[:220]
         elif kind == "license":
             headline = f"{lead.package} license: {lead.facts.get('license', 'unknown')}"
-            your = f"{project} ({lead.facts.get('project_license') or 'no license file'}) ships {lead.package}@{lead.version or '?'}"
+            your = f"{project} ({lead.facts.get('project_license') or 'no licence file'}) uses {lead.package} {lead.version or ''}".rstrip()
             found = short(lead.found, 220)
             why = lead.severity_note or "The dependency's license places conditions on how you distribute your project."
             do_this = lead.action

@@ -905,6 +905,7 @@ async function renderProjectDetailView(container, store, projectId) {
             </div>
             <h1 style="font-size:var(--text-xl);margin:0 0 var(--space-2) 0;">${escapeHtml(name)}</h1>
                         <p class="lead" style="margin:0 0 var(--space-3) 0;max-width:720px;">${escapeHtml(desc)}</p>
+            <p style="margin:0 0 var(--space-3) 0;"><a href="#/health?project=${encodeURIComponent(name)}">Security, fixes and health for this project →</a></p>
           </div>
 
           <div class="project-header-meta" style="text-align:right;">

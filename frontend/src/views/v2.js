@@ -51,7 +51,7 @@ export function renderProofTrail(c) {
   }
   if (f.exploitation) steps.push(`Checked the US government list of flaws being exploited (CISA KEV) and the EPSS likelihood score: ${f.exploitation}.`);
   if (f.impact_summary) steps.push(`Read the release notes up to the safe version: ${f.impact_summary}.`);
-  steps.push('A separate checker (the Critic) confirmed every number and claim on this card comes from those records.');
+  steps.push('A separate checker (the Critic) confirmed every number and claim shown here comes from those records.');
   return `<details class="v2-proof"><summary>How HERMES checked this</summary><ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>`;
 }
 
@@ -384,7 +384,7 @@ async function renderProjectPage(container, name) {
   const p = await api.getV2Project(name);
   const charts = Object.fromEntries(ensureArray(p.charts).map((c) => [c.id, c]));
   const deps = ensureArray(p.dossier.dependencies).map((d) => d.name);
-  region.innerHTML = `<p><a href="#/health">← All projects</a></p>
+  region.innerHTML = `<p class="v2-crumbs"><a href="#/health">← All projects</a> · <a href="#/projects/${encodeURIComponent('project:' + name)}">News about this project's tools →</a></p>
     <h2 class="v2-project-name">${escapeHtml(name)}</h2>
     ${renderDossier(p.dossier)}
     <section><h2 class="v2-section-title">Open findings</h2><div class="v2-card-list">${ensureArray(p.cards).map((c, i) => renderContractCard(c, { index: i, compact: c.severity === 'fyi' })).join('') || '<p class="v2-muted">No open findings.</p>'}</div></section>
@@ -431,8 +431,8 @@ const LEVEL_ORDER = ['critical', 'high', 'plan', 'fyi', 'ok'];
 export function projectGrade(levels) {
   const worst = LEVEL_ORDER.find((l) => ensureArray(levels).includes(l)) || 'ok';
   return {
-    critical: { word: 'At risk', tone: 'poor', note: 'Something your app ships has a serious, reachable problem. Fix it today.' },
-    high: { word: 'Needs attention', tone: 'fair', note: 'A real problem in what your app ships. Fix it this week.' },
+    critical: { word: 'At risk', tone: 'poor', note: 'Something your app uses has a serious problem that can be reached. Fix it today.' },
+    high: { word: 'Needs attention', tone: 'fair', note: 'A real problem in a package your app uses. Fix it this week.' },
     plan: { word: 'Fine for now', tone: 'good', note: 'Nothing urgent. A few things to plan.' },
     fyi: { word: 'Healthy', tone: 'excellent', note: 'Nothing to fix. Only notes.' },
     ok: { word: 'Healthy', tone: 'excellent', note: 'Nothing to fix.' },
@@ -706,10 +706,10 @@ export async function renderAskView(container) {
 }
 
 export const AGENT_ROSTER = [
-  { key: 'cartographer', name: 'Cartographer', job: 'Reads each project: manifests, versions, routes, README.' },
+  { key: 'cartographer', name: 'Cartographer', job: 'Reads each project: its package lists, versions, pages and README.' },
   { key: 'interpreter', name: 'Interpreter', job: 'Names features and draws the architecture in plain words.' },
-  { key: 'scout', name: 'Scout', job: 'Fetches advisories, releases, licenses and package health.' },
-  { key: 'guardian', name: 'Guardian', job: 'Decides risk: what ships, what is exposed, the safe version.' },
+  { key: 'scout', name: 'Scout', job: 'Looks up known security holes, new versions, licences and whether packages are still looked after.' },
+  { key: 'guardian', name: 'Guardian', job: 'Decides how urgent each problem is: is it in your running app, can it be reached, which version is safe.' },
   { key: 'impact', name: 'Impact Analyst', job: 'Reads release notes and finds the lines of your code they touch.' },
   { key: 'matchmaker', name: 'Matchmaker', job: 'Finds projects and research close to yours.' },
   { key: 'editor', name: 'Editor + Critic', job: 'Drafts the cards, rejects anything unsupported.' },

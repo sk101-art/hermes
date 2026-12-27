@@ -112,3 +112,20 @@ def test_prove_endpoint_runs_in_background_and_stores_result(api, monkeypatch):
     assert job["result"]["verdict"] == "Safe to merge"
     page = client.get("/v2/projects/proj").json()
     assert next(c for c in page["cards"] if c["id"] == "card1")["proof"]["verdict"] == "Safe to merge"
+
+
+def test_one_truth_tiles_and_matrix_agree_and_drop_dev(api):
+    client, tmp_path, proj = api
+    _seed(tmp_path, proj)
+    from app.agents.store import AgentStore
+
+    s = AgentStore(tmp_path / "agents.db")
+    dev = dict(s.get_card("card1"), id="card2", exposure="dev", severity="plan", headline="pytest 7 has a known security hole")
+    s.save_cards("proj", "seed2", [s.get_card("card1"), dev])
+    s.close()
+    data = client.get("/v2/projects").json()
+    tile = next(t for t in data["projects"] if t["project"] == "proj")
+    row = next(r for r in data["heatmap"]["table"] if r["project"] == "proj")
+    assert tile["high"] == 1 and row["security"] == "high" and row["counts"]["security"] == 1 and row["counts"]["dev"]["security"] == 1
+    brief_tile = next(t for t in client.get("/brief/today").json()["projects"] if t["project"] == "proj")
+    assert brief_tile == tile
