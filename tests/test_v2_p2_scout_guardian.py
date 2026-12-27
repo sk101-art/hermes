@@ -225,7 +225,8 @@ def test_find_shipped_js_imports_overrides_dev(tmp_path):
     (tmp_path / "src" / "app.ts").write_text("import sharp from 'sharp';\n", encoding="utf-8")
     (tmp_path / "src" / "app.test.ts").write_text("import vitest from 'vitest';\n", encoding="utf-8")
     (tmp_path / "vite.config.ts").write_text("import vite from 'vite';\n", encoding="utf-8")
-    found = find_shipped_js_imports(tmp_path, ["sharp", "vitest", "vite"])
+    (tmp_path / "eslint.config.mjs").write_text("import tsEslint from 'typescript-eslint';\n", encoding="utf-8")
+    found = find_shipped_js_imports(tmp_path, ["sharp", "vitest", "vite", "typescript-eslint"])
     assert found == {"sharp": "src/app.ts:1"}
 
 

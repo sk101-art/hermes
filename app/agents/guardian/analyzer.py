@@ -241,7 +241,7 @@ def find_shipped_js_imports(root_path: str | Path, packages: Iterable[str]) -> D
     found: Dict[str, str] = {}
     if not targets or not root.exists():
         return found
-    ignore = {".git", "node_modules", "dist", "build", ".next", "tests", "__tests__", "test"}
+    ignore = {".git", "node_modules", "dist", "build", ".next", "tests", "__tests__", "test", "e2e", "scripts"}
     rx = re.compile(r"""(?:from\s+|require\()\s*['"]([^'"]+)['"]""")
     for dp, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in ignore)
@@ -249,7 +249,7 @@ def find_shipped_js_imports(root_path: str | Path, packages: Iterable[str]) -> D
             low = fn.lower()
             if not low.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")):
                 continue
-            if ".test." in low or ".spec." in low or ".config." in low:
+            if any(tok in low for tok in (".test.", ".spec.", ".config.", ".setup.")):
                 continue
             p = _Path(dp) / fn
             rel = p.relative_to(root).as_posix()
