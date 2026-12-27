@@ -60,7 +60,17 @@ Add-Type -AssemblyName System.Drawing
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
 $dialog.Description = 'Select the project folder for HERMES to index'
 $dialog.ShowNewFolderButton = $false
-$result = $dialog.ShowDialog()
+# Show the dialog in FRONT of the browser: an invisible top-most owner window brings it to the foreground.
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.StartPosition = 'CenterScreen'
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.Opacity = 0
+$owner.Show()
+$owner.Activate()
+$result = $dialog.ShowDialog($owner)
+$owner.Close()
 if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {
     Write-Output ('HERMES_PICK:' + (@{ path = $dialog.SelectedPath } | ConvertTo-Json -Compress))
     exit 0
@@ -156,7 +166,7 @@ class FolderPicker:
         """
         with self._lock:
             if self._busy:
-                raise PickerBusy("A folder picker is already open.")
+                raise PickerBusy("A folder window is already open. Look for it on your taskbar (it may be behind the browser), choose a folder or press Cancel there, then try again.")
             self._busy = True
         try:
             return self._run_dialog(title)

@@ -37,9 +37,22 @@ def get_effective_timezone(config: Optional[Dict[str, Any]] = None) -> Tuple[tzi
         zi = zoneinfo.ZoneInfo(tz_str)
         return zi, tz_str, None
     except Exception:
-        warning = f"Invalid timezone '{tz_str}'; fell back to UTC."
+        try:
+            have_db = bool(zoneinfo.available_timezones())
+        except Exception:
+            have_db = False
+        if have_db:  # the database exists, so the name itself is wrong (a typo): keep the old, explicit behaviour
+            warning = f"Invalid timezone '{tz_str}'; fell back to UTC."
+            logger.warning(warning)
+            return timezone.utc, "UTC", warning
+        # Windows Python ships without the time-zone database unless the `tzdata` package is installed.
+        # Falling back to UTC silently moved the 07:15 morning run to the afternoon in India and gave the
+        # briefing the wrong date before 05:30. Use the computer's own clock offset instead.
+        local_tz = datetime.now().astimezone().tzinfo or timezone.utc
+        warning = (f"Time zone '{tz_str}' is not available on this computer (run: pip install tzdata); "
+                   f"using the computer's own clock instead.")
         logger.warning(warning)
-        return timezone.utc, "UTC", warning
+        return local_tz, tz_str, warning
 
 
 def to_runtime_local(now: datetime, config: Optional[Dict[str, Any]] = None) -> datetime:

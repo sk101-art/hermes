@@ -41,3 +41,23 @@ def test_unresolvable_ranges_are_reported_not_hidden(tmp_path, monkeypatch):
     monkeypatch.setattr(cd, "fetch_npm_audit_from_ranges", lambda d, **k: None)
     r = cd.run_pipeline(_proj(tmp_path), "x", cache_path=tmp_path / "c.db", agents_db_path=tmp_path / "a.db", use_network=True)
     assert any("JavaScript security was NOT checked" in u for u in r["unchecked"])
+
+
+def test_missing_timezone_database_uses_the_computer_clock_not_utc(monkeypatch):
+    """Windows without `tzdata`: the morning run must stay at local 07:15, not move to UTC."""
+    from datetime import datetime, timezone
+
+    import app.runtime.timezone as tzm
+
+    class _NoDB:
+        @staticmethod
+        def ZoneInfo(name):
+            raise Exception("no time zone data")
+
+        @staticmethod
+        def available_timezones():
+            return set()
+    monkeypatch.setattr(tzm, "zoneinfo", _NoDB)
+    tz, name, warn = tzm.get_effective_timezone({"runtime": {"timezone": "Asia/Kolkata"}})
+    assert tz == datetime.now().astimezone().tzinfo and name == "Asia/Kolkata" and "pip install tzdata" in warn
+    assert tz != timezone.utc or datetime.now().astimezone().utcoffset().total_seconds() == 0
