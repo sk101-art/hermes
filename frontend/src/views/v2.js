@@ -39,6 +39,16 @@ export function renderProofTrail(c) {
   if (ensureArray(c.evidence).length) steps.push(`Looked up ${ensureArray(c.evidence).length} public record${ensureArray(c.evidence).length === 1 ? '' : 's'} (${srcs.join(', ')}) for the exact version you use.`);
   if (c.exposure === 'shipped' && ensureArray(c.call_sites).length) steps.push(`Found the code in your project that loads it: ${ensureArray(c.call_sites)[0]}.`);
   else if (c.exposure === 'dev') steps.push('Checked where it is used: only by build or test tools, not by your running app.');
+  const rc = f.reach || {};
+  const fnName = ensureArray(f.vulnerable_symbols).slice(0, 2).join(', ');
+  if (rc.outcome === 'called') {
+    const path = ensureArray(f.reach_path).filter((x) => x !== 'module top level');
+    steps.push(`Read your code${rc.method === 'python-ast' ? ' line by line' : ''}: it calls the vulnerable function${fnName ? ` (${fnName})` : ''}${path.length ? `, and a user can reach it through ${path.join(' → ')}` : ''}.`);
+  } else if (rc.outcome === 'not_called') {
+    steps.push(`Read every file that loads it: none call the vulnerable function${fnName ? ` (${fnName})` : ''}, so the urgency was lowered one level.`);
+  } else if (rc.outcome === 'unknown') {
+    steps.push(`Tried to check whether your code calls the vulnerable function, but could not be sure: ${rc.why || 'the code looks names up dynamically'}.`);
+  }
   if (f.exploitation) steps.push(`Checked the US government list of flaws being exploited (CISA KEV) and the EPSS likelihood score: ${f.exploitation}.`);
   if (f.impact_summary) steps.push(`Read the release notes up to the safe version: ${f.impact_summary}.`);
   steps.push('A separate checker (the Critic) confirmed every number and claim on this card comes from those records.');

@@ -46,6 +46,7 @@ from app.agents.guardian.checks import (
     usage_sites,
     vulnerable_symbols,
 )
+from app.agents.guardian.reach import reach
 from app.agents.scout.fetcher import (
     HttpCache,
     fetch_npm_audit,
@@ -99,23 +100,45 @@ def _reach_npm(pkg: str, shipped_paths: Dict[str, List[str]], js_imports: Dict[s
 
 
 def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[str]) -> None:
-    """Downgrade one level when the advisory names functions the importing code never calls."""
+    """Function-level reachability for the functions an advisory names.
+
+    called -> keep severity, show where (and from which entry point when known);
+    not_called -> lower one level and say why; unknown -> keep severity and say why. Never raises severity."""
     if not import_sites or f.exposure == "dev":
         return
     syms = vulnerable_symbols(detail_text)
     if not syms:
         return
-    hits = symbol_sites(root, f.ecosystem, import_sites, syms)
-    if hits:
+    f.facts["vulnerable_symbols"] = syms
+    try:
+        r = reach(root, f.ecosystem, f.package, syms)
+    except Exception:  # analysis must never break a scan
+        r = {"outcome": "not_imported"}
+    if r.get("outcome") == "not_imported":
+        # Our import map did not see it (unusual module name): fall back to the text rule on the known import files.
+        hits = symbol_sites(root, f.ecosystem, import_sites, syms)
+        r = {"outcome": "called", "method": "text", "calls": [{"site": h, "symbol": "", "path": []} for h in hits]} if hits \
+            else {"outcome": "not_called", "method": "text", "importing": import_sites}
+    f.facts["reach"] = {k: v for k, v in r.items() if k in ("outcome", "method", "reached", "why")}
+    names = ", ".join(syms[:3])
+    if r["outcome"] == "called":
+        calls = r.get("calls") or []
+        hits = [c["site"] for c in calls]
         f.call_sites = list(dict.fromkeys(hits + f.call_sites))[:8]
-        f.severity_note = f"The advisory concerns {', '.join(syms[:3])}, which your code uses at {', '.join(hits[:3])}."
-        f.facts["vulnerable_symbols"] = syms
+        path = next((c["path"] for c in calls if c.get("path")), [])
+        where = ", ".join(hits[:2])
+        route = f" It is reached from {' → '.join(path)}." if path and path != ["module top level"] else ""
+        f.severity_note = f"The flaw is in {names}, and your code calls it at {where}.{route}"
+        f.facts["reach_path"] = path
+        return
+    if r["outcome"] == "unknown":
+        f.severity_note = f"The flaw is in {names}. HERMES could not rule out a call: {r.get('why', 'dynamic code')}."
         return
     f.severity = STEP_DOWN[_sev(f.severity)]  # type: ignore[assignment]
-    f.severity_note = (f"Downgraded one level: the advisory concerns {', '.join(syms[:3])}, which none of the "
-                       f"{len(import_sites)} file(s) importing it call.")
-    f.facts["vulnerable_symbols"] = syms
-    f.facts["files_checked"] = len(import_sites)
+    n = len(r.get("importing") or import_sites)
+    f.severity_note = (f"Lowered one level: the flaw is in {names}, and none of the {n} file{'s' if n != 1 else ''} "
+                       f"that load the package ever call it.")
+    f.facts["files_checked"] = n
 
 
 def run_pipeline(
