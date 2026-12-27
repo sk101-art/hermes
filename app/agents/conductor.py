@@ -172,19 +172,26 @@ def run_pipeline(
         for sp_dir, sig_n in npm_signals:
             locked: Dict[str, str] = {}
             shipped_set: set[str] = set()
+            shipped_paths: Dict[str, List[str]] = {}
             try:
                 pj = json.loads((sp_dir / "package.json").read_text(encoding="utf-8", errors="ignore")) if (sp_dir / "package.json").exists() else {}
                 lk = json.loads((sp_dir / "package-lock.json").read_text(encoding="utf-8", errors="ignore"))
                 for k, m in (lk.get("packages") or {}).items():
                     if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version"):
                         locked[k.split("node_modules/")[-1]] = str(m["version"])
-                shipped_set, _paths = compute_shipped_npm(pj, lk)
+                shipped_set, shipped_paths = compute_shipped_npm(pj, lk)
             except Exception:
                 pass
             findings_n = analyze_npm_audit(sig_n, locked_versions=locked)
             js_imports = find_shipped_js_imports(sp_dir, [f.package for f in findings_n])
             for f in findings_n:
                 is_shipped = (f.package in shipped_set) or (f.package in js_imports)
+                if f.package in shipped_paths:
+                    reach = "shipped: dependencies -> " + " -> ".join(shipped_paths[f.package])
+                elif f.package in js_imports:
+                    reach = f"shipped: imported at {js_imports[f.package]}"
+                else:
+                    reach = "dev: devDependencies"
                 sev = f.severity
                 reason = ""
                 if not is_shipped and sev in ("critical", "high"):
@@ -198,8 +205,9 @@ def run_pipeline(
                     "action": f.action or "run `npm audit fix`",
                     "evidence": ev_list,
                     "call_sites": cs,
-                    "why_it_matters": f"{'Shipped' if is_shipped else 'Dev-only'} npm dependency in {sp_dir.name}/package-lock.json: {f.summary}",
+                    "why_it_matters": f"{reach} — {f.summary}",
                     "reason": reason,
+                    "reach": reach,
                 })
                 flagged_pkgs.append(f.package)
 
