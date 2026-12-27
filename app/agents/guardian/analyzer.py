@@ -231,6 +231,40 @@ def compute_shipped_npm(
     return shipped, paths
 
 
+def find_shipped_js_imports(root_path: str | Path, packages: Iterable[str]) -> Dict[str, str]:
+    """Return ``{pkg: 'rel/path:line'}`` for packages imported in shipped JS/TS source."""
+    import os
+    from pathlib import Path as _Path
+
+    root = _Path(root_path)
+    targets = {p for p in packages if p}
+    found: Dict[str, str] = {}
+    if not targets or not root.exists():
+        return found
+    ignore = {".git", "node_modules", "dist", "build", ".next", "tests", "__tests__", "test"}
+    rx = re.compile(r"""(?:from\s+|require\()\s*['"]([^'"]+)['"]""")
+    for dp, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in ignore)
+        for fn in sorted(files):
+            low = fn.lower()
+            if not low.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")):
+                continue
+            if ".test." in low or ".spec." in low or ".config." in low:
+                continue
+            p = _Path(dp) / fn
+            rel = p.relative_to(root).as_posix()
+            try:
+                for i, ln in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                    for m in rx.finditer(ln):
+                        spec = m.group(1)
+                        base = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
+                        if base in targets and base not in found:
+                            found[base] = f"{rel}:{i}"
+            except Exception:
+                continue
+    return found
+
+
 def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] = None) -> List[RiskFinding]:
     vulns = signal.payload.get("vulnerabilities") or {}
     locked = locked_versions or {}

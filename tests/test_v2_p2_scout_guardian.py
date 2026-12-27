@@ -216,3 +216,14 @@ def test_compute_shipped_npm_reachability():
     assert paths["postcss"] == ["next", "postcss"]
     assert "vitest" not in shipped
     assert "tinypool" not in shipped
+
+
+def test_find_shipped_js_imports_overrides_dev(tmp_path):
+    from app.agents.guardian.analyzer import find_shipped_js_imports
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.ts").write_text("import sharp from 'sharp';\n", encoding="utf-8")
+    (tmp_path / "src" / "app.test.ts").write_text("import vitest from 'vitest';\n", encoding="utf-8")
+    (tmp_path / "vite.config.ts").write_text("import vite from 'vite';\n", encoding="utf-8")
+    found = find_shipped_js_imports(tmp_path, ["sharp", "vitest", "vite"])
+    assert found == {"sharp": "src/app.ts:1"}
