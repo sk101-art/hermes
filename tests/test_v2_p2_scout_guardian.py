@@ -196,3 +196,23 @@ def test_merge_splits_shipped_and_dev_cards(tmp_path, monkeypatch):
     assert len(res["cards"]) == 2
     sevs = sorted(c["severity"] for c in res["cards"])
     assert sevs == ["critical", "plan"]
+
+
+def test_compute_shipped_npm_reachability():
+    from app.agents.guardian.analyzer import compute_shipped_npm
+
+    pkg_json = {"dependencies": {"next": "16.0.0"}, "devDependencies": {"vitest": "3.0.0"}}
+    lock = {
+        "packages": {
+            "node_modules/next": {"version": "16.0.0", "dependencies": {"postcss": "8.5.0"}},
+            "node_modules/postcss": {"version": "8.5.0"},
+            "node_modules/vitest": {"version": "3.0.0", "dependencies": {"tinypool": "1.1.0"}},
+            "node_modules/tinypool": {"version": "1.1.0"},
+        }
+    }
+    shipped, paths = compute_shipped_npm(pkg_json, lock)
+    assert "next" in shipped
+    assert "postcss" in shipped
+    assert paths["postcss"] == ["next", "postcss"]
+    assert "vitest" not in shipped
+    assert "tinypool" not in shipped

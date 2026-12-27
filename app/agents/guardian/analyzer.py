@@ -199,6 +199,38 @@ def analyze_pypi_signal(
     return findings
 
 
+def compute_shipped_npm(
+    package_json: Dict,
+    package_lock: Dict,
+) -> Tuple[set[str], Dict[str, List[str]]]:
+    """BFS reachability from package.json ``dependencies`` through package-lock.json.
+
+    Returns ``(shipped_names, paths)`` where ``paths[pkg]`` is a shortest root→pkg chain.
+    """
+    pkgs = package_lock.get("packages") or {}
+    roots = list((package_json.get("dependencies") or {}).keys())
+    shipped: set[str] = set()
+    paths: Dict[str, List[str]] = {}
+    queue: List[Tuple[str, List[str]]] = []
+    for r in roots:
+        if r not in shipped:
+            shipped.add(r)
+            paths[r] = [r]
+            queue.append((r, [r]))
+    while queue:
+        cur, path = queue.pop(0)
+        meta = pkgs.get(f"node_modules/{cur}")
+        if not isinstance(meta, dict):
+            continue
+        for nxt in (meta.get("dependencies") or {}).keys():
+            if nxt not in shipped:
+                shipped.add(nxt)
+                new_path = path + [nxt]
+                paths[nxt] = new_path
+                queue.append((nxt, new_path))
+    return shipped, paths
+
+
 def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] = None) -> List[RiskFinding]:
     vulns = signal.payload.get("vulnerabilities") or {}
     locked = locked_versions or {}
