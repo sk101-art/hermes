@@ -47,8 +47,11 @@ FRAGILE_BENCHMARKS = {
 CONTRADICT_PAT = re.compile(
     r"(could not (?:reproduce|replicate)|failed to (?:reproduce|replicate)|unable to (?:reproduce|replicate)|"
     r"does not hold|did not hold|lower than (?:reported|claimed)|below the (?:reported|claimed)|"
-    r"not (?:publicly )?(?:released|available)|returns 404|cherry-?pick|contaminat\w+ (?:found|detected)|"
+    r"returns 404|cherry-?pick|contaminat\w+ (?:found|detected)|"
     r"inflated|retracted)", re.I)
+# "not released / not available" refutes an availability claim, but for a benchmark or speed claim
+# it means the result can't be reproduced: a hidden condition (narrows), not a contradiction.
+UNAVAILABLE_PAT = re.compile(r"not (?:publicly )?(?:released|available)", re.I)
 NARROW_PAT = re.compile(
     r"(only (?:with|when|on|under)|when using|with tool use|with tools|pass@\d+|best-of-\d+|majority vote|"
     r"custom (?:harness|scaffold)|internal (?:harness|eval|evaluation)|high(?:est)? effort|extended thinking|"
@@ -291,12 +294,45 @@ def cross_examine(claim: ClaimSpec, evidence: List[EvidenceItem], llm: LLM) -> L
             # untouched (and usable). A bare "neutral" must never erase a rule finding, or a lazy
             # model turns every verdict into "unsupported".
             continue
-        if call.stance == "neutral" and base.stance != "neutral":
-            continue  # quoting a sentence but calling it irrelevant is not enough to drop evidence
+        if not llm_may_set(claim, base, call):
+            continue
         base.stance, base.quote = call.stance, call.quote
         if call.reported_value is not None and _number_in(base.excerpt, call.reported_value):
             base.reported_value = call.reported_value
     return list(by_id.values())
+
+
+SKEPTICISM = {"neutral": 0, "supports": 1, "narrows": 2, "contradicts": 3}
+
+
+def llm_may_set(claim: ClaimSpec, base: EvidenceItem, call) -> bool:
+    """Override policy for the cross-examiner LLM (models propose, code decides).
+
+    1. Artifact facts (repo exists, gated, license) are decided by code only.
+    2. The source must name the subject: a real sentence about something else proves nothing.
+    3. Monotonic skepticism: the LLM may make a finding more skeptical, never less.
+    4. Moving narrows -> contradicts, or adding new support to a numeric claim, needs a
+       number in the source that the code can check against the claim.
+    """
+    if base.tool in ("github", "huggingface") or base.party == "artifact":
+        return False
+    if call.stance == "neutral":
+        return False  # dropping evidence is never the model's call
+    if not _mentions(f"{base.title}. {base.excerpt}. {call.quote}", claim.subject):
+        return False  # the source never names the subject: a real sentence about something else
+    old, new = SKEPTICISM.get(base.stance, 0), SKEPTICISM.get(call.stance, 0)
+    if base.stance != "neutral" and new < old:
+        return False
+    rv = call.reported_value
+    verified = rv is not None and claim.value is not None and _number_in(base.excerpt, rv)
+    tol = (1.5 if claim.unit == "%" else 0.1 * claim.value) if claim.value is not None else None
+    if base.stance == "narrows" and call.stance == "contradicts":
+        return bool(verified and rv < claim.value - tol)
+    if call.stance == "supports" and claim.value is not None:
+        return bool(verified and abs(rv - claim.value) <= tol)
+    if call.stance == "contradicts" and claim.value is not None and base.stance == "neutral":
+        return bool(verified and rv < claim.value - tol) or bool(CONTRADICT_PAT.search(call.quote))
+    return True
 
 
 def stance_rules(claim: ClaimSpec, e: EvidenceItem) -> EvidenceItem:
@@ -309,6 +345,12 @@ def stance_rules(claim: ClaimSpec, e: EvidenceItem) -> EvidenceItem:
     if is_artifact:
         return _artifact_stance(claim, e)
     s_con, s_nar, s_sup = _first_sentence(text, CONTRADICT_PAT), _first_sentence(text, NARROW_PAT), _first_sentence(text, SUPPORT_PAT)
+    s_unav = _first_sentence(text, UNAVAILABLE_PAT)
+    if s_unav:
+        if claim.kind == ClaimKind.AVAILABILITY:
+            s_con = s_con or s_unav
+        else:
+            s_nar = s_nar or s_unav
     rv = _reported_value(text, claim)
     if rv is not None and claim.value is not None:
         e.reported_value = rv
