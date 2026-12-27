@@ -443,6 +443,34 @@ def approve_action(card_id: str, request: Request):
         store.close()
 
 
+def _code_version() -> str:
+    """Git commit of the code this server process loaded (read once at start-up)."""
+    from pathlib import Path as _P
+
+    root = _P(__file__).resolve().parents[2]
+    try:
+        ref = (root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+        if ref.startswith("ref:"):
+            rp = root / ".git" / ref.split(" ", 1)[1]
+            if rp.exists():
+                return rp.read_text(encoding="utf-8").strip()[:7]
+            packed = root / ".git" / "packed-refs"
+            for line in packed.read_text(encoding="utf-8").splitlines() if packed.exists() else []:
+                if line.endswith(ref.split(" ", 1)[1]):
+                    return line.split(" ", 1)[0][:7]
+        return ref[:7]
+    except OSError:
+        return "unknown"
+
+
+CODE_VERSION = _code_version()
+
+
+@router.get("/v2/version", summary="Which code version this running server loaded")
+def code_version():
+    return {"version": CODE_VERSION}
+
+
 _PROOFS: Dict[str, Dict[str, Any]] = {}
 _PROOF_LOCK = threading.Lock()
 

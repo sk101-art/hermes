@@ -15,6 +15,12 @@ cd /d "%~dp0"
 set "PY=C:\Program Files\Python311\python.exe"
 if not exist "%PY%" set "PY=python"
 
+REM Stop any HERMES API / frontend still running from a previous start, so the NEW code is what answers.
+REM (Only processes listening on ports 8765 and 5173 are stopped.)
+echo  [0/4] Stopping any old HERMES API or frontend still running...
+powershell -NoProfile -Command "foreach ($p in 8765,5173) { Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } }"
+timeout /t 1 /nobreak >nul
+
 echo.
 echo  [1/4] Starting HERMES Backend API (port 8765)...
 start "HERMES Backend API" cmd /k ""%PY%" -m app.api.server --port 8765"

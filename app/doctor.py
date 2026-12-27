@@ -130,6 +130,18 @@ def check_runtime() -> List[Tuple[str, str, str]]:
         rows.append(("agents.db", FAIL, f"{type(exc).__name__}: {exc}"))
     st, d = _probe("http://127.0.0.1:8765/health", timeout=2)
     rows.append(("HERMES API", OK if st == OK else WARN, d if st == OK else "not running (start.bat starts it)"))
+    if st == OK:
+        try:
+            import requests as _rq
+
+            from app.api.v2_routes import CODE_VERSION as local
+            running = (_rq.get("http://127.0.0.1:8765/v2/version", timeout=3).json() or {}).get("version", "unknown")
+            same = running == local
+            rows.append(("Running API code", OK if same else FAIL,
+                         f"{running} (matches your files)" if same else
+                         f"running {running} but your files are {local}: an OLD server is still answering. Run stop.bat, then start.bat"))
+        except Exception:
+            rows.append(("Running API code", WARN, "could not read the version (server older than this check: restart it)"))
     hook = os.environ.get("HERMES_N8N_BRIEF_WEBHOOK") or ""
     if hook:
         rows.append(("n8n brief webhook", *_probe(hook.rsplit("/webhook", 1)[0] + "/healthz", timeout=2)))
