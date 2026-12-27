@@ -1,0 +1,275 @@
+{
+  "name": "HERMES daily brief (07:15) + push from HERMES",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "d1",
+      "name": "Every day 07:15",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/agents/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d2",
+      "name": "Start HERMES run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "d3",
+      "name": "Wait 30 s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "webhookId": "hermes-daily-wait"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'http://127.0.0.1:8765/agents/runs/' + $('Start HERMES run').first().json.batch_id }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d4",
+      "name": "Check run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "running",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d5",
+      "name": "Still running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8765/brief/today",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d6",
+      "name": "Get brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-brief",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "d7",
+      "name": "HERMES brief pushed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "webhookId": "hermes-brief"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Build the Telegram message from the HERMES Daily Brief (facts only, no LLM here).\nconst b = $input.first().json.body ?? $input.first().json;\nconst actions = b.actions ?? (b.do_today || []).map(c => ({card_id: c.id, severity: c.severity, project: c.project,\n  headline: c.headline, do_this: c.do_this, patch: !!c.patch, url: `http://127.0.0.1:5173/#/today?card=${c.id}`}));\nif (!actions.length) return [];\nconst icon = {critical: '🔴', high: '🟠', plan: '🟡', fyi: '⚪'};\nconst lines = actions.map((a, i) => `${icon[a.severity] || '•'} ${i + 1}. [${a.project}] ${a.headline}\\n   → ${a.do_this}`);\nconst text = `${b.greeting || 'HERMES daily brief'}\\n\\n${lines.join('\\n\\n')}`;\nconst keyboard = actions.map((a, i) => {\n  const row = [{text: `Show ${i + 1}`, url: a.url}];\n  if (a.patch) row.push({text: `Approve fix ${i + 1}`, callback_data: `approve:${a.card_id}`});\n  return row;\n});\nreturn [{json: {chat_id: $env.TELEGRAM_CHAT_ID, text, reply_markup: {inline_keyboard: keyboard}, disable_web_page_preview: true}}];\n"
+      },
+      "id": "d8",
+      "name": "Format message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "d9",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Every day 07:15": {
+      "main": [
+        [
+          {
+            "node": "Start HERMES run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start HERMES run": {
+      "main": [
+        [
+          {
+            "node": "Wait 30 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 30 s": {
+      "main": [
+        [
+          {
+            "node": "Check run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check run": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still running?": {
+      "main": [
+        [
+          {
+            "node": "Wait 30 s",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get brief": {
+      "main": [
+        [
+          {
+            "node": "Format message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HERMES brief pushed": {
+      "main": [
+        [
+          {
+            "node": "Format message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format message": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "notes": "Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in n8n's environment. HERMES also pushes every finished run to /webhook/hermes-brief (HERMES_N8N_BRIEF_WEBHOOK, set by start.bat)."
+  }
+}

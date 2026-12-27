@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from app.api.routes import router
+from app.api.v2_routes import router as v2_router
 from app.runtime.state import load_runtime_config
 
 app = FastAPI(
@@ -32,6 +33,7 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(v2_router)
 
 # Serve the built frontend (frontend/dist) from the API server itself so the
 # entire product lives at a single URL (http://127.0.0.1:8765) with no

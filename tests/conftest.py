@@ -57,6 +57,8 @@ def _offline_claim_court(request, monkeypatch):
     import app.runtime.jobs as jobs
     monkeypatch.setattr(jobs, "run_court_audit_stage",
                         lambda *a, **k: {"status": "skipped", "reason": "stubbed in tests"})
+    monkeypatch.setattr(jobs, "run_agents_stage",
+                        lambda *a, **k: {"status": "skipped", "reason": "stubbed in tests"})
     yield
 
 

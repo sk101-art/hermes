@@ -254,3 +254,64 @@ def tool_get_runtime_status(db: Optional[Database] = None) -> Dict[str, Any]:
         return runtime_service.get_runtime_status(db=db)
     except Exception as e:
         return {"error": "Failed to get runtime status", "detail": str(e)}
+
+
+# --- HERMES v2 agent tools ---------------------------------------------------------
+
+def _v2_store():
+    import os
+    from app.agents.store import AgentStore
+    from app.storage.db import resolve_db_path
+
+    return AgentStore(os.path.join(os.path.dirname(os.path.abspath(resolve_db_path(None))), "agents.db"))
+
+
+def tool_todays_brief() -> dict:
+    """Today's Daily Brief: up to 3 'do today' cards, then 'worth knowing'."""
+    s = _v2_store()
+    try:
+        b = s.latest_brief()
+        return b or {"empty": True, "reason": "HERMES has not run yet."}
+    finally:
+        s.close()
+
+
+def tool_project_dossier(project: str) -> dict:
+    """What a project is, its stack, capabilities, dependencies summary and open cards."""
+    s = _v2_store()
+    try:
+        d = s.get_dossier(project)
+        if not d:
+            return {"error": f"no dossier for {project}", "known": s.list_dossier_projects()}
+        keep = {k: d.get(k) for k in ("project_name", "summary", "synthesis", "stack", "infra", "capabilities",
+                                       "entrypoints", "unknowns", "mermaid", "updated_at")}
+        keep["dependency_count"] = len(d.get("dependencies") or [])
+        keep["open_cards"] = [{k: c.get(k) for k in ("id", "severity", "headline", "do_this", "effort")} for c in s.open_cards(project)]
+        return keep
+    finally:
+        s.close()
+
+
+def tool_upgrade_plan(project: str, package: str) -> dict:
+    """Cards, call sites and the recommended action for upgrading one dependency."""
+    s = _v2_store()
+    try:
+        cards = [c for c in s.open_cards(project) if any(i.get("package") == package for i in c.get("items") or [])]
+        if not cards:
+            return {"project": project, "package": package, "cards": [], "note": "no open findings for this package"}
+        return {"project": project, "package": package,
+                "cards": [{k: c.get(k) for k in ("severity", "do_this", "effort", "why_it_matters", "call_sites", "evidence")} for c in cards]}
+    finally:
+        s.close()
+
+
+def tool_ask_hermes(question: str, project: str = None) -> dict:
+    """Answer a question grounded only in dossiers and cards; cites card ids."""
+    from app.agents.ask import ask
+    from app.agents.daily import make_client
+
+    s = _v2_store()
+    try:
+        return ask(s, question, client=make_client(s), project=project)
+    finally:
+        s.close()

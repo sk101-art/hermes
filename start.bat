@@ -27,7 +27,11 @@ set "HAVE_N8N="
 where n8n >nul 2>nul && set "HAVE_N8N=1"
 if defined HAVE_N8N (
   if not defined HERMES_N8N_WEBHOOK set "HERMES_N8N_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-verdicts"
+  if not defined HERMES_N8N_BRIEF_WEBHOOK set "HERMES_N8N_BRIEF_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-brief"
 )
+
+REM API keys (all optional) live in config\llm.env; HERMES reads it itself. Nothing to set here.
+if not exist "config\llm.env" echo  [info] No config\llm.env yet: HERMES runs in deterministic mode. Copy config\llm.env.example to add free keys.
 
 echo  [2/4] Starting HERMES Background Daemon...
 start "HERMES Daemon" cmd /k ""%PY%" -m app.runtime.runner"
@@ -49,7 +53,8 @@ echo  All components launched:
 echo    Backend API : http://127.0.0.1:8765   (Swagger: /docs)
 echo    Daemon      : continuous runtime loop (Ctrl+C in its window to stop)
 echo    Frontend    : http://127.0.0.1:5173
-if defined HAVE_N8N echo    n8n         : http://127.0.0.1:5678   (alerts webhook: %HERMES_N8N_WEBHOOK%^)
+if defined HAVE_N8N echo    n8n         : http://127.0.0.1:5678   (brief webhook: %HERMES_N8N_BRIEF_WEBHOOK%^)
+echo    Health      : "%PY%" -m app.doctor
 echo.
 echo  Close each terminal window to stop that component.
 echo.

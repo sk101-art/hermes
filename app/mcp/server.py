@@ -191,6 +191,31 @@ def audit_claim(text: str, subject: Optional[str] = None, github: Optional[str] 
     return audit_text(text, subject, None, refs, llm=pick_llm(llm), store=VerdictStore())
 
 
+@mcp.tool()
+def todays_brief() -> Dict[str, Any]:
+    """Today's HERMES Daily Brief: at most 3 'do today' cards (severity, your project,
+    what was found, why it matters, what to do, evidence), then 'worth knowing'."""
+    return mcp_tools.tool_todays_brief()
+
+
+@mcp.tool()
+def project_dossier(project: str) -> Dict[str, Any]:
+    """What one of the user's projects is and does (stack, capabilities, open cards)."""
+    return mcp_tools.tool_project_dossier(project)
+
+
+@mcp.tool()
+def upgrade_plan(project: str, package: str) -> Dict[str, Any]:
+    """Findings, affected call sites and the exact upgrade action for one dependency."""
+    return mcp_tools.tool_upgrade_plan(project, package)
+
+
+@mcp.tool()
+def ask_hermes(question: str, project: Optional[str] = None) -> Dict[str, Any]:
+    """Ask about the user's projects; answers are grounded in HERMES cards and cite them."""
+    return mcp_tools.tool_ask_hermes(question, project)
+
+
 def main():
     """Run HERMES MCP Server over stdio."""
     mcp.run()

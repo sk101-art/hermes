@@ -1,0 +1,92 @@
+"""v2 API: runs, brief, project page, upgrade simulator, Ask, approve, dismiss (offline)."""
+import os
+import subprocess
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.storage.db import Database
+
+HDR = {"X-Hermes-Client": "hermes-ui"}
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    db_path = tmp_path / "hermes.db"
+    Database(db_path=str(db_path)).close()
+    monkeypatch.setenv("HERMES_DB_PATH", str(db_path))
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "README.md").write_text("# Proj\n\nA planner for study groups that schedules sessions.\n", encoding="utf-8")
+    (proj / "package.json").write_text('{\n  "dependencies": {\n    "next": "15.5.29"\n  }\n}\n', encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(proj)], check=True)
+    subprocess.run(["git", "-C", str(proj), "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(proj), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"], check=True)
+    monkeypatch.setenv("HERMES_V2_PROJECTS", f"proj={proj}")
+    from app.api.server import app
+
+    return TestClient(app), tmp_path, proj
+
+
+def _seed(tmp_path, proj):
+    from app.agents.daily import run_all
+
+    run_all(db_path=str(tmp_path / "hermes.db"), agents_db=tmp_path / "agents.db", cache_db=tmp_path / "cache.db",
+            use_network=False, projects=[("proj", str(proj))])
+    from app.agents.store import AgentStore
+
+    s = AgentStore(tmp_path / "agents.db")
+    s.save_cards("proj", "seed", [{
+        "id": "card1", "project": "proj", "kind": "security", "severity": "high", "headline": "next@15.5.29",
+        "your_project": "proj ships next@15.5.29", "found": "DoS in Server Components", "why_it_matters": "runs in your app",
+        "do_this": "upgrade next to 15.5.30", "evidence": [{"title": "GHSA-x", "url": "https://github.com/advisories/GHSA-x", "source": "npm"}],
+        "effort": "~5 min", "exposure": "shipped", "items": [{"package": "next", "version": "15.5.29", "severity": "high"}],
+        "call_sites": [], "facts": {"ecosystem": "npm", "manifest": "package.json", "safe_version": "15.5.30"},
+        "patch": {"type": "npm-version", "file": "package.json", "package": "next", "version": "15.5.30"}}])
+    s.close()
+
+
+def test_brief_empty_state_explains(api):
+    client, _, _ = api
+    r = client.get("/brief/today").json()
+    assert r["empty"] and "Sync" in r["reason"]
+
+
+def test_run_endpoint_is_idempotent_when_worker_disabled(api):
+    client, _, _ = api
+    r = client.post("/agents/run", json={})
+    assert r.status_code == 202 and r.json()["batch_id"].startswith("batch:")
+    rid = r.json()["batch_id"]
+    got = client.get(f"/agents/runs/{rid}").json()
+    assert got["status"] == "running" and got["elapsed_s"] is not None
+    assert client.get("/agents/runs/batch:nope").status_code == 404
+
+
+def test_project_page_upgrade_ask_approve_dismiss(api, monkeypatch):
+    client, tmp_path, proj = api
+    _seed(tmp_path, proj)
+    tiles = client.get("/v2/projects").json()
+    assert tiles["projects"][0]["project"] == "proj" and tiles["heatmap"]["id"] == "health:heatmap"
+    page = client.get("/v2/projects/proj").json()
+    assert page["dossier"]["project_name"] == "proj"
+    assert {c["id"] for c in page["charts"]} >= {"proj:deps", "proj:advisories", "proj:freshness"}
+    assert client.get("/v2/projects/nope").status_code == 404
+
+    import app.agents.scout.meta as meta
+
+    monkeypatch.setattr(meta, "fetch_package_meta", lambda *a, **k: {"latest": "16.0.0", "releases": {
+        "15.5.29": "2026-01-01T00:00:00Z", "15.5.30": "2026-02-01T00:00:00Z", "16.0.0": "2026-03-01T00:00:00Z"}})
+    up = client.get("/v2/projects/proj/upgrade", params={"package": "next"}).json()
+    assert up["available"] and up["target"] == "15.5.30" and up["chart"]["table"]
+
+    ans = client.post("/ask", json={"question": "is next safe in proj?"}).json()
+    assert "card1" in ans["citations"]
+
+    assert client.post("/actions/card1/approve").status_code == 400  # client header required
+    res = client.post("/actions/card1/approve", headers=HDR).json()
+    assert res["ok"] and res["branch"] == "hermes/fix-next-15.5.30"
+    assert '"next": "15.5.29"' in (proj / "package.json").read_text()
+
+    assert client.post("/actions/card1/dismiss", headers=HDR).json()["ok"]
+    rt = client.get("/v2/runtime").json()
+    assert "llm_today" in rt and rt["batch"]["id"].startswith("batch:")

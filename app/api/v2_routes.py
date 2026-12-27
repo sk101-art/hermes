@@ -1,0 +1,292 @@
+"""HERMES v2 API: agent runs, Daily Brief, project pages, charts, Ask, approvals.
+
+All v2 state lives in ``agents.db`` / ``cache.db`` next to the operational DB
+(never in the immutable ``data/tech_intel.db``)."""
+from __future__ import annotations
+
+import os
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from app.api.security import require_client_header, require_loopback
+
+router = APIRouter()
+_RUN_LOCK = threading.Lock()
+
+
+def _paths() -> Dict[str, str]:
+    from app.storage.db import resolve_db_path
+
+    db = resolve_db_path(None)
+    base = os.path.dirname(os.path.abspath(db))
+    return {"db": db, "agents": os.path.join(base, "agents.db"), "cache": os.path.join(base, "cache.db")}
+
+
+def _store():
+    from app.agents.store import AgentStore
+
+    return AgentStore(_paths()["agents"])
+
+
+def _elapsed(started: Optional[str], finished: Optional[str]) -> Optional[float]:
+    try:
+        a = datetime.fromisoformat(started)  # type: ignore[arg-type]
+        b = datetime.fromisoformat(finished) if finished else datetime.now(timezone.utc)
+        return round((b - a).total_seconds(), 1)
+    except (TypeError, ValueError):
+        return None
+
+
+class RunRequest(BaseModel):
+    project: Optional[str] = None
+    offline: bool = False
+
+
+def _run_batch(batch_id: str, project: Optional[str], offline: bool) -> None:
+    from app.agents.daily import list_projects, run_all
+
+    p = _paths()
+    projs = list_projects(p["db"])
+    if project:
+        projs = [x for x in projs if x[0] == project]
+    try:
+        run_all(db_path=p["db"], agents_db=p["agents"], cache_db=p["cache"], use_network=not offline,
+                trigger="api", batch_id=batch_id, projects=projs)
+    except Exception:
+        pass  # run_all already recorded the failure on the batch row
+    finally:
+        _RUN_LOCK.release()
+
+
+@router.post("/agents/run", status_code=202, summary="Start the v2 agent pipeline (all projects or one)")
+def start_agents_run(req: RunRequest):
+    store = _store()
+    try:
+        store.expire_stale_runs()
+        if not _RUN_LOCK.acquire(blocking=False):
+            running = [r for r in store.recent_runs(10) if r["id"].startswith("batch:") and r["status"] == "running"]
+            if running:  # idempotent: hand back the run already in flight (never a dead end)
+                r = running[0]
+                return {"batch_id": r["id"], "status": "running", "already_running": True,
+                        "elapsed_s": _elapsed(r["started_at"], None)}
+            raise HTTPException(status_code=409, detail="A run is finishing; try again in a few seconds.")
+        batch_id = f"batch:{uuid.uuid4().hex[:10]}"
+        store.start_run(batch_id, trigger="api", project=req.project or "*")
+    finally:
+        store.close()
+    if os.environ.get("HERMES_API_INLINE_WORKER", "1") == "0":
+        _RUN_LOCK.release()
+        return {"batch_id": batch_id, "status": "queued", "worker": "disabled"}
+    threading.Thread(target=_run_batch, args=(batch_id, req.project, req.offline), daemon=True).start()
+    return {"batch_id": batch_id, "status": "running"}
+
+
+@router.get("/agents/runs", summary="Recent v2 agent runs")
+def list_agent_runs(limit: int = Query(20, ge=1, le=200)):
+    store = _store()
+    try:
+        runs = store.recent_runs(limit)
+        for r in runs:
+            r["elapsed_s"] = _elapsed(r.get("started_at"), r.get("finished_at"))
+        return {"runs": runs}
+    finally:
+        store.close()
+
+
+@router.get("/agents/runs/{run_id:path}", summary="One run: status, elapsed time, agent steps")
+def get_agent_run(run_id: str):
+    store = _store()
+    try:
+        r = store.get_run(run_id)
+        if not r:
+            raise HTTPException(status_code=404, detail="run not found")
+        r["elapsed_s"] = _elapsed(r.get("started_at"), r.get("finished_at"))
+        r["steps"] = store.steps_for_run(run_id)
+        if run_id.startswith("batch:"):
+            child = [x for x in store.recent_runs(200) if x["id"].startswith("run:") and
+                     (x.get("started_at") or "") >= (r.get("started_at") or "")]
+            r["project_runs"] = [{"id": x["id"], "status": x["status"], "project": x["summary"].get("project"),
+                                  "steps": store.steps_for_run(x["id"])} for x in child]
+        return r
+    finally:
+        store.close()
+
+
+@router.get("/brief/today", summary="Daily Brief: at most 3 actions, then worth knowing")
+def brief_today():
+    store = _store()
+    try:
+        b = store.latest_brief()
+        if not b:
+            return {"empty": True, "reason": "HERMES has not run yet. Press Sync (or wait for the 07:15 run) to scan your projects.",
+                    "do_today": [], "worth_knowing": [], "projects": []}
+        open_ids = {c["id"]: c for c in store.open_cards()}
+        for key in ("do_today", "worth_knowing"):
+            b[key] = [c for c in b.get(key, []) if c["id"] in open_ids]  # dismissed/resolved since the run
+            for c in b[key]:
+                if c["id"] in open_ids:
+                    c["first_seen"] = open_ids[c["id"]].get("first_seen")
+                    c["status"] = open_ids[c["id"]].get("status")
+                    c["patch"] = open_ids[c["id"]].get("patch")
+        return b
+    finally:
+        store.close()
+
+
+@router.get("/v2/projects", summary="Project health tiles")
+def v2_projects():
+    store = _store()
+    try:
+        b = store.latest_brief() or {}
+        tiles = b.get("projects") or [{"project": n} for n in store.list_dossier_projects()]
+        heat = next((c for c in store.charts_for("*") if c["id"] == "health:heatmap"), None)
+        return {"projects": tiles, "heatmap": heat}
+    finally:
+        store.close()
+
+
+@router.get("/v2/projects/{name}", summary="Dossier, cards, charts and matches for one project")
+def v2_project(name: str):
+    store = _store()
+    try:
+        d = store.get_dossier(name)
+        if not d:
+            raise HTTPException(status_code=404, detail=f"No dossier for '{name}' yet. Run Sync to scan it.")
+        matches = [m for m in store.matches_for(name) if not m.get("rejected")]
+        rejected = [m for m in store.matches_for(name) if m.get("rejected")]
+        metas = store.metas_for(name)
+        return {"dossier": d, "cards": sorted(store.open_cards(name), key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
+                "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
+                "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
+    finally:
+        store.close()
+
+
+@router.get("/v2/projects/{name}/upgrade", summary="Upgrade simulator for one dependency")
+def v2_upgrade(name: str, package: str):
+    from app.agents.cards.visualizer import upgrade_path
+    from app.agents.scout.fetcher import HttpCache
+    from app.agents.scout.meta import fetch_package_meta
+
+    store = _store()
+    try:
+        d = store.get_dossier(name) or {}
+        dep = next((x for x in d.get("dependencies") or [] if x.get("name") == package), None)
+        if not dep:
+            raise HTTPException(status_code=404, detail=f"{package} is not a direct dependency of {name}")
+        cards = [c for c in store.open_cards(name) if any(i.get("package") == package for i in c.get("items") or [])]
+    finally:
+        store.close()
+    cache = HttpCache(_paths()["cache"])
+    try:
+        meta = fetch_package_meta(dep["ecosystem"], package, cache=cache) if dep["ecosystem"] in ("pypi", "npm") else None
+    finally:
+        cache.close()
+    current = dep.get("locked_version") or dep.get("installed_version") or dep.get("floor_version")
+    if not meta:
+        return {"package": package, "current": current, "available": False,
+                "reason": "Registry metadata could not be fetched; try again when online."}
+    target = next((c.get("facts", {}).get("safe_version") for c in cards if c.get("facts", {}).get("safe_version")), None) or meta.get("latest")
+    spec = upgrade_path(package, current, target, meta.get("releases") or {})
+    sites = sorted({s for c in cards for s in c.get("call_sites") or []})
+    breaking = sum(1 for r in spec.table if r["breaking"])
+    effort = "half day" if breaking else ("~5 min" if spec.table and len(spec.table) <= 3 else "~30 min")
+    return {"package": package, "current": current, "target": target, "latest": meta.get("latest"), "chart": spec.model_dump(),
+            "call_sites": sites, "effort": effort, "breaking_releases": breaking, "available": True}
+
+
+@router.get("/v2/charts/global", summary="Cross-project heatmap and radar")
+def v2_global_charts():
+    store = _store()
+    try:
+        return {"charts": store.charts_for("*")}
+    finally:
+        store.close()
+
+
+@router.get("/v2/runtime", summary="Agent trace, LLM usage and source health of the last run")
+def v2_runtime():
+    from app.agents.cards.visualizer import trace_gantt
+
+    store = _store()
+    try:
+        runs = store.recent_runs(60)
+        batch = next((r for r in runs if r["id"].startswith("batch:")), None)
+        proj_runs = [r for r in runs if r["id"].startswith("run:") and batch and (r.get("started_at") or "") >= (batch.get("started_at") or "")]
+        steps: List[Dict[str, Any]] = []
+        for r in reversed(proj_runs):
+            for s in store.steps_for_run(r["id"]):
+                s["agent"] = f"{r['summary'].get('project', '?')}·{s['agent']}"
+                steps.append(s)
+        brief = store.latest_brief() or {}
+        return {"batch": batch, "trace": trace_gantt(steps).model_dump() if steps else None,
+                "llm_today": store.llm_calls_today(), "llm_by_provider": store.usage_summary()["providers"],
+                "unchecked": (brief.get("run") or {}).get("unchecked", []),
+                "providers_configured": (brief.get("run") or {}).get("llm_providers", [])}
+    finally:
+        store.close()
+
+
+class AskRequest(BaseModel):
+    question: str
+    project: Optional[str] = None
+
+
+@router.post("/ask", summary="Ask HERMES (grounded in dossiers and cards; cites card ids)")
+def ask_hermes(req: AskRequest):
+    from app.agents.ask import ask
+    from app.agents.daily import make_client
+
+    q = (req.question or "").strip()
+    if not q:
+        raise HTTPException(status_code=422, detail="Ask a question.")
+    store = _store()
+    try:
+        return ask(store, q[:1000], client=make_client(store), project=req.project)
+    finally:
+        store.close()
+
+
+@router.post("/actions/{card_id}/approve", summary="Create a local git branch with the card's patch (never pushes)")
+def approve_action(card_id: str, request: Request):
+    require_loopback(request)
+    if request.headers.get("X-Hermes-Approve") != "n8n":  # n8n callback or the UI (which sends the client header)
+        require_client_header(request)
+    from app.agents.approve import create_fix_branch
+    from app.agents.daily import list_projects
+
+    store = _store()
+    try:
+        card = store.get_card(card_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="card not found")
+        roots = dict(list_projects(_paths()["db"]))
+        root = roots.get(card["project"])
+        if not root:
+            raise HTTPException(status_code=404, detail=f"project folder for {card['project']} is not registered")
+        res = create_fix_branch(root, card)
+        store.record_approval(card_id, card["project"], "created" if res.get("ok") else "failed",
+                              res.get("branch"), res.get("error") or res.get("note") or "")
+        if res.get("ok"):
+            store.set_card_status(card_id, "approved")
+        return res
+    finally:
+        store.close()
+
+
+@router.post("/actions/{card_id}/dismiss", summary="Hide a card until it changes")
+def dismiss_action(card_id: str, request: Request):
+    require_client_header(request)
+    store = _store()
+    try:
+        if not store.get_card(card_id):
+            raise HTTPException(status_code=404, detail="card not found")
+        store.set_card_status(card_id, "dismissed")
+        return {"ok": True}
+    finally:
+        store.close()

@@ -55,7 +55,7 @@ def test_no_keys_means_no_calls_and_long_prompts_route_long():
 def test_load_llm_env_returns_names_only(tmp_path, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     p = tmp_path / "llm.env"
-    p.write_text("GROQ_API_KEY=gsk_test  # comment\nGEMINI_API_KEY=\n", encoding="utf-8")
+    p.write_text("GROQ_API_KEY=placeholder-value  # comment\nGEMINI_API_KEY=\n", encoding="utf-8")
     assert load_llm_env(p) == ["GROQ_API_KEY"]
 
 

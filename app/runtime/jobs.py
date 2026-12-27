@@ -801,6 +801,21 @@ def run_court_audit_stage(db: Database, dry_run: bool = False, now: Optional[dat
         return {"status": "skipped", "error": type(e).__name__}
 
 
+def run_agents_stage(db: Database, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """HERMES v2 agents (Cartographer..Editor) over every active project, then the
+    Daily Brief and the n8n push. Isolated: returns a status, never raises."""
+    try:
+        import os
+        from app.agents.daily import run_all
+        base = os.path.dirname(os.path.abspath(db.db_path)) if getattr(db, "db_path", None) else "data"
+        res = run_all(db_path=getattr(db, "db_path", None), agents_db=os.path.join(base, "agents.db"),
+                      cache_db=os.path.join(base, "cache.db"), trigger="daily")
+        return {"status": "ok", "batch_id": res["batch_id"], "do_today": len(res["brief"]["do_today"])}
+    except Exception as e:
+        logger.warning(f"Agents stage skipped: {type(e).__name__}: {e}")
+        return {"status": "skipped", "error": type(e).__name__}
+
+
 def run_daily_refresh(
     db: Database,
     dry_run: bool = False,
@@ -876,6 +891,9 @@ def run_daily_refresh(
             daily_run_id=daily_run_id,
             data_cutoff_at=data_cutoff_at,
         )
+        # 7b. HERMES v2 agents: dossiers, advisories, cards, Daily Brief, n8n push (isolated)
+        agents_res = run_agents_stage(db, now=now)
+        logger.info(f"Agents stage: {agents_res.get('status')}")
         # 8. Briefing
         briefing = generate_morning_briefing(
             db=db,
