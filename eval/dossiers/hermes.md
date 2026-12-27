@@ -27,7 +27,11 @@
 - /projects endpoints (8 routes: GET /projects, GET /projects/{project_id}, GET /projects/{project_id}/intelligence, ...) *(source: `app/api/routes.py:362`)*
 - /local endpoints (6 routes: POST /local/session, POST /local/folder-selection, GET /local/folder-approvals, ...) *(source: `app/api/routes.py:629`)*
 - /runtime endpoints (5 routes: GET /runtime, GET /runtime/overview, GET /runtime/failures, ...) *(source: `app/api/routes.py:170`)*
-- / endpoints (1 routes: GET /) *(source: `app/api/server.py:56`)*
+- /saved endpoints (3 routes: GET /saved, POST /saved, DELETE /saved/{saved_id}) *(source: `app/api/routes.py:405`)*
+- /court endpoints (3 routes: POST /court/audit, GET /court/verdicts, GET /court/summary) *(source: `app/api/routes.py:875`)*
+- /health endpoints (2 routes: GET /health, GET /health/ready) *(source: `app/api/routes.py:120`)*
+- /stories endpoints (2 routes: GET /stories, GET /stories/{cluster_id}) *(source: `app/api/routes.py:335`)*
+- /sources endpoints (1 routes: GET /sources) *(source: `app/api/routes.py:184`)*
 - AgentStore: methods: close, start_run, finish_run *(source: `app/agents/store.py:60`)*
 - HttpCache: SQLite TTL cache in data/cache.db (never touches data/tech_intel.db). *(source: `app/agents/scout/fetcher.py:26`)*
 
@@ -90,4 +94,4 @@ flowchart LR
 - `vite` (npm) version=`8.2.2` source=`locked` declared=`latest`
 
 ## Unknowns
-- None.
+- Deterministic summary/capabilities only; enable an LLM key in P3 for evidence-cited synthesis.

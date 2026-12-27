@@ -53,4 +53,3 @@ flowchart LR
 
 ## Unknowns
 - No README.md found at project root or top-level subdirectories.
-- No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).

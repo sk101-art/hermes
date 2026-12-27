@@ -399,25 +399,32 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
                         prefix = "/" + (rpath.strip("/").split("/")[0] if rpath.strip("/") else "")
                         route_groups.setdefault((rel, prefix), []).append((method, rpath, i))
 
+    # Deduplicate identical route prefixes across copied controllers (e.g. ChaosController).
+    merged: Dict[str, Tuple[List[str], List[Tuple[str, str, int]]]] = {}
+    for (rel, prefix), items in route_groups.items():
+        sources, all_items = merged.setdefault(prefix, ([], []))
+        if rel not in sources:
+            sources.append(rel)
+        for it in items:
+            if (it[0], it[1]) not in {(x[0], x[1]) for x in all_items}:
+                all_items.append(it)
+
     caps: List[CapabilityItem] = []
-    per_file: Dict[str, int] = {}
-    for (rel, prefix), items in sorted(route_groups.items(), key=lambda kv: -len(kv[1])):
-        if per_file.get(rel, 0) >= 3 or len(caps) >= 6:
-            continue
+    for prefix, (sources, items) in sorted(merged.items(), key=lambda kv: -len(kv[1][1])):
+        if len(caps) >= 8:
+            break
         sample = ", ".join(f"{m} {rp}" for m, rp, _ in items[:3])
         if len(items) > 3:
             sample += ", ..."
+        where = sources[0] if len(sources) == 1 else f"{sources[0]} (+{len(sources) - 1} services)"
         caps.append(CapabilityItem(
             text=f"{prefix} endpoints ({len(items)} routes: {sample})",
-            source=f"{rel}:{items[0][2]}",
+            source=f"{where}:{items[0][2]}",
         ))
-        per_file[rel] = per_file.get(rel, 0) + 1
     for ac in agent_caps:
-        f = ac.source.split(":", 1)[0]
-        if per_file.get(f, 0) >= 2 or len(caps) >= 12:
-            continue
+        if len(caps) >= 12:
+            break
         caps.append(ac)
-        per_file[f] = per_file.get(f, 0) + 1
     return caps, sorted(set(agent_names)), main_doc
 
 
@@ -744,8 +751,8 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
         unknowns.append(f"{floor_only} main dependencies have only a declared floor (no lockfile and not installed in active interpreter).")
     if not any("package-lock.json" in m for m in manifests) and "node" in stack:
         unknowns.append("No npm package-lock.json found; npm versions rely on node_modules or declared floors.")
-    if not edges and len(components) > 1:
-        unknowns.append("No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).")
+    if not unknowns:
+        unknowns.append("Deterministic summary/capabilities only; enable an LLM key in P3 for evidence-cited synthesis.")
 
     mermaid = _build_data_flow_mermaid(name, components, edges)
     return ProjectDossier(
