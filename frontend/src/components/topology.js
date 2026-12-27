@@ -6,16 +6,16 @@
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
 
 const KIND = {
-  people: { fill: '#fbf3e1', stroke: '#84600f', glyph: 'P', name: 'People' },
-  ui: { fill: '#fff7e6', stroke: '#b8892e', glyph: 'UI', name: 'Interface' },
-  api: { fill: '#fffcf6', stroke: '#6a4c0b', glyph: 'API', name: 'API' },
-  service: { fill: '#fffcf6', stroke: '#6a4c0b', glyph: 'S', name: 'Service' },
-  main: { fill: '#fffcf6', stroke: '#6a4c0b', glyph: 'S', name: 'Service' },
-  agent: { fill: '#f6f1ff', stroke: '#6a3d8f', glyph: 'AI', name: 'Agent' },
-  agents: { fill: '#f6f1ff', stroke: '#6a3d8f', glyph: 'AI', name: 'Agent' },
-  data: { fill: '#eef7f1', stroke: '#1d6b46', glyph: 'DB', name: 'Data' },
-  ai: { fill: '#f6f1ff', stroke: '#6a3d8f', glyph: 'LLM', name: 'AI model' },
-  service_ext: { fill: '#eef4fb', stroke: '#2f5d8a', glyph: 'EXT', name: 'External' },
+  people: { fill: '#f1f4f8', stroke: '#4c659b', glyph: 'P', name: 'People' },
+  ui: { fill: '#f6f8fa', stroke: '#7c91be', glyph: 'UI', name: 'Interface' },
+  api: { fill: '#fcfcfd', stroke: '#3d517b', glyph: 'API', name: 'API' },
+  service: { fill: '#fcfcfd', stroke: '#3d517b', glyph: 'S', name: 'Service' },
+  main: { fill: '#fcfcfd', stroke: '#3d517b', glyph: 'S', name: 'Service' },
+  agent: { fill: '#f1f3f8', stroke: '#35508e', glyph: 'AI', name: 'Agent' },
+  agents: { fill: '#f1f3f8', stroke: '#35508e', glyph: 'AI', name: 'Agent' },
+  data: { fill: '#f3f5f9', stroke: '#3d5ca4', glyph: 'DB', name: 'Data' },
+  ai: { fill: '#f1f3f8', stroke: '#35508e', glyph: 'LLM', name: 'AI model' },
+  service_ext: { fill: '#f1f3f8', stroke: '#3a589d', glyph: 'EXT', name: 'External' },
 };
 
 function wrap(text, max = 18) {

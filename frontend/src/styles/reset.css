@@ -118,10 +118,10 @@ textarea {
 /* High Contrast Mode Support */
 @media (prefers-contrast: high) {
   :root {
-    --border-default: #000;
-    --border-strong: #000;
-    --ink-muted: #000;
-    --ink-faint: #333;
+    --border-default: #000000;
+    --border-strong: #000000;
+    --ink-muted: #000000;
+    --ink-faint: #333333;
   }
 }
 

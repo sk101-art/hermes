@@ -422,7 +422,7 @@ async function loadTodayMetadata(container) {
   // Runtime date + timezone
   if (ready.runtime_date || ready.runtime_timezone) {
     groups.push({
-      label: 'Runtime Date',
+      label: 'Date',
       value: `${ready.runtime_date || '—'}${ready.runtime_timezone ? ` (${escapeHtml(ready.runtime_timezone)})` : ''}`,
     });
   }
@@ -508,9 +508,9 @@ export async function renderTodayView(container, store) {
   container.innerHTML = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Daily Intelligence</span>
+        <span class="eyebrow">Tech news</span>
         <h1>What Matters Today</h1>
-        <p class="lead">A calibrated view of technical developments, ordered by urgency, relevance, and recent change.</p>
+        <p class="lead">News about the tools you use. The most urgent and closest to your projects come first.</p>
       </div>
       <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
         <span id="today-date-badge">${todayDateStr}</span>
@@ -520,7 +520,7 @@ export async function renderTodayView(container, store) {
 
     <div class="hero-stats-grid" id="today-stats-grid">
       <div class="stat-card">
-        <div class="stat-label">Signal Surface</div>
+        <div class="stat-label">Stories today</div>
         <div class="stat-value" id="stat-signal-surface">-</div>
         <div class="stat-detail">items in today’s inbox</div>
       </div>
@@ -530,7 +530,7 @@ export async function renderTodayView(container, store) {
         <div class="stat-detail">ready for engineering review</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Project Matches</div>
+        <div class="stat-label">About your projects</div>
         <div class="stat-value" id="stat-project-matches">-</div>
         <div class="stat-detail">matched to your local projects</div>
       </div>
@@ -638,7 +638,7 @@ export async function renderTodayView(container, store) {
       if (!consolidatedList.length) {
         feedContainer.innerHTML = renderEmptyState(
           'No Intelligence Signals Available',
-          'No signals match the current inbox filter criteria. Run ingestion or reset filters to view active developments.'
+          'Nothing fits these filters. Reset them, or press Sync Data to look for new stories.'
         );
         if (liveRegion) liveRegion.textContent = 'Zero intelligence signals match current filters.';
         return;

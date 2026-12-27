@@ -70,6 +70,8 @@ def project_summary(store: AgentStore, project: str) -> Dict[str, Any]:
         verdict = f"Not safe to deploy yet: {n} urgent problem{'s' if n != 1 else ''} in {project}."
     elif st["word"] == "Caution":
         verdict = f"{project} can be deployed with care: {st['reason']}."
+    elif st["word"] == "Not checked":
+        verdict = f"I can't say yet for {project}: {st['reason']}."
     else:
         verdict = f"Nothing urgent in {project}." + (f" {len(dev)} build-tool package{'s have' if len(dev) != 1 else ' has'} a low-risk warning." if dev else "")
     lines = [verdict]
@@ -102,6 +104,30 @@ def rank_projects(store: AgentStore) -> Dict[str, Any]:
 _RANK_Q = re.compile(r"\b(which|what)\b.*\b(project|repo)s?\b.*\b(most|worst|first|attention|urgent|riskiest)\b|\b(rank|compare) (my )?projects\b", re.I)
 
 
+_FIRST_Q = re.compile(r"\b(fix|do|update|start|work on)\b.*\b(first|now|today|next)\b|\bwhere (do|should) i start\b", re.I)
+
+
+def first_fixes(store: AgentStore) -> Dict[str, Any]:
+    """The most urgent fixes across every project: what the code really calls comes first."""
+    from app.agents.text import short
+
+    names = set(store.list_dossier_projects())
+    order = {"critical": 0, "high": 1, "plan": 2, "fyi": 3}
+    called = {"called": 0, "unknown": 1, "": 1, "not_called": 2}
+
+    def key(c):
+        chk = (c.get("facts") or {}).get("call_check")
+        return (order.get(c.get("severity"), 9), called.get((chk or {}).get("outcome", "") if isinstance(chk, dict) else "", 1))
+    cards = sorted((c for c in store.open_cards() if c.get("kind") != "match" and c.get("exposure") != "dev" and c.get("project") in names), key=key)
+    if not cards:
+        return {"answer": "Nothing needs a fix in what your apps run.", "citations": [], "produced_by": "rules"}
+    top = cards[0]
+    lines = [f"Start with {top.get('project')}: {top.get('headline')}. What to do: {short(top.get('do_this'), 140)}"]
+    if len(cards) > 1:
+        lines += ["After that:"] + [f"• {c.get('project')}: {c.get('headline')} ({_SEV_WORD.get(c.get('severity'), c.get('severity'))})" for c in cards[1:3]]
+    return {"answer": "\n".join(lines), "citations": [c["id"] for c in cards[:3]], "project": None, "produced_by": "rules"}
+
+
 _ABOUT_Q = re.compile(r"^\s*(hi|hello|hey|help|who are you|what are you|what can you do|how do(es)? (this|you|hermes) work|what is hermes)\b", re.I)
 
 
@@ -117,6 +143,8 @@ def ask_rules(store: AgentStore, question: str, project: Optional[str] = None) -
     """Instant answer from fixed rules (never calls an AI model)."""
     if _ABOUT_Q.search(question):
         return about_hermes()
+    if not project and not named_project(store, question) and _FIRST_Q.search(question):
+        return first_fixes(store)
     if not project and _RANK_Q.search(question):
         return rank_projects(store)
     project = project or named_project(store, question)
@@ -188,7 +216,9 @@ def enrich(store: AgentStore, res: Dict[str, Any], question: str) -> Dict[str, A
         elif cid in cards:
             c = cards[cid]
             sources.append({"id": cid, "label": c.get("headline", cid), "project": c.get("project"),
-                            "severity": c.get("severity"), "kind": c.get("kind")})
+                            "severity": c.get("severity"), "kind": c.get("kind"),
+                            "site": (c.get("call_sites") or [None])[0], "detail": c.get("found"),
+                            "exposure": c.get("exposure")})
     proj = res.get("project") or next((s["project"] for s in sources if s.get("project")), None)
     follow = []
     if proj:

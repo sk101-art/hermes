@@ -310,9 +310,9 @@ export async function renderSavedView(container, store) {
   container.innerHTML = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Personal Intelligence Library</span>
-        <h1>Saved Intelligence</h1>
-        <p class="lead">Historical snapshots preserve baseline review states alongside live HERMES intelligence evolutions.</p>
+        <span class="eyebrow">Tech news</span>
+        <h1>Saved stories</h1>
+        <p class="lead">Each story as it was when you saved it, and what has changed since.</p>
       </div>
       <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
         <div id="saved-refresh-container"></div>

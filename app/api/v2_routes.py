@@ -192,6 +192,32 @@ def v2_projects():
         store.close()
 
 
+@router.get("/v2/history", summary="Deploy verdict per project per day (only days HERMES really recorded)")
+def v2_history(days: int = Query(21, ge=1, le=90)):
+    from datetime import timedelta
+
+    store = _store()
+    try:
+        today = datetime.now().date()
+        dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+        seen: Dict[str, Dict[str, str]] = {}
+        for b in store.briefs_since(dates[0]):
+            for t in b.get("projects") or []:
+                word = (t.get("deploy") or {}).get("word")
+                if not word and ((t.get("critical") or 0) or (t.get("high") or 0)):
+                    word = "Fix before deploy"  # older records kept only the count of urgent problems
+                if word:
+                    seen.setdefault(t.get("project"), {})[b["date"]] = word
+        rows = []
+        for r in project_rows(store):
+            name = r["tile"]["project"]
+            by_day = {**seen.get(name, {}), dates[-1]: r["deploy"]["word"]}
+            rows.append({"project": name, "days": [{"date": d, "word": by_day.get(d)} for d in dates]})
+        return {"dates": dates, "projects": rows}
+    finally:
+        store.close()
+
+
 @router.get("/v2/projects/{name}", summary="Dossier, cards, charts and matches for one project")
 def v2_project(name: str):
     store = _store()
@@ -204,9 +230,11 @@ def v2_project(name: str):
         metas = store.metas_for(name)
         _annotate_health(d, store.open_cards(name))
         pcards = store.open_cards(name)
+        root = _project_root(name)
         for c in pcards:
             if c.get("patch"):
                 c["proof"] = _load_proof(store, c)
+            _attach_lines(c, root)
         from app.agents.status import project_status
 
         pid = None
@@ -224,6 +252,35 @@ def v2_project(name: str):
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:
         store.close()
+
+
+def _project_root(name: Optional[str]) -> Optional[str]:
+    from app.agents.daily import list_projects
+
+    try:
+        return dict(list_projects(_paths()["db"])).get(name)
+    except Exception:
+        return None
+
+
+def _attach_lines(card: Dict[str, Any], root: Optional[str]) -> None:
+    """Add the real code line and the real one-line change to a finding (nothing when they cannot be read)."""
+    from app.agents.evidence import change_preview, code_line
+
+    if root:
+        card["code"] = next((x for s in (card.get("call_sites") or [])[:3] if (x := code_line(root, s))), None)
+        card["change"] = change_preview(root, card.get("patch"))
+
+
+def _source_lines(store, res: Dict[str, Any]) -> Dict[str, Any]:
+    """Put the real code line (and one-line fix) next to every source of an answer."""
+    cards = {c["id"]: c for c in store.open_cards()}
+    for s in res.get("sources") or []:
+        c = cards.get(s.get("id"))
+        if c:
+            _attach_lines(c, _project_root(c.get("project")))
+            s["code"], s["change"], s["fixable"] = c.get("code"), c.get("change"), bool(c.get("patch"))
+    return res
 
 
 _RANK = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "ok": 4}
@@ -375,7 +432,7 @@ def ask_hermes(req: AskRequest):
     store = _store()
     t0 = _t.perf_counter()
     try:
-        res = enrich(store, ask_rules(store, q[:1000], project=req.project), q)
+        res = _source_lines(store, enrich(store, ask_rules(store, q[:1000], project=req.project), q))
         res["latency_ms"] = round((_t.perf_counter() - t0) * 1000)
         if res.get("about"):
             return res
@@ -391,7 +448,7 @@ def ask_hermes(req: AskRequest):
             try:
                 ans, why = ask_ai(st, q[:1000], make_client(st), project=req.project)
                 if ans:
-                    ans = enrich(st, ans, q)
+                    ans = _source_lines(st, enrich(st, ans, q))
                     ans["latency_ms"] = round((_t.perf_counter() - t1) * 1000)
                     job.update(state="done", answer=ans)
                 else:

@@ -1,6 +1,6 @@
 /**
  * HERMES Changes View
- * Longitudinal Intelligence Surface for verification, contradiction, maturity, and risk shifts.
+ * Tech news Surface for verification, contradiction, maturity, and risk shifts.
  * Distinguishes genuine intelligence evolution from system-generated maintenance records.
  */
 
@@ -432,9 +432,9 @@ export async function renderChangesView(container, store) {
     container.innerHTML = `
       <div class="page-header-container">
         <div>
-          <span class="eyebrow">Longitudinal Intelligence</span>
-          <h1>What Moved</h1>
-          <p class="lead">Track verification revisions, contradiction discoveries, maturity shifts, and risk changes over time.</p>
+          <span class="eyebrow">Tech news</span>
+          <h1>What changed</h1>
+          <p class="lead">Stories whose facts, risk or proof changed after HERMES first saw them.</p>
         </div>
         <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
           <div id="changes-refresh-container"></div>

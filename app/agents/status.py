@@ -5,6 +5,8 @@
   Caution            critical/high problems only where the vulnerable function is never called, medium
                      ("plan a fix") problems in what the app runs, or a fix test that broke tests
   Safe to deploy     none of the above (problems in build/test tools never block a deploy)
+  Not checked        nothing bad found, but HERMES found no package list or could not check some packages.
+                     "Safe" is only ever said after a complete check.
 """
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ def deploy_status(cards: List[Dict[str, Any]], proofs: Optional[Dict[str, Dict[s
         why = (f"{_name(c)}: your code calls the vulnerable part" + (f" ({', '.join(c.get('call_sites')[:1])})" if c.get("call_sites") else "")
                if _call(c) == "called" else f"{_name(c)}: a serious problem in a package your app uses")
         more = f" (+{len(blocking) - 1} more)" if len(blocking) > 1 else ""
-        return {"word": "Fix before deploy", "tone": "poor", "reason": why + more, "blocking": len(blocking)}
+        return {"word": "Fix before deploy", "tone": "poor", "reason": why + more, "blocking": len(blocking),
+                "headline": c.get("headline", ""), "site": (c.get("call_sites") or [""])[0]}
     broken = [c for c in live if (proofs.get(c["id"]) or {}).get("verdict") == "Breaks tests"]
     unreached = [c for c in live if c.get("severity") in URGENT]
     planned = [c for c in live if c.get("severity") == "plan"]
@@ -64,4 +67,30 @@ def deploy_status(cards: List[Dict[str, Any]], proofs: Optional[Dict[str, Dict[s
 def project_status(store, project: str) -> Dict[str, Any]:
     cards = store.open_cards(project)
     proofs = {c["id"]: p for c in cards if c.get("patch") and (p := proof_for(store, c))}
-    return deploy_status(cards, proofs)
+    st = deploy_status(cards, proofs)
+    gap = coverage_gap(store, project)
+    if gap and st["word"] == "Safe to deploy":
+        return {"word": "Not checked", "tone": "none", "blocking": 0, "reason": gap}
+    if gap:
+        st["gap"] = gap
+    return st
+
+
+_SECURITY_SOURCES = {"npm": "JavaScript packages", "npm_audit": "JavaScript packages", "pypi": "Python packages", "osv": "Java packages"}
+
+
+def coverage_gap(store, project: str) -> str:
+    """Plain words for what was NOT checked for security, or "" when the check was complete."""
+    d = store.get_dossier(project)
+    if not d:
+        return "HERMES has not read this project yet"
+    if d.get("dependencies") == []:
+        return "no package list found, so there was nothing to check"
+    run = (store.latest_brief() or {}).get("run") or {}
+    kinds = []
+    for u in run.get("unchecked") or []:
+        name, _, rest = str(u).partition(":")
+        word = _SECURITY_SOURCES.get(rest.strip().split(":", 1)[0].split(" ", 1)[0])
+        if name == project and word and word not in kinds:
+            kinds.append(word)
+    return f"some {' and '.join(kinds)} could not be checked" if kinds else ""

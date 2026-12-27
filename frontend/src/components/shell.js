@@ -4,7 +4,8 @@
  */
 
 import { getIcon } from '../icons/index.js';
-import { escapeHtml } from '../utils/adapters.js';
+import { escapeHtml, ensureArray } from '../utils/adapters.js';
+import { verdictKey } from '../views/screens.js';
 
 export const NAV_ITEMS = [
   { id: 'today', label: 'Today\u2019s stories', icon: 'today', hint: 'New stories about the tools you use' },
@@ -14,16 +15,16 @@ export const NAV_ITEMS = [
   { id: 'saved', label: 'Saved Library', icon: 'saved', hint: 'Stories you saved' },
   { id: 'court', label: 'Claim Court', icon: 'court', hint: 'AI release claims, checked against evidence' },
   { id: 'changes', label: 'Changes', icon: 'changes', hint: 'What changed this week' },
-  { id: 'runtime', label: 'Runtime', icon: 'runtime', hint: 'Is HERMES running, and can it reach its sources' },
+  { id: 'runtime', label: 'Is HERMES running?', icon: 'runtime', hint: 'Is HERMES running, and can it reach its sources' },
 ];
 
 /** HERMES v2 companion pages (rendered as their own nav group above Workspace). */
 export const V2_NAV_ITEMS = [
   { id: 'brief', label: 'Today', icon: 'brief', hint: 'At most three things to do today' },
-  { id: 'health', label: 'Project Health', icon: 'health', hint: 'Security, outdated packages and licences per project' },
+  { id: 'health', label: 'Your projects', icon: 'health', hint: 'Security, outdated packages and licences per project' },
   { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
   { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Ask a question about your projects' },
-  { id: 'agents', label: 'Agent Trace', icon: 'agents', hint: 'What each agent did and what changed' },
+  { id: 'agents', label: 'Activity', icon: 'agents', hint: 'What each agent did and what changed' },
 ];
 
 /** The whole menu: six entries, one per job. Pages that belong to an entry appear as tabs at the top of the page. */
@@ -43,26 +44,25 @@ export function menuFor(view) {
   return MENU.find((m) => m.members.some(([id]) => id === view)) || (view === 'story' ? MENU[5] : null);
 }
 
+const iconOf = (id) => ([...V2_NAV_ITEMS, ...NAV_ITEMS].find((n) => n.id === id) || {}).icon;
+
 /** Pure: the tab bar for the active menu entry (empty when the entry has a single page). */
 export function renderSubnav(state) {
   const m = menuFor(state.view);
   if (!m || m.members.length < 2) return '';
   return `<nav class="subnav" aria-label="${escapeHtml(m.label)} pages"><ul role="list">${m.members.map(([id, label]) => {
     const cur = state.view === id;
-    return `<li><a href="#/${id}" class="subnav-link${cur ? ' active' : ''}" data-sub-id="${id}"${cur ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a></li>`;
+    return `<li><a href="#/${id}" class="subnav-link${cur ? ' active' : ''}" data-sub-id="${id}"${cur ? ' aria-current="page"' : ''}>${getIcon(iconOf(id))}${escapeHtml(label)}</a></li>`;
   }).join('')}</ul></nav>`;
 }
 
-function renderNavList(items, state) {
-  return items.map((item) => {
-    const isActive = state.view === item.id;
-    return `<li class="nav-item" role="listitem">
-              <a href="#/${item.id}" class="nav-link ${isActive ? 'active' : ''}" data-nav-id="${item.id}" title="${escapeHtml(item.hint)}"${isActive ? ' aria-current="page"' : ''}>
-                <span class="nav-icon-wrapper" aria-hidden="true">${getIcon(item.icon)}</span>
-                <span>${escapeHtml(item.label)}</span>
-              </a>
-            </li>`;
-  }).join('');
+/** Pure: your projects in the sidebar, each with today's verdict as a square and in words for screen readers. */
+export function renderNavProjects(history) {
+  const rows = ensureArray(history && history.projects);
+  return `${rows.length ? `<div class="nav-projects-title" id="nav-projects-title">Projects</div><ul class="nav-list" role="list" aria-labelledby="nav-projects-title">${rows.map((r) => {
+    const word = (ensureArray(r.days).slice(-1)[0] || {}).word || 'Not checked';
+    return `<li><a class="nav-project" href="#/health?project=${encodeURIComponent(r.project)}" title="${escapeHtml(word)}"><i class="vq vq-${verdictKey(word)}" aria-hidden="true"></i><span>${escapeHtml(r.project)}<span class="sr-only">, ${escapeHtml(word)}</span></span></a></li>`;
+  }).join('')}</ul>` : ''}<a class="nav-project nav-add" href="#/projects">${getIcon('plus')}<span>Add a project</span></a>`;
 }
 
 /**
@@ -74,18 +74,17 @@ export function renderShell(state) {
   const currentNav = NAV_ITEMS.find((n) => n.id === state.view) || V2_NAV_ITEMS.find((n) => n.id === state.view) || NAV_ITEMS[0];
   const connectionClass = state.connectionStatus || 'unknown';
   const connectionLabel = state.connectionStatus === 'healthy'
-    ? 'Local API · Online'
-    : (state.connectionStatus === 'degraded' ? 'Local API · Degraded' : (state.connectionStatus === 'offline' ? 'Local API · Offline' : 'Connecting…'));
+    ? 'Connected'
+    : (state.connectionStatus === 'degraded' ? 'Partly working' : (state.connectionStatus === 'offline' ? 'Not running' : 'Connecting…'));
 
   return `<a href="#main-content" class="skip-link">Skip to main content</a>
   <div class="app-shell">
     <!-- Sidebar Navigation Landmark -->
     <aside class="sidebar" id="app-sidebar" aria-label="Sidebar">
       <div class="brand-section">
-        <div class="brand-mark" aria-hidden="true">H</div>
+        <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="8" height="26" fill="#26365f"/><rect x="9" y="9" width="8" height="8" fill="#7f96c8"/><rect x="18" width="8" height="26" fill="#c3d1ec"/></svg>
         <div class="brand-info">
-          <span class="brand-title">HERMES</span>
-          <span class="brand-subtitle">Intelligence Engine</span>
+          <span class="brand-title">hermes</span>
         </div>
         <button class="sidebar-close-btn" id="sidebar-close-btn" aria-label="Close navigation menu">
           ${getIcon('x')}
@@ -104,6 +103,7 @@ export function renderShell(state) {
             </li>`;
           }).join('')}
         </ul>
+        <div id="nav-projects">${renderNavProjects(state.navHistory)}</div>
       </nav>
 
       <div class="sidebar-footer">
@@ -111,9 +111,7 @@ export function renderShell(state) {
           <span class="status-dot ${connectionClass}" aria-hidden="true"></span>
           <span>${escapeHtml(connectionLabel)}</span>
         </div>
-        <div class="text-xs text-faint mono" style="margin-top:2px;">
-          Local-first · 127.0.0.1
-        </div>
+        <div class="text-xs text-muted">Runs on this computer</div>
       </div>
     </aside>
 
@@ -133,16 +131,12 @@ export function renderShell(state) {
         </div>
 
         <div class="topbar-actions">
-          <button class="btn-icon" id="btn-refresh" title="Refresh intelligence feed" aria-label="Refresh">
+          <button class="btn-icon" id="btn-refresh" title="Refresh this page" aria-label="Refresh">
             ${getIcon('refresh')}
           </button>
-          <a href="#/search" class="btn-icon" id="btn-top-search" title="Search corpus" aria-label="Search corpus">
+          <a href="#/search" class="btn-icon" id="btn-top-search" title="Search every story" aria-label="Search every story">
             ${getIcon('search')}
           </a>
-          <button class="btn btn-secondary btn-sm" id="btn-api-status" title="View backend OpenAPI docs" aria-label="View API Documentation">
-            <span class="status-dot ${connectionClass}" aria-hidden="true"></span>
-            <span>API Docs</span>
-          </button>
         </div>
       </header>
       <div id="subnav-slot">${renderSubnav(state)}</div>

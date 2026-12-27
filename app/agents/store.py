@@ -300,6 +300,11 @@ class AgentStore:
         r = self.conn.execute("SELECT body_json FROM briefs ORDER BY date DESC LIMIT 1").fetchone()
         return json.loads(r[0]) if r else None
 
+    def briefs_since(self, date: str) -> List[Dict[str, Any]]:
+        """Saved daily briefs from ``date`` (YYYY-MM-DD) on, oldest first."""
+        rows = self.conn.execute("SELECT date, body_json FROM briefs WHERE date >= ? ORDER BY date", (date,)).fetchall()
+        return [{"date": r[0], **json.loads(r[1])} for r in rows]
+
     def save_matches(self, project: str, matches: List[Dict[str, Any]]) -> None:
         self.conn.execute("DELETE FROM matches WHERE project = ?", (project,))
         for m in matches:

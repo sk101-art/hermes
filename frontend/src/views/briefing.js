@@ -443,9 +443,9 @@ export async function renderBriefingView(container, store, params = {}) {
   container.innerHTML = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Daily Intelligence</span>
+        <span class="eyebrow">Tech news</span>
         <h1>Morning Briefing</h1>
-        <p class="lead">A date-addressable engineering read: what deserved attention, why it was selected, and historical intelligence snapshots.</p>
+        <p class="lead">A short read for each day: what mattered and why. Pick a date to go back.</p>
       </div>
       <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
         ${renderDateToolbar(activeDate, todayIso)}
@@ -565,9 +565,9 @@ export async function renderBriefingView(container, store, params = {}) {
 
       <div class="page-header-container">
         <div>
-          <span class="eyebrow">Daily Intelligence</span>
+          <span class="eyebrow">Tech news</span>
           <h1>Morning Briefing</h1>
-          <p class="lead">A date-addressable engineering read: what deserved attention, why it was selected, and historical intelligence snapshots.</p>
+          <p class="lead">A short read for each day: what mattered and why. Pick a date to go back.</p>
         </div>
         <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
           ${renderDateToolbar(briefingDateStr, todayIso)}
@@ -615,9 +615,9 @@ export async function renderBriefingView(container, store, params = {}) {
 
         <div class="page-header-container">
           <div>
-            <span class="eyebrow">Daily Intelligence</span>
+            <span class="eyebrow">Tech news</span>
             <h1>Morning Briefing</h1>
-            <p class="lead">A date-addressable engineering read: what deserved attention, why it was selected, and historical intelligence snapshots.</p>
+            <p class="lead">A short read for each day: what mattered and why. Pick a date to go back.</p>
           </div>
           <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
             ${renderDateToolbar(activeDate, todayIso)}
@@ -657,9 +657,9 @@ export async function renderBriefingView(container, store, params = {}) {
 
         <div class="page-header-container">
           <div>
-            <span class="eyebrow">Daily Intelligence</span>
+            <span class="eyebrow">Tech news</span>
             <h1>Morning Briefing</h1>
-            <p class="lead">A date-addressable engineering read: what deserved attention, why it was selected, and historical intelligence snapshots.</p>
+            <p class="lead">A short read for each day: what mattered and why. Pick a date to go back.</p>
           </div>
           <div class="page-header-meta">
             ${renderDateToolbar(todayIso, todayIso)}

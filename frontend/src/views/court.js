@@ -255,9 +255,9 @@ export async function renderCourtView(container, store) {
     <div class="court-view">
       <div class="page-header-container court-header">
         <div>
-          <span class="eyebrow">Agentic claim auditing</span>
+          <span class="eyebrow">Tech news</span>
           <h1>Claim Court</h1>
-          <p class="lead">AI release claims from today's intelligence, checked against the artifacts and independent evidence. Vendor statements never count as proof.</p>
+          <p class="lead">What AI companies claim, checked against independent proof. A company’s own words never count as proof.</p>
         </div>
         <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
           <div id="court-refresh-container"></div>

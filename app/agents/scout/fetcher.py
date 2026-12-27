@@ -163,7 +163,14 @@ def fetch_npm_audit_from_ranges(project_dir: str | Path, timeout_s: float = 180.
         return None
     tmp = Path(_tf.mkdtemp(prefix="hermes-npm-"))
     try:
-        _sh.copy(src, tmp / "package.json")
+        pkg = json.loads(src.read_text(encoding="utf-8", errors="ignore"))
+        for sec in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+            # workspace:/file:/link: point at the user's own folders, not at published packages.
+            pkg[sec] = {k: v for k, v in (pkg.get(sec) or {}).items()
+                        if not str(v).startswith(("workspace:", "file:", "link:", "portal:"))}
+        for key in ("workspaces", "scripts", "packageManager"):
+            pkg.pop(key, None)
+        (tmp / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
         for extra in (".npmrc",):
             if (Path(project_dir) / extra).exists():
                 _sh.copy(Path(project_dir) / extra, tmp / extra)

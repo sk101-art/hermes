@@ -10,20 +10,20 @@ from app.agents.cards.models import SEV_RANK, Card, ChartSpec
 
 # Mirrors frontend/src/styles/tokens.css (gold / ink / semantic red-amber-green).
 COLORS = {
-    "critical": "#b91c1c",
-    "high": "#b45309",
-    "plan": "#84600f",
-    "fyi": "#5b4c39",
-    "ok": "#047857",
-    "dev": "#a8a29e",
-    "project": "#221c14",
-    "unknown": "#cbd5e1",
+    "critical": "#b94c32",
+    "high": "#26365f",
+    "plan": "#4a63a3",
+    "fyi": "#57617c",
+    "ok": "#c3d1ec",
+    "dev": "#8a94ac",
+    "project": "#17203a",
+    "unknown": "#dbe1ee",
 }
 FONT = "Inter, system-ui, sans-serif"
 
 
 def _base(title: str) -> Dict[str, Any]:
-    return {"textStyle": {"fontFamily": FONT, "color": "#3e3427"}, "aria": {"enabled": True, "label": {"description": title}},
+    return {"textStyle": {"fontFamily": FONT, "color": "#36405c"}, "aria": {"enabled": True, "label": {"description": title}},
             "animationDuration": 400}
 
 
@@ -86,7 +86,7 @@ def dependency_graph(project: str, dossier: Dict[str, Any], cards: List[Card]) -
         "series": [{"type": "graph", "layout": "force", "roam": True, "draggable": True,
                     "force": {"repulsion": 220, "edgeLength": [40, 120], "gravity": 0.08},
                     "labelLayout": {"hideOverlap": True}, "data": nodes, "links": links,
-                    "lineStyle": {"color": "#cdbb94", "width": 1}, "emphasis": {"focus": "adjacency"}}],
+                    "lineStyle": {"color": "#c3cfe6", "width": 1}, "emphasis": {"focus": "adjacency"}}],
     })
     return ChartSpec(id=f"{project}:deps", kind="graph", title="Dependency map",
                      summary=f"{project} has {len(deps)} direct dependencies; {flagged} need attention now.",
@@ -107,14 +107,14 @@ def advisory_bars(project: str, cards: List[Card]) -> ChartSpec:
     for sev in ("critical", "high", "plan", "fyi", "dev"):
         series.append({"name": "build/test only" if sev == "dev" else sev, "type": "bar", "stack": "adv",
                        "itemStyle": {"color": COLORS[sev]}, "data": [rows[p][sev] for p in order]})
-    opt = _base(f"Advisories by package in {project}")
+    opt = _base(f"Known problems by package in {project}")
     opt.update({"tooltip": {"trigger": "axis"}, "legend": {"top": 0},
                 "grid": {"left": 140, "right": 24, "top": 32, "bottom": 24},
-                "xAxis": {"type": "value", "name": "advisories", "minInterval": 1},
+                "xAxis": {"type": "value", "name": "problems", "minInterval": 1},
                 "yAxis": {"type": "category", "data": order, "inverse": True}, "series": series})
     total = sum(sum(r.values()) for r in rows.values())
-    return ChartSpec(id=f"{project}:advisories", kind="bar", title="Advisories by package",
-                     summary=f"{total} advisories across {len(rows)} packages in {project}.",
+    return ChartSpec(id=f"{project}:advisories", kind="bar", title="Known problems by package",
+                     summary=f"{total} known problem{"" if total == 1 else "s"} in {len(rows)} package{"" if len(rows) == 1 else "s"} of {project}.",
                      option=opt, table=[{"package": p, **rows[p]} for p in order])
 
 
@@ -140,7 +140,7 @@ def freshness_timeline(project: str, metas: Dict[str, Dict[str, Any]], now: Opti
     opt.update({"tooltip": {"trigger": "item"}, "grid": {"left": 150, "right": 24, "top": 16, "bottom": 32},
                 "xAxis": {"type": "time"}, "yAxis": {"type": "category", "data": [r["package"] for r in table]},
                 "series": [{"type": "scatter", "symbolSize": 10, "data": points}]})
-    return ChartSpec(id=f"{project}:freshness", kind="timeline", title="Freshness",
+    return ChartSpec(id=f"{project}:freshness", kind="timeline", title="How old your packages are",
                      summary=f"{len(table)} dependencies checked; {stale} with no release in 18 or more months.",
                      option=opt, table=table)
 
@@ -170,7 +170,7 @@ def upgrade_path(package: str, current: Optional[str], target: Optional[str], re
     opt = _base(f"Upgrade path for {package}")
     opt.update({"tooltip": {}, "xAxis": {"type": "time"}, "yAxis": {"type": "category", "data": [r["version"] for r in table]},
                 "grid": {"left": 90, "right": 24, "top": 16, "bottom": 32},
-                "series": [{"type": "line", "step": "end", "data": data, "lineStyle": {"color": "#cdbb94"}}]})
+                "series": [{"type": "line", "step": "end", "data": data, "lineStyle": {"color": "#c3cfe6"}}]})
     n_break = sum(1 for r in table if r["breaking"])
     return ChartSpec(id=f"upgrade:{package}", kind="upgrade", title=f"Upgrade path: {package}",
                      summary=f"{len(table)} releases from {current} to {target or 'latest'}; {n_break} marked breaking.",
@@ -190,7 +190,7 @@ def health_heatmap(rows: List[Dict[str, Any]]) -> ChartSpec:
     opt = _base("Health of every project by dimension")
     opt.update({"tooltip": {}, "grid": {"left": 120, "right": 24, "top": 24, "bottom": 40},
                 "xAxis": {"type": "category", "data": dims}, "yAxis": {"type": "category", "data": projects},
-                "visualMap": {"show": False, "min": 0, "max": 4, "inRange": {"color": [COLORS["ok"], "#d6c79c", "#e8c66a", COLORS["high"], COLORS["critical"]]}},
+                "visualMap": {"show": False, "min": 0, "max": 4, "inRange": {"color": [COLORS["ok"], "#c3d1ec", "#9db0d8", COLORS["high"], COLORS["critical"]]}},
                 "series": [{"type": "heatmap", "data": data, "label": {"show": True, "color": "#fff"}}]})
     worst = [r["project"] for r in rows if any(r.get(d) in ("critical", "high") for d in dims)]
     return ChartSpec(id="health:heatmap", kind="heatmap", title="Project health",

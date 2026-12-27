@@ -2,9 +2,15 @@
 
 ## Project companion (v2)
 
-**HERMES reads your projects, watches the outside world for anything that affects them, and tells you each morning what to do, with evidence.** At most three "Do today" cards, each in the same four lines: *your project*, *found*, *why it matters*, *do this*.
+**HERMES reads your projects, watches the outside world for anything that affects them, and answers one question: is it safe to deploy?** The colour of every block is the verdict. "Safe" is only said after a complete check; otherwise the block says "Not checked" and why.
 
-![Daily Brief](docs/screens/v2-daily-brief.png)
+![Today: every project, coloured by verdict](docs/screens/today.png)
+
+The project page shows the one line to change, tests it in a private copy, and then makes a local branch. *(Pictures use sample projects.)*
+
+![Project: the fix, tested](docs/screens/project.png)
+
+![Ask: the answer next to the lines that prove it](docs/screens/ask.png)
 
 ```
  Cartographer ─► Scout ─► Guardian ─► Impact Analyst ─► Editor + Critic ─► Visualizer ─► Daily Brief ─► n8n / Telegram
@@ -20,7 +26,7 @@ What makes the findings trustworthy:
 - **Nothing invented.** A rule-based Critic rejects any card with a number that is not in a source field, a percentage, marketing words, or an unresolvable link.
 - **Works with zero keys.** Free LLM tiers (Groq, Gemini, NVIDIA, Cerebras, OpenRouter, Ollama) only improve wording and matching, inside a daily budget.
 
-Pages: **Daily Brief**, **Project Health** (dossier, architecture, dependency map, advisories, freshness, upgrade simulator, projects like yours), **Radar**, **Ask HERMES** (answers cite your cards), **Agent Trace**.
+Pages: **Today**, **Projects** (fixes, what it is, packages, three-week history), **Ask** (answers with the lines of code behind them), **Radar**, **Activity**, **Tech news**.
 
 ### Run it
 

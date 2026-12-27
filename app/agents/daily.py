@@ -255,7 +255,9 @@ def build_and_save_brief(store: AgentStore, client: LLMClient, projs: List[Tuple
     for n, p in projs:
         pc = [c for c in all_cards if c.project == n]
         d = store.get_dossier(n) or {}
-        tiles.append({"project": n, "path": p, "critical": sum(1 for c in pc if c.severity == "critical" and c.exposure != "dev"),
+        from app.agents.status import project_status
+
+        tiles.append({"project": n, "path": p, "deploy": project_status(store, n), "critical": sum(1 for c in pc if c.severity == "critical" and c.exposure != "dev"),
                       "high": sum(1 for c in pc if c.severity == "high" and c.exposure != "dev"),
                       "cards": len(pc), "last_scan": d.get("updated_at"), "status": d.get("status", "unknown"),
                       "summary": ((d.get("interpretation") or {}).get("summary")

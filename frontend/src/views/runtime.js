@@ -1,5 +1,5 @@
 /**
- * HERMES Runtime & Source Health View (Phase 13)
+ * HERMES Is HERMES running? View (Phase 13)
  * Authoritative single-request operational surface displaying daemon heartbeat,
  * scheduler jobs, source adapter health, structured diagnostics, and sanitized failure logs.
  */
@@ -101,9 +101,9 @@ export async function renderRuntimeView(container, store) {
   container.innerHTML = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Operational Transparency</span>
-        <h1>Runtime & Source Health</h1>
-        <p class="lead">Trustworthy operational telemetry for the HERMES daemon, scheduler pipeline, and intelligence providers.</p>
+        <span class="eyebrow">Activity</span>
+        <h1>Is HERMES running?</h1>
+        <p class="lead">The state of the background program, the daily refresh, and every source HERMES reads.</p>
       </div>
       <div id="runtime-refresh-container" style="display:flex;align-items:center;gap:var(--space-2);"></div>
     </div>
@@ -242,8 +242,8 @@ export async function renderRuntimeView(container, store) {
     html += `
       <div class="runtime-section-header">
         <div>
-          <h2 class="runtime-section-title">Daily Intelligence Cycle</h2>
-          <span class="text-xs text-muted">Canonical daily refresh pipeline: ingestion → semantic → claims → recheck → project matching → Today snapshot → Morning Briefing.</span>
+          <h2 class="runtime-section-title">The daily refresh</h2>
+          <span class="text-xs text-muted">Collect stories, understand them, check claims, match them to your projects, write the Morning Briefing.</span>
         </div>
       </div>
 
@@ -340,8 +340,8 @@ export async function renderRuntimeView(container, store) {
     html += `
       <div class="runtime-section-header">
         <div>
-          <h2 class="runtime-section-title">Source Adapter Checkpoints</h2>
-          <span class="text-xs text-muted">Per-provider poll intervals, attempt timestamps, backoff schedule, and failure tracking.</span>
+          <h2 class="runtime-section-title">Sources</h2>
+          <span class="text-xs text-muted">When each source was last read, and whether it answered.</span>
         </div>
         <div class="runtime-summary-chips">
           ${typeof srcCounts.healthy === 'number' ? `<span class="runtime-status-badge runtime-status-healthy">${srcCounts.healthy} Healthy</span>` : ''}
@@ -397,8 +397,8 @@ export async function renderRuntimeView(container, store) {
     html += `
       <div class="runtime-section-header">
         <div>
-          <h2 class="runtime-section-title">Scheduled Runtime Jobs</h2>
-          <span class="text-xs text-muted">Autonomous background jobs, prerequisite satisfaction, and execution history.</span>
+          <h2 class="runtime-section-title">Background jobs</h2>
+          <span class="text-xs text-muted">What runs by itself, and when it last finished.</span>
         </div>
         <div class="runtime-summary-chips">
           ${typeof jobCounts.completed === 'number' ? `<span class="runtime-status-badge runtime-status-completed">${jobCounts.completed} Completed</span>` : ''}

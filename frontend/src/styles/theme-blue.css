@@ -1,0 +1,102 @@
+/* ==========================================================================
+   HERMES theme: Blue hour. Flat, high contrast, one signal colour (rust) that
+   appears only where something is really dangerous. Colours live in tokens.css.
+   ========================================================================== */
+
+body { background: var(--bg-app); color: var(--ink-primary); font-size: var(--text-base); -webkit-font-smoothing: antialiased; }
+h1 { font-weight: 700; font-size: clamp(2.1rem, 4.4vw, 3.5rem); line-height: 1.04; letter-spacing: -0.04em; color: var(--ink-primary); text-wrap: balance; }
+h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
+.eyebrow { color: var(--ink-muted); letter-spacing: 0; text-transform: none; font-weight: 500; font-size: var(--text-sm); font-family: var(--font-sans); }
+.lead { color: var(--ink-muted); max-width: 68ch; font-size: 1.0625rem; }
+::selection { background: var(--v-caution); color: var(--ink-primary); }
+
+/* Sidebar ------------------------------------------------------------------ */
+.sidebar { background: var(--bg-sidebar); border-right: 0; box-shadow: none; }
+.brand-section { border-bottom: 0; padding: 22px 26px 18px; gap: 10px; }
+.brand-mark { width: 26px; height: 26px; border-radius: 0; background: none; }
+.brand-title { font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.02em; }
+.nav-section { padding: 0 16px; }
+.nav-list { gap: 2px; }
+.nav-link { min-height: 44px; padding: 0 10px; border-radius: 6px; font-size: var(--text-base); font-weight: 400; color: var(--ink-primary); gap: 12px; }
+.nav-link:hover { background: var(--bg-panel-hover); }
+.nav-link .nav-icon-wrapper { color: var(--ink-muted); }
+.nav-link.active, .nav-link[aria-current="page"] { background: var(--ink-primary); color: #fff; font-weight: 500; }
+.nav-link.active .nav-icon-wrapper, .nav-link[aria-current="page"] .nav-icon-wrapper { color: #fff; }
+.nav-projects-title { padding: 24px 10px 6px; font-size: var(--text-xs); color: var(--ink-muted); }
+.nav-project { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; border-radius: 6px; color: var(--ink-primary); text-decoration: none; }
+.nav-project span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-project:hover { background: var(--bg-panel-hover); text-decoration: none; }
+.nav-add { color: var(--ink-muted); }
+.sidebar-footer { background: none; border-top: 0; padding: 14px 26px 20px; }
+
+/* The verdict square: one shape used in the sidebar, history and legends */
+.vq { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 2px; background: var(--d-none); }
+.vq-fix { background: var(--d-fix); } .vq-caution { background: var(--d-caution); } .vq-safe { background: var(--d-safe); }
+.vq-none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
+
+/* Top bar and tabs --------------------------------------------------------- */
+.topbar { background: var(--bg-topbar); border-bottom: 0; box-shadow: none; backdrop-filter: none; padding: 0 40px; }
+.topbar .btn-icon { border: 0; }
+.subnav { padding: 0 40px; background: transparent; border-bottom: 1px solid var(--border-subtle); }
+.subnav ul { gap: 4px 26px; }
+.subnav-link { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0; border: 0; border-radius: 0; font-size: var(--text-base); font-weight: 500; color: var(--ink-muted); }
+.subnav-link svg { width: 17px; height: 17px; }
+.subnav-link.active { color: var(--ink-primary); box-shadow: inset 0 -3px 0 var(--ink-primary); }
+.subnav-link:focus-visible { outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
+.content-area { padding: 28px 40px 64px; }
+
+/* Surfaces ------------------------------------------------------------------ */
+.panel, .stat-card, .story-card, .briefing-summary-panel, .briefing-item-card, .state-container, .filter-row, .court-card, .court-stat {
+  background: var(--bg-panel) !important; border: 1px solid var(--border-subtle) !important; border-radius: 12px !important; box-shadow: none !important;
+}
+.story-card:hover, .briefing-item-card:hover { border-color: var(--ink-muted) !important; }
+.stat-card { background: var(--bg-panel-subtle) !important; border-color: transparent !important; }
+.stat-value { font-weight: 700; letter-spacing: -0.03em; color: var(--ink-primary); }
+.stat-label { color: var(--ink-muted); letter-spacing: 0; text-transform: none; }
+.panel-subtle { background: var(--bg-panel-subtle); border-radius: 12px; }
+
+/* Controls ------------------------------------------------------------------- */
+.btn { min-height: 44px; border-radius: 6px !important; font-weight: 600; box-shadow: none !important; text-shadow: none; transition: background .15s; }
+.btn-sm, .btn-xs { min-height: 36px; }
+.btn-primary, .sync-btn { color: #fff !important; border: 1px solid var(--ink-primary) !important; background: var(--ink-primary) !important; }
+.btn-primary:hover:not(:disabled), .sync-btn:hover:not(:disabled) { background: var(--accent-primary) !important; border-color: var(--accent-primary) !important; }
+.btn-primary:disabled, .sync-btn:disabled { background: var(--ink-muted) !important; border-color: var(--ink-muted) !important; opacity: 1; }
+.btn-secondary, .btn-outline, .surface-refresh-btn { color: var(--ink-primary) !important; border: 1px solid var(--border-default) !important; background: #fff !important; }
+.btn-secondary:hover, .btn-outline:hover, .surface-refresh-btn:hover { background: var(--bg-panel-subtle) !important; }
+.btn-icon { border-radius: 6px !important; background: transparent !important; border: 1px solid var(--border-subtle) !important; box-shadow: none !important; color: var(--ink-primary); min-width: 44px; min-height: 44px; }
+.btn-icon:hover { background: var(--bg-panel-subtle) !important; }
+select, input[type="text"], input[type="search"], input[type="date"], textarea, .form-select, .filter-select {
+  background: #fff !important; border: 1px solid var(--border-default) !important; border-radius: 6px !important; box-shadow: none !important; min-height: 44px;
+}
+input[type="checkbox"] { accent-color: var(--ink-primary); }
+.sync-btn { display: inline-flex; align-items: center; gap: 6px; }
+.sync-btn.is-busy .sync-icon { animation: hermes-spin 1s linear infinite; }
+@keyframes hermes-spin { to { transform: rotate(360deg); } }
+.sync-status { font-size: var(--text-sm); padding: 4px 10px; border-radius: 6px; }
+.sync-status:empty { display: none; }
+.sync-busy { color: var(--ink-primary); background: var(--bg-panel-subtle); font-variant-numeric: tabular-nums; }
+.sync-ok { color: var(--v-safe-ink); background: var(--v-safe); }
+.sync-warn { color: var(--v-caution-ink); background: var(--v-caution); }
+.sync-error { color: var(--removed-ink); background: var(--removed-bg); }
+
+/* Morning Briefing ----------------------------------------------------------- */
+.briefing-summary-panel { padding: 28px !important; }
+.briefing-lede { font-size: 1.25rem; line-height: 1.5; color: var(--ink-primary); margin: var(--space-4) 0; }
+.briefing-plaintext { margin: var(--space-4) 0; border-radius: 12px; background: var(--bg-panel-subtle); }
+.briefing-plaintext summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
+.briefing-plaintext pre { margin: 0; padding: 0 16px 16px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; color: var(--ink-muted); }
+.briefing-section-title { color: var(--ink-primary); border-bottom: 1px solid var(--border-subtle); padding-bottom: var(--space-2); }
+.briefing-stat-pill { border-radius: 6px; background: var(--bg-panel-subtle); }
+.briefing-disclosure-notice { border-radius: 12px; background: var(--bg-panel-subtle); border-color: transparent; }
+.state-container { padding: var(--space-12) var(--space-8) !important; }
+
+@media (prefers-reduced-motion: reduce) { .sync-btn.is-busy .sync-icon { animation: none !important; } .btn { transition: none; } }
+@media (max-width: 840px) { .topbar, .subnav { padding-inline: 20px; } .content-area { padding: 20px 20px 48px; } }
+@media (max-width: 480px) { .btn-sm, .btn-xs { min-height: 44px; } .topbar, .subnav { padding-inline: 16px; } .content-area { padding: 16px 16px 40px; } .nav-project { min-height: 44px; } }
+
+/* Route changes move focus to the page heading for screen readers; keyboard users still get
+   the visible ring (:focus-visible), but a mouse navigation does not draw a box around h1. */
+h1[tabindex="-1"]:focus:not(:focus-visible), h2[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+button, input, select, textarea { font-family: inherit; }
+code, pre, kbd, .mono { font-family: var(--font-mono); }
+a.btn, a.btn:hover { text-decoration: none; }

@@ -4,14 +4,14 @@
 
 :root {
   /* Typography Scale & Fonts */
-  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: 'DM Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+  --font-serif: 'Geist Variable', 'Geist', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Geist Variable', 'Geist', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  --text-xs: 0.6875rem;    /* 11px */
-  --text-sm: 0.8125rem;    /* 13px */
-  --text-base: 0.875rem;   /* 14px */
-  --text-md: 1rem;         /* 16px */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-md: 1rem;
   --text-lg: 1.125rem;     /* 18px */
   --text-xl: 1.375rem;     /* 22px */
   --text-2xl: 1.75rem;     /* 28px */
@@ -47,167 +47,182 @@
 
   /* Radii */
   --radius-xs: 3px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
   --radius-full: 9999px;
 
   /* Elevation & Shadows */
-  --shadow-xs: 0 1px 2px rgba(80, 58, 20, 0.06);
-  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 2px 4px rgba(80, 58, 20, 0.07);
-  --shadow-md: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 6px 16px -4px rgba(80, 58, 20, 0.14), 0 2px 4px rgba(80, 58, 20, 0.05);
-  --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 14px 32px -10px rgba(80, 58, 20, 0.22), 0 3px 8px rgba(80, 58, 20, 0.06);
-  --shadow-xl: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 24px 48px -14px rgba(80, 58, 20, 0.28), 0 6px 14px rgba(80, 58, 20, 0.08);
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 12px 32px -12px rgba(23, 32, 58, 0.22);
+  --shadow-xl: 0 24px 48px -16px rgba(23, 32, 58, 0.28);
 
   /* Color Palette - Neutrals & Surfaces */
-  --bg-app: #f3ede2;
-  --bg-sidebar: #fbf7ef;
-  --bg-topbar: rgba(251, 247, 239, 0.86);
-  --bg-panel: #fffcf6;
-  --bg-panel-subtle: #f8f2e7;
-  --bg-panel-hover: #f2e9d9;
-  --bg-muted: #e7dcc8;
+  --bg-app: #ffffff;
+  --bg-sidebar: #f3f5fa;
+  --bg-topbar: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-panel-subtle: #f3f5fa;
+  --bg-panel-hover: #e8edf7;
+  --bg-muted: #dbe1ee;
 
-  --border-subtle: rgba(124, 98, 56, 0.26);
-  --border-default: #8c7753;        /* Slate 500 - 4.6:1 contrast on white (WCAG AA for UI components) */
-  --border-strong: #6b5a3e;         /* Slate 600 */
+  --border-subtle: #dbe1ee;
+  --border-default: #74809c;
+  --border-strong: #57617c;
 
-  --ink-primary: #221c14;      /* Slate 900 */
-  --ink-secondary: #3e3427;    /* Slate 700 */
-  --ink-muted: #5b4c39;        /* Slate 600 - 7.0:1 contrast on white (WCAG AAA) */
-  --ink-faint: #74644d;        /* Slate 500 - 4.6:1 contrast on white (WCAG AA) */
+  --ink-primary: #17203a;
+  --ink-secondary: #36405c;
+  --ink-muted: #57617c;
+  --ink-faint: #626c87;
   --ink-inverse: #ffffff;
 
   /* Brand / Primary Accent */
-  --accent-primary: #84600f;       /* Blue 600 */
-  --accent-primary-hover: #6a4c0b; /* Blue 700 */
-  --accent-primary-subtle: #f7eed8;/* Blue 50 */
-  --accent-primary-border: #dcc58f;/* Blue 200 */
+  --accent-primary: #26365f;
+  --accent-primary-hover: #17203a;
+  --accent-primary-subtle: #dfe7f6;
+  --accent-primary-border: #9db0d8;
 
   /* Semantic - Claim & Verification States */
-  --verif-strong-text: #065f46;      /* Emerald 800 */
-  --verif-strong-bg: #d1fae5;        /* Emerald 100 */
-  --verif-strong-border: #6ee7b7;    /* Emerald 300 */
+  --verif-strong-text: #355191;      
+  --verif-strong-bg: #edf1f8;        
+  --verif-strong-border: #c7d1ea;    
 
-  --verif-supported-text: #047857;   /* Emerald 700 */
-  --verif-supported-bg: #ecfdf5;     /* Emerald 50 */
-  --verif-supported-border: #a7f3d0; /* Emerald 200 */
+  --verif-supported-text: #4466b7;   
+  --verif-supported-bg: #f8f9fc;     
+  --verif-supported-border: #dde3f2; 
 
-  --verif-weak-text: #b45309;        /* Amber 700 */
-  --verif-weak-bg: #fffbeb;          /* Amber 50 */
-  --verif-weak-border: #fde68a;      /* Amber 200 */
+  --verif-weak-text: #536ea9;        
+  --verif-weak-bg: #fafbfc;          
+  --verif-weak-border: #e2e6f1;      
 
-  --verif-mixed-text: #7c2d12;       /* Orange 800 */
-  --verif-mixed-bg: #ffedd5;         /* Orange 100 */
-  --verif-mixed-border: #fed7aa;     /* Orange 200 */
+  --verif-mixed-text: #77311e;       
+  --verif-mixed-bg: #edf0f6;         
+  --verif-mixed-border: #d7deeb;     
 
-  --verif-contradicted-text: #b91c1c;/* Red 700 */
-  --verif-contradicted-bg: #fef2f2;  /* Red 50 */
-  --verif-contradicted-border: #fecaca;/* Red 200 */
+  --verif-contradicted-text: #9e4128;
+  --verif-contradicted-bg: #f3f5f9;  
+  --verif-contradicted-border: #f1cfc6;
 
-  --verif-unverified-text: #475569;  /* Slate 600 */
-  --verif-unverified-bg: #f1f5f9;    /* Slate 100 */
-  --verif-unverified-border: #cbd5e1;/* Slate 300 */
+  --verif-unverified-text: #365292;  
+  --verif-unverified-bg: #f3f5f9;    
+  --verif-unverified-border: #ced4e3;
 
-  --verif-superseded-text: #57534e;  /* Stone 600 */
-  --verif-superseded-bg: #f5f5f4;    /* Stone 100 */
-  --verif-superseded-border: #d6d3d1;/* Stone 300 */
+  --verif-superseded-text: #42537b;  
+  --verif-superseded-bg: #f5f5f4;    
+  --verif-superseded-border: #cdd4e4;
 
-  --verif-retracted-text: #7f1d1d;   /* Red 900 */
-  --verif-retracted-bg: #fee2e2;     /* Red 100 */
-  --verif-retracted-border: #f87171; /* Red 400 */
+  --verif-retracted-text: #702e1c;   
+  --verif-retracted-bg: #f7e5df;     
+  --verif-retracted-border: #db856e; 
 
   /* Semantic - Canonical 7 Maturity Stages */
-  --mat-concept-text: #475569;       /* Slate 600 */
-  --mat-concept-bg: #f8fafc;
-  --mat-concept-border: #cbd5e1;
+  --mat-concept-text: #365292;       
+  --mat-concept-bg: #f9fafc;
+  --mat-concept-border: #ced4e3;
 
-  --mat-research-text: #6d28d9;      /* Violet 700 */
-  --mat-research-bg: #f5f3ff;
-  --mat-research-border: #ddd6fe;
+  --mat-research-text: #395699;      
+  --mat-research-bg: #f2f4f9;
+  --mat-research-border: #d3dbef;
 
-  --mat-prototype-text: #4338ca;     /* Indigo 700 */
-  --mat-prototype-bg: #eef2ff;
-  --mat-prototype-border: #c7d2fe;
+  --mat-prototype-text: #344f8e;     
+  --mat-prototype-bg: #f0f2f8;
+  --mat-prototype-border: #c9d4eb;
 
-  --mat-experimental-text: #c2410c;  /* Orange 700 */
-  --mat-experimental-bg: #fff7ed;
-  --mat-experimental-border: #fed7aa;
+  --mat-experimental-text: #b74b2e;  
+  --mat-experimental-bg: #f7f8fb;
+  --mat-experimental-border: #d7deeb;
 
-  --mat-early-text: #0369a1;         /* Sky 700 */
-  --mat-early-bg: #f0f9ff;
-  --mat-early-border: #bae6fd;
+  --mat-early-text: #4061ae;         
+  --mat-early-bg: #f6f8fb;
+  --mat-early-border: #d8e0f1;
 
-  --mat-prodcand-text: #0e7490;      /* Cyan 700 */
-  --mat-prodcand-bg: #ecfeff;
-  --mat-prodcand-border: #a5f3fc;
+  --mat-prodcand-text: #4568b9;      
+  --mat-prodcand-bg: #fafafc;
+  --mat-prodcand-border: #e0e6f4;
 
-  --mat-established-text: #047857;   /* Emerald 700 */
-  --mat-established-bg: #ecfdf5;
-  --mat-established-border: #a7f3d0;
+  --mat-established-text: #4466b7;   
+  --mat-established-bg: #f8f9fc;
+  --mat-established-border: #dde3f2;
 
   /* Semantic - Risk States (Critical, High, Medium, Low) */
-  --risk-critical-text: #7f1d1d;     /* Red 900 */
-  --risk-critical-bg: #fee2e2;       /* Red 100 */
-  --risk-critical-border: #ef4444;   /* Red 500 */
+  --risk-critical-text: #702e1c;     
+  --risk-critical-bg: #f7e5df;       
+  --risk-critical-border: #d16345;   
 
-  --risk-high-text: #b91c1c;         /* Red 700 */
-  --risk-high-bg: #fef2f2;
-  --risk-high-border: #f87171;
+  --risk-high-text: #9e4128;         
+  --risk-high-bg: #f3f5f9;
+  --risk-high-border: #db856e;
 
-  --risk-medium-text: #b45309;       /* Amber 700 */
-  --risk-medium-bg: #fffbeb;
-  --risk-medium-border: #fde68a;
+  --risk-medium-text: #536ea9;       
+  --risk-medium-bg: #fafbfc;
+  --risk-medium-border: #e2e6f1;
 
-  --risk-low-text: #047857;          /* Emerald 700 */
-  --risk-low-bg: #ecfdf5;
-  --risk-low-border: #a7f3d0;
+  --risk-low-text: #4466b7;          
+  --risk-low-bg: #f8f9fc;
+  --risk-low-border: #dde3f2;
 
-  --risk-unassessed-text: #475569;
-  --risk-unassessed-bg: #f1f5f9;
-  --risk-unassessed-border: #cbd5e1;
+  --risk-unassessed-text: #365292;
+  --risk-unassessed-bg: #f3f5f9;
+  --risk-unassessed-border: #ced4e3;
 
-  --risk-insufficient-text: #92400e;
-  --risk-insufficient-bg: #fffbeb;
-  --risk-insufficient-border: #f59e0b;
+  --risk-insufficient-text: #425886;
+  --risk-insufficient-bg: #fafbfc;
+  --risk-insufficient-border: #a2b1d1;
 
   /* Semantic - Evidence Stances (Supports, Contradicts, Context, Unknown) */
-  --stance-supports-text: #047857;
-  --stance-supports-bg: #ecfdf5;
-  --stance-supports-border: #a7f3d0;
+  --stance-supports-text: #4466b7;
+  --stance-supports-bg: #f8f9fc;
+  --stance-supports-border: #dde3f2;
 
-  --stance-contradicts-text: #b91c1c;
-  --stance-contradicts-bg: #fef2f2;
-  --stance-contradicts-border: #fca5a5;
+  --stance-contradicts-text: #9e4128;
+  --stance-contradicts-bg: #f3f5f9;
+  --stance-contradicts-border: #e7afa0;
 
-  --stance-context-text: #0369a1;    /* Sky 700 - clearly distinct from support */
-  --stance-context-bg: #f0f9ff;
-  --stance-context-border: #bae6fd;
+  --stance-context-text: #4061ae;    
+  --stance-context-bg: #f6f8fb;
+  --stance-context-border: #d8e0f1;
 
-  --stance-unknown-text: #475569;    /* Slate 600 - neutral, 6.92:1 on --stance-unknown-bg */
-  --stance-unknown-bg: #f1f5f9;
-  --stance-unknown-border: #cbd5e1;
+  --stance-unknown-text: #365292;    
+  --stance-unknown-bg: #f3f5f9;
+  --stance-unknown-border: #ced4e3;
 
   /* Ranking / Relevance (Distinct from Verification) */
-  --rank-text: #5c4310;              /* Dark Blue */
-  --rank-bg: #f7eed8;
-  --rank-border: #dcc58f;
-  --rank-gauge-fill: #b8892e;
+  --rank-text: #26365f;
+  --rank-bg: #dfe7f6;
+  --rank-border: #9db0d8;
+  --rank-gauge-fill: #4a63a3;
 
   /* System Status & Operational Indicators */
-  --status-healthy: #10b981;
-  --status-degraded: #f59e0b;
-  --status-offline: #ef4444;
-  --status-unknown: #94a3b8;
+  --status-healthy: #4a63a3;
+  --status-degraded: #9db0d8;
+  --status-offline: #b94c32;
+  --status-unknown: #c3d1ec;
 
   /* Focus & Interactive States */
-  --focus-ring-color: #84600f;
-  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
-  --focus-ring-inset: inset 0 0 0 2px #2563eb;
+  --focus-ring-color: #17203a;
+  --focus-ring: 0 0 0 3px rgba(23, 32, 58, 0.35);
+  --focus-ring-inset: inset 0 0 0 2px #17203a;
 
   /* Layout Constants */
-  --sidebar-width: 260px;
-  --topbar-height: 64px;
+  --sidebar-width: 232px;
+  --topbar-height: 56px;
   --max-content-width: 1400px;
+
+  
+  --v-fix: #26365f;      --v-fix-ink: #ffffff;
+  --v-caution: #9db0d8;  --v-caution-ink: #17203a;
+  --v-safe: #dfe7f6;     --v-safe-ink: #17203a;
+  --v-none: #ffffff;     --v-none-ink: #57617c;
+  --d-fix: #26365f; --d-caution: #7f96c8; --d-safe: #c3d1ec; --d-none: #eceff6;
+  --danger: #b94c32;
+  --removed-bg: #f8e5df; --removed-ink: #8a3520;
+  --added-bg: #dfe7f6;   --added-ink: #26365f;
+  --ink: #17203a;
+  --accent: #26365f;
+  --bevel: none; --press: none;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --spring: cubic-bezier(.22, 1, .36, 1);
 }

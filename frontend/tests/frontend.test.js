@@ -1252,7 +1252,7 @@ test('Blank Search view does not issue requests and renders guidance empty state
 
   // No backend search request issued for blank query
   assert.strictEqual(searchCalled, false);
-  assert.ok(container.innerHTML.includes('Start with an Engineering Query'));
+  assert.ok(container.innerHTML.includes('What are you looking for?'));
 
   fetchMock = null;
 });
@@ -3940,7 +3940,7 @@ test('Phase 11: Project Index View renders single GET /projects request, reads p
     const html = container.innerHTML;
 
     // Audited privacy copy reflecting local text/embedding persistence
-    assert.ok(html.includes('Local Workspace Processing'));
+    assert.ok(html.includes('What HERMES reads'));
     assert.ok(html.includes('supported local source files, configurations, manifests, and documentation'));
     assert.ok(html.includes('extracted text, relative paths, content hashes, derived technology profiles, and local embeddings'));
     assert.ok(html.includes('Sensitive filename patterns'));

@@ -9,7 +9,7 @@ import { getApiBaseUrl } from './api/client.js';
 import { router } from './state/router.js';
 import { operationManager } from './state/operation-manager.js';
 import { store } from './state/store.js';
-import { renderShell, renderSubnav, menuFor, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
+import { renderShell, renderSubnav, renderNavProjects, menuFor, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
 import { mountErrorBoundary } from './components/error-boundary.js';
 import { requestManager } from './state/request-manager.js';
 import {
@@ -89,8 +89,21 @@ export function initApp() {
   // Initialize router
   router.init();
 
+  loadNavProjects();
+  setInterval(loadNavProjects, 60000);
+
   // Setup global shortcuts (e.g. Cmd+K / Ctrl+K for search)
   setupKeyboardShortcuts();
+}
+
+/** Your projects and today's verdicts in the sidebar (quietly skipped while HERMES is not running). */
+let navSeen = '';
+async function loadNavProjects() {
+  try {
+    const html = renderNavProjects(await api.getHistory(1));
+    const box = document.getElementById('nav-projects');
+    if (box && html !== navSeen) { navSeen = html; box.innerHTML = html; }
+  } catch { /* keep what is there */ }
 }
 
 /**
@@ -278,7 +291,7 @@ function updateShellState(state) {
   const crumb = document.querySelector('.breadcrumb-current');
   if (crumb) {
     const nav = NAV_ITEMS.find((n) => n.id === state.view) || V2_NAV_ITEMS.find((n) => n.id === state.view);
-    crumb.textContent = nav ? nav.label : (state.view === 'story' ? 'Story Dossier' : crumb.textContent);
+    crumb.textContent = nav ? nav.label : (state.view === 'story' ? 'Story' : crumb.textContent);
   }
 
   // Update connection status indicators
@@ -290,8 +303,8 @@ function updateShellState(state) {
   const connectionLabel = document.querySelector('.connection-indicator span:last-child');
   if (connectionLabel) {
     connectionLabel.textContent = state.connectionStatus === 'healthy'
-      ? 'Local API · Online'
-      : (state.connectionStatus === 'degraded' ? 'Local API · Degraded' : (state.connectionStatus === 'offline' ? 'Local API · Offline' : 'Connecting…'));
+      ? 'Connected'
+      : (state.connectionStatus === 'degraded' ? 'Partly working' : (state.connectionStatus === 'offline' ? 'Not running' : 'Connecting…'));
   }
 }
 

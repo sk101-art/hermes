@@ -64,7 +64,7 @@ export function renderOfflineState(apiUrl = 'http://127.0.0.1:8765', errorDetail
       HERMES could not establish a connection to <code>${escapeHtml(apiUrl)}</code>. 
       Start the FastAPI backend server to load live intelligence.
     </p>
-    ${errorDetail ? `<p class="state-description" style="font-size:12px;color:#dc2626;background:#fee2e2;padding:6px 12px;border-radius:6px;">${escapeHtml(errorDetail)}</p>` : ''}
+    ${errorDetail ? `<p class="state-description" style="font-size:12px;color:#be4f30;background:#f7e5df;padding:6px 12px;border-radius:6px;">${escapeHtml(errorDetail)}</p>` : ''}
     <div class="state-actions error-boundary-actions">
       <button class="btn btn-secondary btn-sm btn-retry-view" id="retry-btn" data-testid="btn-retry-view">
         ${getIcon('refresh')} Retry Connection

@@ -56,9 +56,18 @@ def clean_env(home: Path, offline: bool) -> Dict[str, str]:
 
 
 def copy_project(src: Path, dst: Path) -> None:
-    def ignore(_d: str, names: List[str]) -> List[str]:
-        return [n for n in names if n in SKIP or n == "llm.env" or n.startswith(".env")]
-    shutil.copytree(src, dst, ignore=ignore, symlinks=False)
+    def ignore(d: str, names: List[str]) -> List[str]:
+        # Hidden folders (.agents, .claude, .idea...) are tool files, not the app; they also often hold broken links.
+        return [n for n in names if n in SKIP or n == "llm.env" or n.startswith(".env")
+                or (n.startswith(".") and (Path(d) / n).is_dir())]
+
+    try:
+        shutil.copytree(src, dst, ignore=ignore, symlinks=False, ignore_dangling_symlinks=True)
+    except shutil.Error:
+        # One unreadable file (a link Windows cannot follow, a locked log) must not stop the test; the
+        # rest was copied. If something that matters is missing, the "before" run shows it.
+        if not dst.is_dir() or not any(dst.iterdir()):
+            raise
 
 
 def tree_hash(root: Path) -> str:
@@ -141,10 +150,14 @@ def parse_tests(out: str) -> Dict[str, Any]:
 
 def verdict(before: Dict[str, Any], after: Dict[str, Any]) -> Tuple[str, str]:
     """Rule-based verdict word + one plain sentence explaining it."""
+    if after.get("install_rc", 0) != 0 and before.get("install_rc", 0) != 0:
+        return "Review needed", "The project could not be installed in a clean copy even before the update, so the fix could not be tested."
     if after.get("install_rc", 0) != 0:
         return "Review needed", "The upgraded version could not be installed in a clean copy, so HERMES could not test it."
     if after.get("timed_out") or before.get("timed_out"):
         return "Review needed", f"The tests took longer than {TIMEOUT_S // 60} minutes, so HERMES stopped them."
+    if after.get("build_rc", 0) != 0 and before.get("build_rc", 0) != 0:
+        return "Review needed", "The project did not build before the update either, so the fix could not be judged."
     if after.get("build_rc", 0) != 0:
         return "Breaks tests", "The project no longer builds after the upgrade."
     bt, at = before.get("tests") or {}, after.get("tests") or {}
@@ -220,7 +233,10 @@ def prove_fix(project_root: str | Path, card: Dict[str, Any], run: Runner = defa
         work, home = tmp / "project", tmp / "home"
         home.mkdir()
         progress("Copying your project to a private folder")
-        copy_project(src, work)
+        try:
+            copy_project(src, work)
+        except (OSError, shutil.Error):
+            return {"ok": False, "verdict": "Review needed", "reason": "HERMES could not copy the project to test it."}
         facts = card.get("facts") or {}
         plan = plan_commands(work, facts.get("ecosystem", ""), patch.get("file", ""))
         cwd = plan["cwd"]
@@ -244,6 +260,7 @@ def prove_fix(project_root: str | Path, card: Dict[str, Any], run: Runner = defa
             "tests_before": {"passed": bt.get("passed"), "failed": bt.get("failed")},
             "tests_after": {"passed": at.get("passed"), "failed": at.get("failed")},
             "newly_failing": sorted(set(at.get("failed_names") or []) - set(bt.get("failed_names") or [])),
+            "build_before": "passed" if before.get("build_rc", 0) == 0 else "failed",
             "build_after": "passed" if after.get("build_rc", 0) == 0 else "failed",
             "install_after": "passed" if after.get("install_rc", 0) == 0 else "failed",
             "log_tail": (after.get("test_log") or after.get("build_log") or after.get("install_log") or "")[-3000:],

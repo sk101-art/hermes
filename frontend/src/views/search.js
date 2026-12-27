@@ -45,9 +45,9 @@ export async function renderSearchView(container, store, routeParams = {}) {
   let initialHtml = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Corpus Discovery</span>
-        <h1>Search with Epistemic Context</h1>
-        <p class="lead">Search score reflects query relevance and context ranking, not truth validity. Verification, maturity, and risk remain explicit.</p>
+        <span class="eyebrow">Tech news</span>
+        <h1>Search every story</h1>
+        <p class="lead">Results are ordered by how well they fit your words. That is not a sign of truth, so each one also shows how well it is backed up.</p>
       </div>
       <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
         <div id="search-refresh-container"></div>
@@ -165,8 +165,8 @@ export async function renderSearchView(container, store, routeParams = {}) {
     <!-- Results Area -->
     <div id="search-results-area" class="search-results-region">
       ${!isSearched ? renderEmptyState(
-        'Start with an Engineering Query',
-        'Enter technical terms, repository names, hardware architectures, or mathematical concepts above to explore verified intelligence.'
+        'What are you looking for?',
+        'Type a tool, a package, a paper or an idea above.'
       ) : renderLoadingState('Executing hybrid search retrieval across intelligence corpus…')}
     </div>
   `;

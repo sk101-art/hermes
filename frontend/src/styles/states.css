@@ -82,38 +82,38 @@
 
 /* 3. Offline State (Distinguishes network loss from backend health) */
 .state-offline {
-  border-color: #fecaca;
-  background-color: #fffafb;
+  border-color: #f1cfc6;
+  background-color: #fafbfd;
 }
 
 .state-offline .state-icon-wrapper {
-  background-color: #fee2e2;
-  border-color: #fca5a5;
-  color: #dc2626;
+  background-color: #f7e5df;
+  border-color: #e7afa0;
+  color: #be4f30;
 }
 
 /* 4. Degraded / Backend Unhealthy State */
 .state-degraded {
-  border-color: #fde68a;
-  background-color: #fffdf5;
+  border-color: #e2e6f1;
+  background-color: #fdfdfe;
 }
 
 .state-degraded .state-icon-wrapper {
-  background-color: #fef3c7;
-  border-color: #fcd34d;
-  color: #b45309;
+  background-color: #f0f3f8;
+  border-color: #d0d7e8;
+  color: #536ea9;
 }
 
 /* 5. API Error State */
 .state-error {
-  border-color: #fecaca;
-  background-color: #fffafb;
+  border-color: #f1cfc6;
+  background-color: #fafbfd;
 }
 
 .state-error .state-icon-wrapper {
-  background-color: #fee2e2;
-  border-color: #fca5a5;
-  color: #dc2626;
+  background-color: #f7e5df;
+  border-color: #e7afa0;
+  color: #be4f30;
 }
 
 /* Top Banner Notification (Offline / Degraded Alerts) */
@@ -128,13 +128,13 @@
 }
 
 .global-banner-offline {
-  background-color: #fee2e2;
-  color: #991b1b;
-  border-color: #fca5a5;
+  background-color: #f7e5df;
+  color: #833621;
+  border-color: #e7afa0;
 }
 
 .global-banner-degraded {
-  background-color: #fef3c7;
-  color: #92400e;
-  border-color: #fde68a;
+  background-color: #f0f3f8;
+  color: #425886;
+  border-color: #e2e6f1;
 }

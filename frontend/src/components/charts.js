@@ -20,10 +20,13 @@ function prefersReducedMotion() {
 export function chartBlock(spec, { height = 340 } = {}) {
   if (!spec) return '';
   const rows = ensureArray(spec.table);
+  if (!rows.length && !spec.nodes) {  // an empty drawing says less than the sentence that goes with it
+    return `<p class="v2-chart-none"><b>${escapeHtml(spec.title)}.</b> ${escapeHtml(spec.summary)}</p>`;
+  }
   const cols = rows.length ? Object.keys(rows[0]) : [];
   const table = rows.length
     ? `<details class="v2-table-fallback"><summary>Show as table</summary>
-        <div class="v2-table-wrap"><table><thead><tr>${cols.map((c) => `<th scope="col">${escapeHtml(c.replace(/_/g, ' '))}</th>`).join('')}</tr></thead>
+        <div class="v2-table-wrap" tabindex="0" role="region" aria-label="Table"><table><thead><tr>${cols.map((c) => `<th scope="col">${escapeHtml(c.replace(/_/g, ' '))}</th>`).join('')}</tr></thead>
         <tbody>${rows.slice(0, 200).map((r) => `<tr>${cols.map((c) => `<td>${escapeHtml(formatCell(r[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       </details>`
     : '';
@@ -51,8 +54,12 @@ function ganttRenderItem(params, apiFns) {
     style: apiFns.style() };
 }
 
+/** Charts are stored when a project is scanned; ones saved before the new palette are recoloured here. */
+const RECOLOUR = { '#cdbb94': '#c3cfe6', '#e8c66a': '#9db0d8', '#d6c79c': '#c3d1ec', '#b91c1c': '#b94c32', '#b45309': '#26365f', '#a8a29e': '#8a94ac',
+  '#84600f': '#4a63a3', '#5b4c39': '#57617c', '#3e3427': '#36405c', '#221c14': '#17203a', '#047857': '#c3d1ec', '#cbd5e1': '#dbe1ee' };
+
 export function prepareOption(option) {
-  const opt = JSON.parse(JSON.stringify(option || {}));
+  const opt = JSON.parse(JSON.stringify(option || {}).replace(/#[0-9a-f]{6}/gi, (h) => RECOLOUR[h.toLowerCase()] || h));
   ensureArray(opt.series).forEach((s) => {
     if (s && s.renderItem === '__gantt__') s.renderItem = ganttRenderItem;
   });

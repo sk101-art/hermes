@@ -44,6 +44,7 @@ start "HERMES Daemon" cmd /k ""%PY%" -m app.runtime.runner"
 
 echo  [3/4] Starting HERMES Frontend Dev Server (port 5173)...
 pushd frontend
+if not exist "node_modules\@fontsource-variable\geist" call npm install
 start "HERMES Frontend" cmd /k "npm run dev"
 popd
 

@@ -236,7 +236,7 @@
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
-  background-color: #f5f3ff; /* Violet 50 */
-  color: #6d28d9;            /* Violet 700 */
-  border: 1px solid #ddd6fe; /* Violet 200 */
+  background-color: #f2f4f9; /* Violet 50 */
+  color: #395699;            /* Violet 700 */
+  border: 1px solid #d3dbef; /* Violet 200 */
 }

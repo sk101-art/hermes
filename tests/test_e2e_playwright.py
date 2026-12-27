@@ -548,11 +548,11 @@ def test_playwright_axe_all_eight_routes(test_servers):
         routes = [
             ("today", f"{BASE_URL}/#/today", "What Matters Today"),
             ("briefing", f"{BASE_URL}/#/briefing", "Morning Briefing"),
-            ("search", f"{BASE_URL}/#/search?q=inference&mode=lexical", "Search with Epistemic Context"),
+            ("search", f"{BASE_URL}/#/search?q=inference&mode=lexical", "Search every story"),
             ("projects", f"{BASE_URL}/#/projects", "My Projects"),
-            ("saved", f"{BASE_URL}/#/saved", "Saved Intelligence"),
-            ("changes", f"{BASE_URL}/#/changes", "What Moved"),
-            ("runtime", f"{BASE_URL}/#/runtime", "Runtime & Source Health"),
+            ("saved", f"{BASE_URL}/#/saved", "Saved stories"),
+            ("changes", f"{BASE_URL}/#/changes", "What changed"),
+            ("runtime", f"{BASE_URL}/#/runtime", "Is HERMES running?"),
             ("story", f"{BASE_URL}/#/story/{story_id}", "Test Paper: LLM Inference Optimization with CUDA"),
         ]
 
@@ -1396,7 +1396,7 @@ def test_playwright_phase16_error_boundary_scenarios(test_servers):
 
         runtime_heading = page.get_by_role(
             "heading",
-            name="Runtime & Source Health",
+            name="Is HERMES running?",
             exact=True,
         )
         expect(runtime_heading).to_be_visible(timeout=10_000)
@@ -1602,11 +1602,11 @@ def test_playwright_phase16_transition_and_dom_stability(test_servers):
         routes = [
             ("#/today", "What Matters Today"),
             ("#/briefing", "Morning Briefing"),
-            ("#/search?q=inference&mode=lexical", "Search with Epistemic Context"),
+            ("#/search?q=inference&mode=lexical", "Search every story"),
             ("#/projects", "My Projects"),
-            ("#/saved", "Saved Intelligence"),
-            ("#/changes", "What Moved"),
-            ("#/runtime", "Runtime & Source Health"),
+            ("#/saved", "Saved stories"),
+            ("#/changes", "What changed"),
+            ("#/runtime", "Is HERMES running?"),
         ]
 
         # Load once before measuring.
@@ -1711,7 +1711,7 @@ def test_playwright_phase17_persistence_proof_and_server_restart(test_servers):
         page2 = context2.new_page()
         page2.goto(f"{BASE_URL}/#/saved", wait_until="networkidle")
 
-        expect(page2.get_by_role("heading", name="Saved Intelligence", exact=True)).to_be_visible(timeout=10_000)
+        expect(page2.get_by_role("heading", name="Saved stories", exact=True)).to_be_visible(timeout=10_000)
 
         # Verify saved items are rendered from backend
         saved_cards = page2.locator(".saved-card, .story-card, [data-testid='saved-item']")
@@ -1725,7 +1725,7 @@ def test_playwright_phase17_persistence_proof_and_server_restart(test_servers):
 
         # Reload and verify
         page2.reload(wait_until="networkidle")
-        expect(page2.get_by_role("heading", name="Saved Intelligence", exact=True)).to_be_visible(timeout=10_000)
+        expect(page2.get_by_role("heading", name="Saved stories", exact=True)).to_be_visible(timeout=10_000)
 
         context2.close()
         browser.close()
@@ -1749,11 +1749,11 @@ def test_playwright_phase17_console_error_and_route_topology_gate(test_servers):
         routes = [
             ("#/today", "What Matters Today"),
             ("#/briefing", "Morning Briefing"),
-            ("#/search?q=inference&mode=lexical", "Search with Epistemic Context"),
+            ("#/search?q=inference&mode=lexical", "Search every story"),
             ("#/projects", "My Projects"),
-            ("#/saved", "Saved Intelligence"),
-            ("#/changes", "What Moved"),
-            ("#/runtime", "Runtime & Source Health"),
+            ("#/saved", "Saved stories"),
+            ("#/changes", "What changed"),
+            ("#/runtime", "Is HERMES running?"),
             ("#/non-existent-route-xyz", None),
         ]
 

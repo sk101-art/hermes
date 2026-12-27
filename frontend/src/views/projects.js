@@ -420,7 +420,7 @@ async function renderFolderAccessSection(container, store) {
               ${a.state === 'active' ? `
                 <button type="button" class="btn btn-xs btn-outline btn-folder-open" data-project-id="${escapeHtml(a.project_id || '')}">Open</button>
                 <button type="button" class="btn btn-xs btn-outline btn-folder-replace" data-project-id="${escapeHtml(a.project_id || '')}">Replace…</button>
-                <button type="button" class="btn btn-xs btn-outline btn-folder-revoke" data-project-id="${escapeHtml(a.project_id || '')}" style="color:#b91c1c;">Revoke</button>
+                <button type="button" class="btn btn-xs btn-outline btn-folder-revoke" data-project-id="${escapeHtml(a.project_id || '')}" style="color:#9e4128;">Revoke</button>
               ` : ''}
             </div>
           </div>
@@ -487,9 +487,9 @@ async function renderProjectIndexView(container, store) {
   container.innerHTML = `
     <div class="page-header-container">
       <div>
-        <span class="eyebrow">Context Intelligence</span>
+        <span class="eyebrow">Projects</span>
         <h1>My Projects</h1>
-        <p class="lead">HERMES processes local repository source code, configuration, manifests, and documentation to build technology profiles and relevant engineering context.</p>
+        <p class="lead">Add the folders you work in. HERMES reads them to learn which packages and tools you use.</p>
       </div>
       <div class="page-header-meta" style="display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2);">
         <div id="projects-refresh-container"></div>
@@ -533,7 +533,7 @@ async function renderProjectIndexView(container, store) {
     let html = `
       <div class="privacy-notice" role="note" aria-label="Privacy disclosure" style="margin-bottom:var(--space-5);padding:var(--space-3) var(--space-4);background:var(--bg-panel-subtle);border:1px solid var(--border-subtle);border-radius:var(--radius-md);">
         <p class="text-xs text-muted" style="margin:0;line-height:1.5;">
-          <strong>Local Workspace Processing:</strong> HERMES processes supported local source files, configurations, manifests, and documentation, storing extracted text, relative paths, content hashes, derived technology profiles, and local embeddings in your local SQLite database. Sensitive filename patterns (such as <code>.env*</code> and keys) and detected binaries are skipped.
+          <strong>What HERMES reads:</strong> HERMES processes supported local source files, configurations, manifests, and documentation, storing extracted text, relative paths, content hashes, derived technology profiles, and local embeddings in your local SQLite database. Sensitive filename patterns (such as <code>.env*</code> and keys) and detected binaries are skipped.
         </p>
       </div>
 
@@ -556,7 +556,7 @@ async function renderProjectIndexView(container, store) {
             <label for="proj-desc" style="display:block;font-size:var(--text-sm);font-weight:bold;margin-bottom:var(--space-1);">Description</label>
             <textarea id="proj-desc" placeholder="e.g. Node/Express backend service" class="form-input" style="width:100%;padding:var(--space-2);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);min-height:60px;"></textarea>
           </div>
-          <div id="add-project-error" class="text-sm text-danger" style="display:none;color:var(--danger-color, #dc2626);margin-bottom:var(--space-2);"></div>
+          <div id="add-project-error" class="text-sm text-danger" style="display:none;color:var(--danger-color, #be4f30);margin-bottom:var(--space-2);"></div>
           <div>
             <button type="submit" id="proj-submit" class="btn btn-sm btn-primary" disabled>Add & Index Project</button>
           </div>
@@ -566,8 +566,8 @@ async function renderProjectIndexView(container, store) {
 
     if (!activeProjects.length) {
       html += renderEmptyState(
-        'No Projects Configured',
-        'HERMES has not indexed any local repository profiles yet. Add project definitions in your workspace to enable automatic relevance matching.'
+        'No projects yet',
+        'Add a project folder above. HERMES reads it and tells you if it is safe to deploy.'
       );
     } else {
       html += `
@@ -644,7 +644,7 @@ async function renderProjectIndexView(container, store) {
                   </p>
 
                   <div class="project-card-footer" style="margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-2);">
-                    <button type="button" class="btn btn-xs btn-outline btn-restore-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--success-color, #16a34a);">
+                    <button type="button" class="btn btn-xs btn-outline btn-restore-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--success-color, #728dcb);">
                       Restore
                     </button>
                     <span class="mono text-xs text-faint">${p.last_indexed_at ? `Indexed · ${formatDate(p.last_indexed_at)}` : 'Never'}</span>
@@ -663,7 +663,7 @@ async function renderProjectIndexView(container, store) {
       <section class="folder-access-section" style="margin-top:var(--space-8);padding-top:var(--space-6);border-top:1px solid var(--border-subtle);">
         <h2 style="font-size:var(--text-lg);margin-bottom:var(--space-2);">Project Folder Access</h2>
         <p class="text-sm text-muted" style="margin-bottom:var(--space-4);">
-          Folders you have explicitly approved for indexing. Revoking access stops future scans but preserves all stored intelligence.
+          Folders you allowed HERMES to read. If you remove one, HERMES stops reading it and keeps what it already found.
         </p>
         <div id="folder-access-content">${renderLoadingState('Loading approved folders…')}</div>
       </section>
@@ -932,11 +932,11 @@ async function renderProjectDetailView(container, store, projectId) {
             <button type="button" class="btn btn-sm btn-outline btn-scan-project" data-project-id="${escapeHtml(canonicalId)}">
               Rescan Project
             </button>
-            <button type="button" class="btn btn-sm btn-ghost btn-archive-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--danger-color, #dc2626);">
+            <button type="button" class="btn btn-sm btn-ghost btn-archive-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--danger-color, #be4f30);">
               Archive Project
             </button>
           ` : `
-            <button type="button" class="btn btn-sm btn-ghost btn-restore-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--success-color, #16a34a);">
+            <button type="button" class="btn btn-sm btn-ghost btn-restore-project" data-project-id="${escapeHtml(canonicalId)}" style="color:var(--success-color, #728dcb);">
               Restore Project
             </button>
           `}

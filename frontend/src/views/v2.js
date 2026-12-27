@@ -10,6 +10,10 @@ import { renderLoadingState, renderErrorState, renderOfflineState } from '../com
 import { escapeHtml, ensureArray } from '../utils/adapters.js';
 import { chartBlock, mountCharts } from '../components/charts.js';
 import { renderTopology } from '../components/topology.js';
+import {
+  todayHeadline, renderWall, renderFixList, renderHistory, renderChanges, renderHero, renderPath, renderFixRow, renderFixLive,
+  leadCard, answerWord, renderProofPanel, verdictKey, PROJECT_TABS,
+} from './screens.js';
 import { rateAgentSpeed, rateLlmLoad, rateDependencyHealth, ratingChip } from '../utils/ratings.js';
 
 export const SEVERITY_WORDS = Object.freeze({ critical: 'Critical', high: 'High', plan: 'Plan', fyi: 'FYI' });
@@ -32,6 +36,11 @@ function hostOf(url) {
 
 /** Pure: "How HERMES checked this" - the proof trail, built only from the card's own fields. */
 export function renderProofTrail(c) {
+  return `<details class="v2-proof"><summary>How HERMES checked this</summary><ol>${proofSteps(c).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>`;
+}
+
+/** Pure: each thing HERMES really did to check a finding, one sentence per step. */
+export function proofSteps(c) {
   const f = c.facts || {};
   const steps = [];
   const pk = ensureArray(f.packages);
@@ -53,7 +62,7 @@ export function renderProofTrail(c) {
   if (f.exploitation) steps.push(`Checked the US government list of flaws being exploited (CISA KEV) and the EPSS likelihood score: ${f.exploitation}.`);
   if (f.impact_summary) steps.push(`Read the release notes up to the safe version: ${f.impact_summary}.`);
   steps.push('A separate checker (the Critic) confirmed every number and claim shown here comes from those records.');
-  return `<details class="v2-proof"><summary>How HERMES checked this</summary><ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>`;
+  return steps;
 }
 
 const VERDICT_TONE = { 'Safe to merge': 'good', 'Review needed': 'fair', 'Breaks tests': 'poor' };
@@ -143,31 +152,12 @@ export function renderRunStrip(run) {
   return `<section class="v2-runstrip" aria-label="Last run">
     <span><b>Last run</b> ${escapeHtml(when)}${secs !== null ? ` · ${secs} s` : ''}</span>
     <span><b>Projects</b> ${ensureArray(run.projects).length}</span>
-    <span><b>Wording</b> ${providers.length ? escapeHtml(providers.join(', ')) : 'deterministic (no keys)'}${llm.calls ? ` · ${llm.calls} LLM calls today` : ''}</span>
+    <span><b>Wording</b> ${providers.length ? escapeHtml(providers.join(', ')) : 'fixed rules (no AI keys)'}${llm.calls ? ` · ${llm.calls} AI calls today` : ''}</span>
     ${unchecked.length
       ? `<details class="v2-unchecked"><summary>${unchecked.length} source${unchecked.length === 1 ? '' : 's'} could not be checked</summary><ul>${unchecked.slice(0, 30).map((u) => `<li>${escapeHtml(u)}</li>`).join('')}</ul></details>`
       : '<span class="v2-ok">All sources checked</span>'}
-    <a href="#/agents">Agent trace</a>
+    <a href="#/agents">What HERMES did</a>
   </section>`;
-}
-
-/** Pure: whole brief body. */
-export function renderBriefBody(b) {
-  if (!b || b.empty) {
-    return `<div class="v2-empty"><h2>No brief yet</h2><p>${escapeHtml((b && b.reason) || 'HERMES has not scanned your projects yet.')}</p>
-      <p>Add projects under <a href="#/projects">My Projects</a>, then press <b>Sync</b>.</p></div>`;
-  }
-  const doToday = ensureArray(b.do_today);
-  const worth = ensureArray(b.worth_knowing);
-  return `<p class="v2-greeting">${escapeHtml(b.greeting || '')}</p>
-    <section aria-labelledby="v2-do-h"><h2 id="v2-do-h" class="v2-section-title">Do today</h2>
-      ${doToday.length ? `<div class="v2-card-list">${doToday.map((c, i) => renderContractCard(c, { index: i })).join('')}</div>`
-        : '<p class="v2-muted">Nothing urgent. Your shipped code has no critical or high findings right now.</p>'}
-    </section>
-    <section aria-labelledby="v2-worth-h"><details class="v2-worth"${doToday.length ? '' : ' open'}><summary><h2 id="v2-worth-h" class="v2-section-title">Worth knowing <span class="v2-count">${worth.length}</span></h2></summary>
-      <div class="v2-card-list is-compact">${worth.map((c, i) => renderContractCard(c, { compact: true, index: i })).join('')}</div></details>
-    </section>
-    ${renderRunStrip(b.run)}`;
 }
 
 function bindCardActions(root, onChange) {
@@ -257,10 +247,14 @@ function mountSync(btn, onDone) {
   return () => { stopped = true; if (timer) clearTimeout(timer); };
 }
 
+function syncBar(withSync = true) {
+  return `<div class="v2-header-meta"><span class="v2-live" aria-live="polite"><i></i>Always up to date</span>${withSync ? '<button class="btn btn-secondary v2-sync" type="button" title="Check everything again now (normally not needed)">Check now</button>' : ''}</div>`;
+}
+
 function header(eyebrow, title, lead, withSync = true) {
   return `<div class="page-header-container v2-header">
       <div><span class="eyebrow">${escapeHtml(eyebrow)}</span><h1>${escapeHtml(title)}</h1><p class="lead">${escapeHtml(lead)}</p></div>
-      <div class="page-header-meta v2-header-meta"><span class="v2-live" aria-live="polite"><i></i>Auto-sync</span>${withSync ? '<button class="btn btn-secondary v2-sync" type="button" title="Run every agent now (normally not needed)">Sync now</button>' : ''}</div>
+      ${syncBar(withSync)}
     </div>`;
 }
 
@@ -274,6 +268,7 @@ export function renderLiveChip(st) {
   return `<i class="is-${escapeHtml(b.tone || 'good')}"></i>Auto-sync · ${pending ? `${pending} change${pending === 1 ? '' : 's'} settling` : `${escapeHtml(b.word || 'Fresh')}${age ? ` · ${age}` : ''}`}`;
 }
 
+const tabless = (h) => String(h || '').replace(/&tab=[a-z]*/, '');
 let liveSource = null;
 /** Keep the page live: update the chip, and re-render when the Synchronizer changes something. */
 function goLive(container, rerender) {
@@ -282,7 +277,7 @@ function goLive(container, rerender) {
   let pendingRender = null;
   const startHash = typeof location !== 'undefined' ? location.hash : '';
   // A page may only redraw itself while it is still the page on screen (prevents one tab painting over another).
-  const stillHere = () => container.isConnected !== false && (typeof location === 'undefined' || location.hash === startHash);
+  const stillHere = () => container.isConnected !== false && (typeof location === 'undefined' || tabless(location.hash) === tabless(startHash));
   const refreshChip = async () => {
     if (!stillHere()) { stop(); return; }
     try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { /* offline: keep last */ }
@@ -298,7 +293,7 @@ function goLive(container, rerender) {
         let e = {};
         try { e = JSON.parse(ev.data); } catch { /* ignore */ }
         refreshChip();
-        if (['change_seen', 'early_cutoff'].includes(e.kind)) return;  // nothing visible changed
+        if (['change_seen', 'early_cutoff', 'proof'].includes(e.kind)) return;  // nothing visible changed
         clearTimeout(pendingRender);
         pendingRender = setTimeout(() => {
           if (!stillHere()) { stop(); return; }
@@ -325,26 +320,43 @@ function failState(err) {
   return renderErrorState('Could not load this page', err && err.message ? err.message : 'Something went wrong.', 'h2');
 }
 
+/** Pure: everything under the headline on Today. */
+export function renderTodayBody(brief, tiles, history) {
+  const open = [...ensureArray(brief && brief.do_today), ...ensureArray(brief && brief.worth_knowing)];
+  return `${renderWall(tiles)}
+    <div class="td-two"><section aria-labelledby="td-fix"><h2 id="td-fix" class="h-sec">Fixes waiting for you</h2>${renderFixList(open)}</section>
+    <section aria-labelledby="td-hist"><h2 id="td-hist" class="h-sec">Last three weeks</h2>${renderHistory(history)}</section></div>
+    ${renderRunStrip(brief && brief.run)}`;
+}
+
 export async function renderBriefView(container, store) {
-  container.innerHTML = `<div class="v2-view">${header('Across your projects', 'Today', 'At most three things worth doing today, each with how HERMES checked it.')}
-    <div id="v2-region">${renderLoadingState('Loading your brief…', 'h2')}</div></div>`;
+  container.innerHTML = `<div class="v2-view td"><div class="td-head"><h1>Today</h1>${syncBar()}</div>
+    <form class="td-ask" id="td-ask"><label for="td-q">Ask</label><input type="text" id="td-q" autocomplete="off" placeholder="What should I fix first?">
+      <button class="btn btn-primary" type="submit">Get the answer</button></form>
+    <div id="v2-region">${renderLoadingState('Checking your projects…', 'h2')}</div></div>`;
   const reload = () => renderBriefView(container, store);
   const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
   const stopLive = goLive(container, reload);
   container._viewCleanup = () => { stopSync(); stopLive(); };
+  container.querySelector('#td-ask').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const q = container.querySelector('#td-q').value.trim() || 'What should I fix first?';
+    location.hash = `#/ask?q=${encodeURIComponent(q)}`;
+  });
   try {
-    const b = await api.getBriefToday();
+    const [b, pr, hist] = await Promise.all([api.getBriefToday(), api.getV2Projects(), api.getHistory(21).catch(() => null)]);
     store.setConnection('healthy');
     const region = container.querySelector('#v2-region');
+    const tiles = ensureArray(pr.projects);
     if (b.empty) {
-      let registered = [];
-      try { registered = ensureArray((await api.getV2Projects()).projects); } catch { /* keep empty */ }
-      if (!registered.length) { mountWelcome(region, reload); return; }
-      mountWelcome(region, reload, registered[0].project);
+      container.querySelector('h1').textContent = tiles.length ? 'Reading your project.' : 'Add your first project.';
+      container.querySelector('#td-ask').hidden = true;
+      mountWelcome(region, reload, tiles.length ? tiles[0].project : null);
       return;
     }
-    region.innerHTML = renderBriefBody(b);
-    bindCardActions(region);
+    container.querySelector('h1').textContent = todayHeadline(tiles);
+    if (tiles[0]) container.querySelector('#td-q').placeholder = `Is ${tiles[0].project} safe to deploy?`;
+    region.innerHTML = `<div class="v2-view td">${renderTodayBody(b, tiles, hist)}</div>`;
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
   }
@@ -421,23 +433,6 @@ function mountWelcome(region, reload, existing = null) {
   if (existing) { show(2, { project: existing, events: ['Project found, reading it now'] }); follow(existing); } else show(1, {});
 }
 
-/** Pure: project tiles. */
-export function renderTiles(projects) {
-  const list = ensureArray(projects);
-  if (!list.length) return '<p class="v2-muted">No projects scanned yet. Press Sync.</p>';
-  return `<div class="v2-tiles">${list.map((t) => {
-    const summary = Array.isArray(t.summary) ? t.summary.map((s) => s.text).join(' ') : (t.summary || '');
-    const state = t.critical ? 'critical' : t.high ? 'high' : 'ok';
-    return `<a class="v2-tile v2-tile-${state}" href="#/health?project=${encodeURIComponent(t.project)}">
-      <span class="v2-tile-name">${escapeHtml(t.project)}</span>
-      ${t.deploy ? `<span class="v2-tile-deploy">${renderDeployBadge(t.deploy)}</span>` : ''}
-      <span class="v2-tile-counts">${t.deploy ? '' : ratingChip(projectGrade([t.critical ? 'critical' : '', t.high ? 'high' : '', t.cards ? 'plan' : 'ok']))} <b>${Number(t.critical) || 0}</b> fix now · <b>${Number(t.high) || 0}</b> fix soon · ${Number(t.cards) || 0} to review</span>
-      <span class="v2-tile-summary">${escapeHtml(summary.slice(0, 180))}</span>
-      ${t.last_scan ? `<span class="v2-tile-scan">scanned ${escapeHtml(new Date(t.last_scan).toLocaleDateString())}</span>` : ''}
-    </a>`;
-  }).join('')}</div>`;
-}
-
 /** Pure: dossier section, in the Interpreter's words (file paths only as evidence). */
 export function renderDossier(d) {
   const interp = d.interpretation || {};
@@ -473,7 +468,7 @@ export function renderMatches(matches, comparison, rejectedCount = 0) {
   const ms = ensureArray(matches);
   if (!ms.length) return `<p class="v2-muted">No close matches yet${rejectedCount ? ` (${rejectedCount} candidates were rejected as not relevant)` : ''}.</p>`;
   const cols = ensureArray(comparison && comparison.columns);
-  const matrix = cols.length ? `<div class="v2-table-wrap"><table class="v2-matrix"><caption>Feature comparison (terms found in each project's description)</caption>
+  const matrix = cols.length ? `<div class="v2-table-wrap" tabindex="0" role="region" aria-label="Table"><table class="v2-matrix"><caption>Feature comparison (terms found in each project's description)</caption>
       <thead><tr><th scope="col">Feature</th>${cols.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead>
       <tbody>${ensureArray(comparison.rows).map((r) => `<tr><th scope="row">${escapeHtml(r.feature)}</th>${cols.map((c) => `<td>${r[c] ? '<span class="v2-yes">yes</span>' : '<span class="v2-no">no</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
   const list = ms.map((m) => `<li class="v2-match"><a href="${escapeHtml(m.candidate.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.candidate.name)}</a>
@@ -484,46 +479,139 @@ export function renderMatches(matches, comparison, rejectedCount = 0) {
   return `${matrix}<ul class="v2-matches">${list}</ul>`;
 }
 
-async function renderProjectPage(container, name) {
-  const region = container.querySelector('#v2-region');
-  const p = await api.getV2Project(name);
+/** Pure: the Fixes tab. Each row opens the full record of that finding. */
+export function renderFixesTab(cards, deploy = null) {
+  const all = ensureArray(cards).filter((c) => c.kind !== 'match');
+  const lead = leadCard(all);
+  const live = all.filter((c) => c.exposure !== 'dev' && c !== lead);
+  const dev = all.filter((c) => c.exposure === 'dev');
+  const row = (c, i) => `<details class="pr"><summary><span class="fx${['critical', 'high'].includes(c.severity) && c.exposure !== 'dev' ? ' is-now' : ''}">${renderFixRow(c, { project: false })}</span></summary>${renderContractCard(c, { index: i })}</details>`;
+  if (!all.length && deploy && verdictKey(deploy.word) === 'none') {
+    return '<section><h2 class="h-sec">What to do</h2><p>HERMES looks for a package list such as package.json, requirements.txt, pyproject.toml or pom.xml. Add one, or point HERMES at the folder that has it, and the check runs by itself.</p><p><a href="#/projects">Change the project folder</a></p></section>';
+  }
+  if (!all.length) return '<p class="v2-muted">Nothing to fix. HERMES keeps watching and will tell you here.</p>';
+  return `${renderPath(lead)}
+    <div class="td-two"><section aria-labelledby="pj-next"><h2 id="pj-next" class="h-sec">${lead ? 'Next in line' : 'Nothing your app runs needs a fix'}</h2>
+      ${live.map(row).join('') || (lead ? '<p class="fx">Nothing else in what your app runs.</p>' : '')}
+      ${dev.length ? `<details class="pr"><summary><span class="fx"><span class="fx-b"><span class="fx-t">${dev.length} that only affect${dev.length === 1 ? 's' : ''} build and test tools</span><span class="fx-w">These never block a deploy.</span></span><span class="fx-s">Can wait</span></span></summary>${dev.map(row).join('')}</details>` : ''}</section>
+    ${lead ? `<section aria-labelledby="pj-how"><h2 id="pj-how" class="h-sec">How HERMES knows</h2>
+      <ol class="kn">${proofSteps(lead).map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol>
+      <details class="pr"><summary><span class="fx"><span class="fx-b"><span class="fx-t">See the full record and its sources</span></span></span></summary>${renderContractCard({ ...lead, patch: null })}</details></section>` : ''}</div>`;
+}
+
+/** The fix box: test, then create the branch. Every state on screen comes from the test run itself. */
+function bindFixBox(root, card, reload) {
+  const box = root.querySelector('.fixc');
+  if (!box || !card) return;
+  const live = box.querySelector('.fixc-live');
+  let job = null;
+  const draw = () => { if (live) live.innerHTML = renderFixLive(card, job); };
+  const follow = async () => {
+    while (job && job.state === 'running') {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      if (!box.isConnected) return;  // the page was redrawn: the new box picks the test up again (below)
+      const was = job.stage;
+      job = await api.getProof(card.id);
+      if (job.stage !== was || job.state !== 'running') draw();
+    }
+    if (job && job.result) card.proof = job.result;
+  };
+  // A test keeps running when the page is redrawn or reloaded, so pick it up where it is.
+  if (live) api.getProof(card.id).then((j) => { if (j && j.state === 'running' && !job) { job = j; draw(); follow().catch(() => {}); } }).catch(() => {});
+  const say = (t) => { const n = box.querySelector('.fixc-note'); if (n) n.textContent = t; };
+  box.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.getAttribute('data-act');
+    if (act === 'copy') {
+      try { await navigator.clipboard.writeText(commandOf(card.do_this)); say(`Copied: ${commandOf(card.do_this)}`); } catch { say(`Copy this: ${commandOf(card.do_this)}`); }
+    } else if (act === 'dismiss') {
+      try { await api.dismissCard(card.id); reload(); } catch (e) { say(`Could not dismiss it: ${e.message}`); }
+    } else if (act === 'branch') {
+      b.disabled = true; say('Creating a branch on your computer…');
+      try {
+        const res = await api.approveCard(card.id);
+        say(res && res.ok ? `${res.branch} is on your computer. Nothing was pushed.` : `Could not create the branch: ${(res && res.error) || 'unknown error'}`);
+        if (!(res && res.ok)) b.disabled = false;
+      } catch (e) { b.disabled = false; say(`Could not create the branch: ${e.message}`); }
+    } else if (act === 'test') {
+      job = { state: 'running', stage: 'Starting' }; draw();
+      try {
+        job = await api.proveFix(card.id); draw();
+        await follow();
+      } catch (e) {
+        job = { state: 'done', result: { verdict: 'Review needed', reason: `The test could not start: ${e.message}` } }; draw();
+      }
+    }
+  });
+}
+
+async function renderProjectPage(container, store, params) {
+  const name = params.project;
+  let tab = PROJECT_TABS.some((t) => t.key === params.tab) ? params.tab : 'fixes';
+  if (!container.querySelector('.pj')) container.innerHTML = `<div class="v2-view pj"><div class="pj-body"><h1 class="sr-only">${escapeHtml(name)}</h1>${renderLoadingState(`Opening ${name}…`, 'h2')}</div></div>`;
+  const reload = () => renderProjectPage(container, store, { project: name, tab });
+  const stopLive = goLive(container, reload);
+  container._viewCleanup = () => stopLive();
+  let p; let hist;
+  try {
+    [p, hist] = await Promise.all([api.getV2Project(name), api.getHistory(21).catch(() => null)]);
+  } catch (err) {
+    container.innerHTML = `<div class="v2-view"><h1>${escapeHtml(name)}</h1>${failState(err)}<p><a href="#/health">All projects</a></p></div>`;
+    return;
+  }
+  store.setConnection('healthy');
   const charts = Object.fromEntries(ensureArray(p.charts).map((c) => [c.id, c]));
   const deps = ensureArray(p.dossier.dependencies).map((d) => d.name);
-  const dep = p.deploy ? `<div class="v2-page-deploy">${renderDeployBadge(p.deploy)}</div>` : '';
   const pid = p.project_id;
-  region.innerHTML = `${dep}<p class="v2-crumbs"><a href="#/health">← All projects</a>${pid ? ` · <a href="#/projects/${encodeURIComponent(pid)}">Folder, scans and settings →</a>` : ''}</p>
-    <h2 class="v2-project-name">${escapeHtml(name)}</h2>
-    ${renderDossier(p.dossier)}
-    <section><h2 class="v2-section-title">Open findings</h2><div class="v2-card-list">${ensureArray(p.cards).map((c, i) => renderContractCard(c, { index: i, compact: c.severity === 'fyi' })).join('') || '<p class="v2-muted">No open findings.</p>'}</div></section>
-    <section class="v2-grid2">
-      ${chartBlock(charts[`${name}:deps`], { height: 420 })}
-      ${chartBlock(charts[`${name}:advisories`])}
-    </section>
-    ${chartBlock(charts[`${name}:freshness`], { height: 380 })}
-    <section class="v2-upgrade"><h2 class="v2-section-title">Upgrade simulator</h2>
-      <label for="v2-up-pkg">Dependency</label>
-      <select id="v2-up-pkg"><option value="">Choose a dependency…</option>${deps.map((d) => `<option>${escapeHtml(d)}</option>`).join('')}</select>
-      <div id="v2-up-out" aria-live="polite"></div></section>
-    <section><h2 class="v2-section-title">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>
-    ${pid ? '<section><h2 class="v2-section-title">News about the tools it uses</h2><div id="v2-news" aria-live="polite"><p class="v2-muted">Loading…</p></div></section>' : ''}`;
-  bindCardActions(region);
+  const sect = (key, html) => `<div class="pj-body" data-pane="${key}"${key === tab ? '' : ' hidden'}>${html}</div>`;
+  container.innerHTML = `<div class="v2-view pj${tab === 'fixes' ? '' : ' is-slim'}"><div id="pj-hero">${renderHero(p, name, tab)}</div>
+    ${sect('fixes', renderFixesTab(p.cards, p.deploy))}
+    ${sect('about', `${renderDossier(p.dossier)}
+      <section><h2 class="h-sec">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>
+      ${pid ? `<section><h2 class="h-sec">News about the tools it uses</h2><div id="v2-news" aria-live="polite"><p class="v2-muted">Loading…</p></div></section>
+      <p><a href="#/projects/${encodeURIComponent(pid)}">Folder, scans and settings</a></p>` : ''}`)}
+    ${sect('packages', `<section class="v2-upgrade"><h2 class="h-sec">What happens if I update a package?</h2>
+        <label for="v2-up-pkg">Package</label><select id="v2-up-pkg"><option value="">Choose one…</option>${deps.map((d) => `<option>${escapeHtml(d)}</option>`).join('')}</select>
+        <div id="v2-up-out" aria-live="polite"></div></section>
+      <section class="v2-grid2">${chartBlock(charts[`${name}:deps`], { height: 420 })}${chartBlock(charts[`${name}:advisories`])}</section>
+      ${chartBlock(charts[`${name}:freshness`], { height: 380 })}`)}
+    ${sect('history', `<section><h2 class="h-sec">Last three weeks</h2>${renderHistory(hist, { only: name, big: true })}</section>
+      <section><h2 class="h-sec">When the verdict changed</h2>${renderChanges(hist, name)}</section>`)}</div>`;
+  const root = container.querySelector('.pj');
+  bindCardActions(root, reload);
+  const paint = () => bindFixBox(root.querySelector('#pj-hero'), leadCard(p.cards), reload);
+  paint();
+  let drawn = false;
+  const showCharts = () => { if (tab === 'packages' && !drawn) { drawn = true; mountCharts(root.querySelector('[data-pane="packages"]'), charts); } };
+  showCharts();
+  root.querySelector('#pj-hero').addEventListener('click', (ev) => {
+    const a = ev.target.closest('[data-tab]');
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    tab = a.getAttribute('data-tab');
+    if (typeof history !== 'undefined') history.replaceState(null, '', a.getAttribute('href'));
+    root.classList.toggle('is-slim', tab !== 'fixes');
+    root.querySelectorAll('[data-pane]').forEach((x) => { x.hidden = x.getAttribute('data-pane') !== tab; });
+    root.querySelector('#pj-hero').innerHTML = renderHero(p, name, tab);
+    paint(); showCharts();
+    const now = root.querySelector(`[data-tab="${tab}"]`); if (now) now.focus();
+  });
   if (pid) {
     api.getProjectIntelligence(pid).then((intel) => {
-      const box = region.querySelector('#v2-news');
-      if (box) box.innerHTML = renderProjectNews(intel);
-    }).catch(() => { const box = region.querySelector('#v2-news'); if (box) box.innerHTML = '<p class="v2-muted">News could not be loaded right now.</p>'; });
+      const box = root.querySelector('#v2-news'); if (box) box.innerHTML = renderProjectNews(intel);
+    }).catch(() => { const box = root.querySelector('#v2-news'); if (box) box.innerHTML = '<p class="v2-muted">News could not be loaded right now.</p>'; });
   }
-  await mountCharts(region, charts);
-  const sel = region.querySelector('#v2-up-pkg');
+  const sel = root.querySelector('#v2-up-pkg');
   sel.addEventListener('change', async () => {
-    const out = region.querySelector('#v2-up-out');
+    const out = root.querySelector('#v2-up-out');
     if (!sel.value) { out.innerHTML = ''; return; }
     out.innerHTML = renderLoadingState('Reading release history…', 'h3');
     try {
       const u = await api.getUpgradePlan(name, sel.value);
       if (!u.available) { out.innerHTML = `<p class="v2-muted">${escapeHtml(u.reason || 'Not available.')}</p>`; return; }
-      out.innerHTML = `<p><b>${escapeHtml(u.package)}</b>: ${escapeHtml(u.current || '?')} → ${escapeHtml(u.target || '?')} (latest ${escapeHtml(u.latest || '?')}) · effort <b>${escapeHtml(u.effort)}</b> · ${Number(u.breaking_releases) || 0} breaking release(s)</p>
-        ${ensureArray(u.call_sites).length ? `<p>Your code that uses it: ${ensureArray(u.call_sites).map((s) => `<code>${escapeHtml(s)}</code>`).join(' ')}</p>` : ''}
+      out.innerHTML = `<p><b>${escapeHtml(u.package)}</b> from ${escapeHtml(u.current || 'an unknown version')} to ${escapeHtml(u.target || 'the newest')}. Time needed: <b>${escapeHtml(u.effort)}</b>. ${Number(u.breaking_releases) || 0} release${Number(u.breaking_releases) === 1 ? '' : 's'} on the way may break something.</p>
+        ${ensureArray(u.call_sites).length ? `<p>Your code that uses it: ${ensureArray(u.call_sites).map((x) => `<code>${escapeHtml(x)}</code>`).join(' ')}</p>` : ''}
         ${chartBlock(u.chart, { height: 300 })}`;
       await mountCharts(out, { [u.chart.id]: u.chart });
     } catch (e) {
@@ -569,14 +657,15 @@ function cellText(r, key) {
 export function renderHealthMatrix(table) {
   const rows = ensureArray(table);
   if (!rows.length) return '';
-  return `<section class="v2-matrix-card" aria-label="Project health matrix">
+  return `<section class="v2-matrix-card" aria-label="Why each project got its verdict">
     <div class="v2-hm-head"><span></span>${DIMS.map((d) => `<span title="${escapeHtml(d.help)}">${d.label}<small>${escapeHtml(d.help)}</small></span>`).join('')}</div>
     ${rows.map((r, ri) => `<div class="v2-hm-row">
-      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${r.deploy ? ratingChip({ word: r.deploy.word, tone: r.deploy.tone, note: r.deploy.reason }, Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet') : ratingChip(projectGrade(DIMS.map((d) => r[d.key])), Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not checked yet')}</small></a>
+      <a class="v2-hm-name" href="#/health?project=${encodeURIComponent(r.project)}">${escapeHtml(r.project)}<small>${r.deploy ? '' : `${ratingChip(projectGrade(DIMS.map((d) => r[d.key])))} `}${Number((r.counts || {}).dependencies) ? `${Number(r.counts.dependencies)} packages` : 'packages not counted yet'}</small></a>
       ${DIMS.map((d) => {
         const lvl = r[d.key] || 'ok';
-        return `<button type="button" class="v2-hm-cell v2-lvl-${escapeHtml(lvl)}" data-row="${ri}" data-dim="${d.key}" aria-expanded="false">
-          <b>${LEVEL_WORD[lvl] || lvl}</b><span>${escapeHtml(cellText(r, d.key))}</span></button>`;
+        const blind = lvl === 'ok' && r.deploy && verdictKey(r.deploy.word) === 'none';  // no check, so never "all clear"
+        return `<button type="button" class="v2-hm-cell v2-lvl-${blind ? 'blind' : escapeHtml(lvl)}" data-label="${d.label}" data-row="${ri}" data-dim="${d.key}" aria-expanded="false">
+          <b>${blind ? 'Not checked' : (LEVEL_WORD[lvl] || lvl)}</b><span>${escapeHtml(blind ? 'see the reason above' : cellText(r, d.key))}</span></button>`;
       }).join('')}
       <div class="v2-hm-detail" id="v2-hm-detail-${ri}" hidden></div>
     </div>`).join('')}
@@ -606,22 +695,19 @@ function bindMatrix(root, rows) {
 }
 
 export async function renderHealthView(container, store, params = {}) {
-  container.innerHTML = `<div class="v2-view">${header('Dependencies, freshness, licenses', 'Project health', 'What each project is, what it depends on, and what needs attention.')}
-    <div id="v2-region">${renderLoadingState('Loading project health…', 'h2')}</div></div>`;
+  if (params.project) { await renderProjectPage(container, store, params); return; }
+  container.innerHTML = `<div class="v2-view">${header('Security, updates, support and licences', 'Your projects', 'Pick a project to see its fix, or a square to see why it got that word.')}
+    <div id="v2-region">${renderLoadingState('Loading your projects…', 'h2')}</div></div>`;
   const reload = () => renderHealthView(container, store, params);
   const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
   const stopLive = goLive(container, reload);
   container._viewCleanup = () => { stopSync(); stopLive(); };
   try {
-    if (params.project) {
-      await renderProjectPage(container, params.project);
-      return;
-    }
     const data = await api.getV2Projects();
     store.setConnection('healthy');
     const region = container.querySelector('#v2-region');
     const rows = ensureArray(data.heatmap && data.heatmap.table);
-    region.innerHTML = `${renderHealthMatrix(rows)}${renderTiles(data.projects)}`;
+    region.innerHTML = `<div class="v2-view">${renderWall(data.projects)}${renderHealthMatrix(rows)}</div>`;
     bindMatrix(region, rows);
   } catch (err) {
     container.querySelector('#v2-region').innerHTML = failState(err);
@@ -733,88 +819,102 @@ export function renderProjectNews(intel) {
 /** Pure: the one deploy badge used everywhere (Today, Projects, project page, Ask). */
 export function renderDeployBadge(d) {
   if (!d || !d.word) return '';
-  const tone = { 'Fix before deploy': 'poor', Caution: 'fair', 'Safe to deploy': 'good' }[d.word] || 'fair';
+  const tone = { fix: 'poor', caution: 'fair', safe: 'good', none: 'none' }[verdictKey(d.word)];
   return `<span class="v2-deploy v2-deploy-${tone}" title="${escapeHtml(d.reason || '')}"><b>${escapeHtml(d.word)}</b>${d.reason ? `<span>${escapeHtml(d.reason)}</span>` : ''}</span>`;
 }
 
+/** Pure: answer text with its "•" lines as a real list. */
+function answerHtml(text) {
+  const out = []; let items = [];
+  const flush = () => { if (items.length) { out.push(`<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`); items = []; } };
+  escapeHtml(text || '').split('\n').forEach((l) => {
+    const m = l.match(/^\s*[•*-]\s+(.*)$/);
+    if (m) items.push(m[1]); else { flush(); if (l.trim()) out.push(out.length && !out[out.length - 1].startsWith('<ul') ? `<br>${l}` : l); }
+  });
+  flush();
+  return out.join('');
+}
+
 /** Pure: one assistant answer, chat style (worked-for line, answer, source chips, follow-ups). */
-export function renderAnswer(a) {
+export function renderAnswer(a, question = '') {
   if (!a) return '';
   const sources = ensureArray(a.sources).length ? ensureArray(a.sources)
     : ensureArray(a.citations).map((c) => (String(c).startsWith('dossier:') ? { id: c, label: `${c.slice(8)}: project description`, project: c.slice(8), kind: 'project' } : { id: c, label: c }));
-  const chips = sources.map((s) => {
+  const chips = sources.map((s, i) => {
     const href = s.project ? `#/health?project=${encodeURIComponent(s.project)}` : '#/brief';
-    return `<a class="hq-src" href="${href}">${s.severity ? `<span class="v2-sev-dot v2-sevbg-${escapeHtml(s.severity)}" title="${escapeHtml(SEV_DOT[s.severity] || '')}"></span>` : ''}${escapeHtml(s.label)}</a>`;
+    return `<a class="hq-src" href="${href}"><span class="hq-n" aria-hidden="true">${i + 1}</span>${s.severity ? `<span class="v2-sev-dot v2-sevbg-${escapeHtml(s.severity)}" title="${escapeHtml(SEV_DOT[s.severity] || '')}"></span>` : ''}${escapeHtml(s.label)}</a>`;
   }).join('');
   const steps = ensureArray(a.steps);
   const worked = a.latency_ms != null || steps.length
-    ? `<details class="hq-worked"><summary>${a.latency_ms != null ? `Worked for ${(Number(a.latency_ms) / 1000).toFixed(1)} s` : 'How this was answered'} · read ${sources.length} record${sources.length === 1 ? '' : 's'} · ${escapeHtml(a.produced_by && a.produced_by !== 'rules' ? `answered by ${a.produced_by}` : 'answered by rules')}</summary>
+    ? `<details class="hq-worked"><summary>${a.latency_ms != null ? (Number(a.latency_ms) < 100 ? 'Answered at once' : `Worked for ${(Number(a.latency_ms) / 1000).toFixed(1)} s`) : 'How this was answered'} · read ${sources.length} record${sources.length === 1 ? '' : 's'} · ${escapeHtml(a.produced_by && a.produced_by !== 'rules' ? `answered by ${a.produced_by}` : 'answered by rules')}</summary>
         <ol>${steps.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol></details>` : '';
   const follow = ensureArray(a.follow_ups).map((q) => `<button type="button" class="hq-follow" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
   const badge = a.deploy ? `<div class="hq-deploy">${renderDeployBadge(a.deploy)}</div>` : '';
   const pending = a.upgrading ? '<p class="hq-upgrading v2-muted">Writing a fuller answer with AI… (this one is ready to use)</p>' : '';
   const improved = a.improved ? ' · improved by AI after checking its sources' : '';
-  return `<div class="v2-answer hq-msg hq-ai"><div class="hq-avatar" aria-hidden="true">H</div><div class="hq-body">
-    ${badge}${worked.replace('</summary>', `${escapeHtml(improved)}</summary>`)}
-    <div class="hq-text">${escapeHtml(a.answer).replace(/\n/g, '<br>')}</div>${pending}
+  const word = answerWord(question, a);
+  const top = ensureArray(a.sources).find((s) => s.fixable && s.project);
+  return `<div class="v2-answer hq-msg hq-ai">${word ? `<p class="hq-verdict ${word.c}">${word.t}</p>` : ''}<div class="hq-body">
+    ${word ? '' : badge}
+    <div class="hq-text">${answerHtml(a.answer)}</div>${pending}
     ${chips ? `<div class="hq-sources"><span class="v2-muted">Sources</span>${chips}</div>` : '<p class="v2-muted">Sources: none</p>'}
-    <div class="hq-tools"><button type="button" class="btn btn-ghost hq-copy" data-copy="${escapeHtml(a.answer)}">Copy</button></div>
+    <div class="hq-tools">${top ? `<a class="btn btn-primary" href="#/health?project=${encodeURIComponent(top.project)}">Open the fix</a>` : ''}<button type="button" class="btn btn-secondary hq-copy" data-copy="${escapeHtml(a.answer)}">Copy the answer</button></div>
+    ${worked.replace('</summary>', `${escapeHtml(improved)}</summary>`)}
     ${follow ? `<div class="hq-follows">${follow}</div>` : ''}
   </div></div>`;
-}
-
-function renderUserMsg(q) {
-  return `<div class="hq-msg hq-user"><div class="hq-bubble">${escapeHtml(q)}</div></div>`;
 }
 
 const ASK_KEY = 'hermes_ask_history';
 function loadHistory() { try { return JSON.parse(localStorage.getItem(ASK_KEY) || '[]'); } catch { return []; } }
 function saveHistory(h) { try { localStorage.setItem(ASK_KEY, JSON.stringify(h.slice(-30))); } catch { /* storage unavailable */ } }
 
-export async function renderAskView(container) {
+export async function renderAskView(container, store, params = {}) {
   let history = loadHistory();
-  container.innerHTML = `<div class="v2-view hq-view">
-    <div class="hq-top"><span class="eyebrow">Ask about your projects</span>
-      <div class="hq-top-actions"><label class="hq-scope">Project <select id="hq-project"><option value="">All projects</option></select></label>
-      <button type="button" class="btn btn-secondary" id="hq-new">New chat</button></div></div>
+  container.innerHTML = `<div class="hq-view"><div class="hq-main">
+    <div class="hq-top"><div class="hq-top-actions"><label class="hq-scope">Project <select id="hq-project"><option value="">All projects</option></select></label>
+      <button type="button" class="btn btn-secondary" id="hq-new">New question</button></div></div>
     <h1 class="sr-only">Ask HERMES</h1>
     <div class="hq-thread" id="hq-thread" aria-live="polite"></div>
     <form class="hq-composer" id="v2-question-form">
       <label for="v2-q" class="sr-only">Question</label>
-      <textarea id="v2-q" rows="1" placeholder="Ask anything about your projects… (Enter to send, Shift+Enter for a new line)"></textarea>
-      <button class="btn btn-primary" type="submit" aria-label="Send">Send</button>
-    </form>
-    <p class="hq-foot v2-muted">HERMES only answers from what it found in your projects and shows the source for each answer.</p>
+      <textarea id="v2-q" rows="1" placeholder="Ask about your projects"></textarea>
+      <button class="btn btn-primary" type="submit">Ask</button>
+    </form></div>
+    <aside class="hq-side" id="hq-side" aria-label="Where this answer comes from" hidden></aside>
   </div>`;
   const thread = container.querySelector('#hq-thread');
   const input = container.querySelector('#v2-q');
+  const side = container.querySelector('#hq-side');
   const scope = container.querySelector('#hq-project');
   let suggestions = ['Which project needs attention most?'];
   try {
     const s = await api.getAskSuggestions();
     suggestions = ensureArray(s.suggestions).length ? s.suggestions : suggestions;
     scope.innerHTML += ensureArray(s.projects).map((p) => `<option>${escapeHtml(p)}</option>`).join('');
+    if (params.project && ensureArray(s.projects).includes(params.project)) scope.value = params.project;
   } catch { /* offline: keep defaults */ }
 
-  const empty = () => `<div class="hq-empty"><h2 class="hq-hello">${greeting()}.</h2>
-      <p class="v2-muted">Ask what is wrong with a project, what to fix first, or whether it is safe to deploy.</p>
+  const empty = () => `<div class="hq-empty"><h2 class="hq-hello">${greeting()}. What do you want to know?</h2>
       <div class="hq-suggest">${suggestions.map((q) => `<button type="button" class="hq-card" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div></div>`;
-  const draw = () => {
-    thread.innerHTML = history.length ? history.map((m) => (m.role === 'user' ? renderUserMsg(m.q) : renderAnswer(m.a))).join('') : empty();
-    thread.scrollTop = thread.scrollHeight;
+  const draw = (stage = '') => {
+    const turns = [];
+    history.forEach((m) => { if (m.role === 'user') turns.push({ q: m.q, a: null }); else if (turns.length) turns[turns.length - 1].a = m.a; });
+    const last = turns.pop();
+    if (!last) { thread.innerHTML = empty(); side.hidden = true; side.innerHTML = ''; return; }
+    thread.innerHTML = `${turns.length ? `<details class="hq-earlier"><summary class="lnk">Earlier questions (${turns.length})</summary>${turns.slice().reverse().map((t) => `<details class="hq-old"><summary>${escapeHtml(t.q)}</summary>${renderAnswer(t.a)}</details>`).join('')}</details>` : ''}
+      <div><p class="hq-q">${escapeHtml(last.q)}</p>${last.a ? renderAnswer(last.a, last.q) : `<p class="hq-stage">${escapeHtml(stage)}…</p>`}</div>`;
+    const proof = renderProofPanel(last.a);
+    side.innerHTML = proof; side.hidden = !proof;
   };
   const send = async (q) => {
     q = (q || '').trim();
     if (!q) return;
     input.value = '';
     history.push({ role: 'user', q });
-    draw();
-    const wait = document.createElement('div');
-    wait.className = 'hq-msg hq-ai hq-wait';
-    wait.innerHTML = `<div class="hq-avatar" aria-hidden="true">H</div><div class="hq-body"><span class="hq-stage">${ASK_STAGES[0]}…</span></div>`;
-    thread.appendChild(wait);
+    draw(ASK_STAGES[0]);
+    window.scrollTo(0, 0);
     let i = 0;
-    const tick = setInterval(() => { i = Math.min(ASK_STAGES.length - 1, i + 1); const el = wait.querySelector('.hq-stage'); if (el) el.textContent = `${ASK_STAGES[i]}…`; }, 900);
+    const tick = setInterval(() => { i = Math.min(ASK_STAGES.length - 1, i + 1); const el = thread.querySelector('.hq-stage'); if (el) el.textContent = `${ASK_STAGES[i]}…`; }, 900);
     try {
       const a = await api.askHermes(q, scope.value || null);
       if (a.upgrade_id) a.upgrading = true;
@@ -858,6 +958,11 @@ export async function renderAskView(container) {
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send(input.value); } });
   container.querySelector('#hq-new').addEventListener('click', () => { history = []; saveHistory(history); draw(); input.focus(); });
   draw();
+  if (params.q) {
+    // The question came from another page. Drop it from the address so a refresh does not ask it twice.
+    if (typeof window !== 'undefined' && window.history) window.history.replaceState(null, '', '#/ask');
+    send(params.q);
+  }
 }
 
 export const AGENT_ROSTER = [
@@ -882,8 +987,8 @@ export function renderSyncPanel(st) {
       <td>${p.failures ? `<span class="v2-agent-err">${p.failures} failure${p.failures === 1 ? '' : 's'}</span>` : 'none'}</td></tr>`).join('');
   const events = ensureArray(st.events).slice(0, 8).map((e) => `<li><time>${escapeHtml(new Date(e.created_at).toLocaleTimeString())}</time> <b>${escapeHtml(e.project === '*' ? 'All' : e.project)}</b> ${escapeHtml(e.message)}</li>`).join('');
   return `<section class="v2-syncpanel"><h2 class="v2-section-title">Synchronizer <span class="v2-by">keeps every page current without pressing Sync</span></h2>
-    <p>Daily Brief: ${ratingChip({ word: (st.brief || {}).word || 'Unknown', tone: (st.brief || {}).tone || 'unknown' })} · Radar: ${ratingChip({ word: (st.radar || {}).word || 'Unknown', tone: (st.radar || {}).tone || 'unknown' })} · Free LLM quota: ${st.quota_ok ? ratingChip({ word: 'Plenty left', tone: 'good' }) : ratingChip({ word: 'Saving quota', tone: 'fair' })}</p>
-    ${rows ? `<div class="v2-table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Freshness</th><th scope="col">Last update</th><th scope="col">Vulnerability checks</th><th scope="col">Problems</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+    <p>Today page: ${ratingChip({ word: (st.brief || {}).word || 'Unknown', tone: (st.brief || {}).tone || 'unknown' })} · Radar: ${ratingChip({ word: (st.radar || {}).word || 'Unknown', tone: (st.radar || {}).tone || 'unknown' })} · Free AI allowance: ${st.quota_ok ? ratingChip({ word: 'Plenty left', tone: 'good' }) : ratingChip({ word: 'Saving quota', tone: 'fair' })}</p>
+    ${rows ? `<div class="v2-table-wrap" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Project</th><th scope="col">Freshness</th><th scope="col">Last update</th><th scope="col">Vulnerability checks</th><th scope="col">Problems</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
     ${events ? `<h3>What just happened</h3><ul class="v2-events">${events}</ul>` : ''}
   </section>`;
 }
@@ -905,7 +1010,7 @@ export function renderRoster(steps) {
 }
 
 export async function renderAgentsView(container, store) {
-  container.innerHTML = `<div class="v2-view">${header('Which agent ran, how long, what failed', 'Agent trace', 'The last run of every agent, LLM usage against free quotas, and sources that could not be checked.')}
+  container.innerHTML = `<div class="v2-view">${header('Who did what, how long it took, what failed', 'Activity', 'What HERMES did last, how much free AI it used, and which sources it could not reach.')}
     <div id="v2-region">${renderLoadingState('Loading trace…', 'h2')}</div></div>`;
   const reloadA = () => renderAgentsView(container, store);
   const stopSyncA = mountSync(container.querySelector('.v2-sync'), reloadA);
@@ -917,8 +1022,8 @@ export async function renderAgentsView(container, store) {
     const usage = ensureArray(rt.llm_by_provider).map((p) => `<tr><td>${escapeHtml(p.provider)}</td><td>${escapeHtml(p.model)}</td><td>${Number(p.calls) || 0}</td><td>${(Number(p.prompt_tokens) || 0) + (Number(p.completion_tokens) || 0)}</td></tr>`).join('');
     region.innerHTML = `${renderSyncPanel(sync)}<h2 class="v2-section-title">The team</h2>${renderRoster(rt.trace ? rt.trace.table.map((r) => ({ agent: r.agent, status: r.status, out: r.out, ms: r.ms, error: r.error })) : [])}
       <h2 class="v2-section-title">Timeline</h2>${rt.trace ? chartBlock(rt.trace, { height: 80 + 28 * ensureArray(rt.trace.table).length }) : '<p class="v2-muted">No run yet. Press Sync.</p>'}
-      <section><h2 class="v2-section-title">LLM usage</h2><p>Today: ${ratingChip(rateLlmLoad(rt.llm_today && rt.llm_today.calls), rateLlmLoad(rt.llm_today && rt.llm_today.calls).note)}. Providers configured: ${ensureArray(rt.providers_configured).map(escapeHtml).join(', ') || 'none (deterministic mode)'}.</p>
-      ${usage ? `<div class="v2-table-wrap"><table><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Tokens</th></tr></thead><tbody>${usage}</tbody></table></div>` : ''}</section>
+      <section><h2 class="v2-section-title">AI use today</h2><p>Today: ${ratingChip(rateLlmLoad(rt.llm_today && rt.llm_today.calls), rateLlmLoad(rt.llm_today && rt.llm_today.calls).note)}. AI services set up: ${ensureArray(rt.providers_configured).map(escapeHtml).join(', ') || 'none (fixed rules only)'}.</p>
+      ${usage ? `<div class="v2-table-wrap" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Tokens</th></tr></thead><tbody>${usage}</tbody></table></div>` : ''}</section>
       <section><h2 class="v2-section-title">Sources not checked in the last run</h2>${ensureArray(rt.unchecked).length ? `<ul>${ensureArray(rt.unchecked).map((u) => `<li>${escapeHtml(u)}</li>`).join('')}</ul>` : '<p class="v2-ok">Every source answered.</p>'}</section>`;
     if (rt.trace) await mountCharts(region, { [rt.trace.id]: rt.trace });
   } catch (err) {

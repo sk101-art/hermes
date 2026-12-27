@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  renderContractCard, renderBriefBody, renderRunStrip, renderTiles, renderDossier,
+  renderContractCard, renderTodayBody, renderRunStrip, renderDossier,
   renderMatches, renderAnswer, formatElapsed, SEVERITY_WORDS,
 } from '../src/views/v2.js';
 import { chartBlock, prepareOption } from '../src/components/charts.js';
@@ -35,21 +35,19 @@ test('compact card has no action buttons and unknown severity falls back to Plan
   assert.deepEqual(Object.keys(SEVERITY_WORDS), ['critical', 'high', 'plan', 'fyi']);
 });
 
-test('brief renders at most what the API gave, empty state explains next step', () => {
-  const html = renderBriefBody({ greeting: 'Good morning.', do_today: [card], worth_knowing: [{ ...card, id: 'c2', severity: 'fyi' }],
-    run: { finished_at: '2026-12-27T07:15:00Z', duration_ms: 21000, projects: [{}, {}], unchecked: ['scorecard: timeout'], llm_providers: [] } });
-  assert.ok(html.includes('Do today') && html.includes('Worth knowing'));
-  assert.ok(html.includes('1 source could not be checked'));
-  assert.ok(html.includes('deterministic (no keys)'));
-  const empty = renderBriefBody({ empty: true, reason: 'HERMES has not run yet.' });
-  assert.ok(empty.includes('No brief yet') && empty.includes('Sync'));
+test('Today shows the fixes, the history and an honest run line', () => {
+  const html = renderTodayBody({ do_today: [card], worth_knowing: [{ ...card, id: 'c2', severity: 'fyi', project: 'other' }, { ...card, id: 'm', kind: 'match', headline: 'a similar project' }],
+    run: { finished_at: '2026-12-27T07:15:00Z', duration_ms: 21000, projects: [{}, {}], unchecked: ['scorecard: timeout'], llm_providers: [] } },
+  [{ project: 'civic', deploy: { word: 'Fix before deploy', headline: 'next-auth has a hole', site: 'src/login.tsx:7', blocking: 2 } }], null);
+  assert.ok(html.includes('Fixes waiting for you') && html.includes('Fix now') && html.includes('Can wait'));
+  assert.ok(!html.includes('a similar project'));
+  assert.ok(html.includes('src/login.tsx:7, and 1 more to fix'));
+  assert.ok(html.includes('No history yet'));
+  assert.ok(html.includes('1 source could not be checked') && html.includes('fixed rules (no AI keys)'));
   assert.ok(renderRunStrip({ unchecked: [], projects: [] }).includes('All sources checked'));
 });
 
-test('tiles, dossier and matches render from data without inventing numbers', () => {
-  const tiles = renderTiles([{ project: 'civic', critical: 2, high: 1, cards: 7, summary: [{ text: 'Pothole ledger.' }] }]);
-  assert.ok(tiles.includes('#/health?project=civic') && tiles.includes('<b>2</b> fix now') && tiles.includes('At risk'));
-  assert.ok(renderTiles([]).includes('No projects'));
+test('project description and matches render from data without inventing numbers', () => {
   const dossier = renderDossier({ summary: 'S', infra: ['Next.js'], stack: ['node'], mermaid: 'flowchart LR',
     capabilities: [{ text: 'web pages (3: /)', source: 'src/app/page.tsx:1', status: 'code' }, { text: 'Auction', source: 'README.md#What', status: 'readme' }],
     synthesis: { sentences: [{ text: 'A ledger.', evidence_ids: ['E1'] }], evidence: [{ id: 'E1', source: 'README summary' }] } });
@@ -174,8 +172,10 @@ test('TRUST CHECK: no page piece contradicts itself, leaks jargon or raw markdow
     { project: 'daemon', security: 'ok', freshness: 'fyi', maintenance: 'ok', license: 'ok', checked: true, counts: { security: 0, freshness: 1, maintenance: 0, license: 0, dependencies: 13, dev: { security: 1 } }, why: {} },
     { project: 'old', security: 'high', counts: {} },
   ];
-  const tiles = [{ project: 'forex', critical: 1, high: 0, cards: 3, summary: 'Forecasts how far currency pairs move.' }];
-  const html = [v.renderContractCard(card), v.renderContractCard(card, { compact: true }), v.renderHealthMatrix(rows), v.renderTiles(tiles),
+  const scr = await import('../src/views/screens.js');
+  const tiles = [{ project: 'forex', deploy: { word: 'Fix before deploy', headline: card.headline, site: 'api.py:19', blocking: 1 } }];
+  const html = [v.renderContractCard(card), v.renderContractCard(card, { compact: true }), v.renderHealthMatrix(rows), scr.renderWall(tiles), scr.renderHero({ deploy: tiles[0].deploy, cards: [card], dossier: {} }, 'forex'), v.renderFixesTab([card]), scr.renderHistory({ dates: ['2026-12-28'], projects: [{ project: 'forex', days: [{ date: '2026-12-28', word: 'Caution' }] }] }),
+    scr.renderProofPanel({ sources: [{ id: 'k1', label: card.headline, project: 'forex', severity: 'critical', detail: card.found, code: { file: 'api.py', line: 19, text: 'import git' } }] }),
     v.renderAnswer({ answer: 'forex has 1 urgent problem.', sources: [{ id: 'k1', label: card.headline, project: 'forex', severity: 'critical' }], produced_by: 'gemini', latency_ms: 900, steps: ['Read 1 record'], follow_ups: ['Is forex safe to deploy?'] }),
     v.renderProof(card.proof), v.renderProofTrail(card)].join('\n');
   const text = html.replace(/<code[^>]*>.*?<\/code>/gs, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ');
@@ -204,8 +204,7 @@ test('deploy badge and instant answers that upgrade in place', async () => {
   assert.ok(waiting.includes('Writing a fuller answer with AI') && waiting.includes('v2-deploy-poor'));
   const done = v.renderAnswer({ answer: 'No.', improved: true, produced_by: 'gemini', latency_ms: 4000, steps: ['a'] });
   assert.ok(done.includes('improved by AI after checking its sources') && !done.includes('Writing a fuller answer'));
-  const tile = v.renderTiles([{ project: 'f', deploy: { word: 'Safe to deploy', reason: 'nothing found' }, critical: 0, high: 0, cards: 0 }]);
-  assert.ok(tile.includes('Safe to deploy') && tile.includes('v2-deploy-good'));
+  assert.ok(v.renderDeployBadge({ word: 'Not checked', reason: 'no package list found' }).includes('v2-deploy-none'));
 });
 
 test('cards: one action, at most 3 names visible, copy copies only the command, real upgrade risk', async () => {
