@@ -17,7 +17,7 @@ import requests
 from app.agents.scout.fetcher import HttpCache
 from app.agents.store import AgentStore
 
-DEFAULT_EMBED_MODEL = "nvidia/nemotron-3-embed-1b"
+DEFAULT_EMBED_MODEL = "nvidia/nemotron-3.5-embed-1b"
 DEFAULT_RERANK_MODEL = "nvidia/nemotron-3.5-rerank-8b"
 EMBED_URL = "https://integrate.api.nvidia.com/v1/embeddings"
 RERANK_URL = "https://ai.api.nvidia.com/v1/retrieval/nvidia/reranking"
@@ -227,7 +227,8 @@ class NvidiaMatchmaker:
             "query": {"text": q_text},
             "passages": [{"text": t} for t in top_texts],
         }
-        data = self._post_with_one_retry(RERANK_URL, body, provider="nvidia-rerank", model=self.rerank_model)
+        rerank_url = f"https://ai.api.nvidia.com/v1/retrieval/{self.rerank_model}/reranking"
+        data = self._post_with_one_retry(rerank_url, body, provider="nvidia-rerank", model=self.rerank_model)
         if not data or "rankings" not in data:
             return _apply_owner_cap(top_cands), "nvidia"
 
