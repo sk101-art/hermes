@@ -73,10 +73,15 @@ def check_providers(ping: bool) -> List[Tuple[str, str, str]]:
         if not ping:
             rows.append((f"LLM {name}", OK, f"{cfg['key']} set; run with --ping to test"))
             continue
-        c = LLMClient(env={cfg["key"]: os.environ[cfg["key"]]})
+        model_var = f"HERMES_{name.upper()}_MODEL"
+        prov_env = {cfg["key"]: os.environ[cfg["key"]]}
+        if os.environ.get(model_var):
+            prov_env[model_var] = os.environ[model_var]
+        c = LLMClient(env=prov_env)
         try:
             text, meta = c._call(name, "Reply with JSON.", '{"ok": true}')
-            rows.append((f"LLM {name}", OK if text else FAIL, f"HTTP {meta.get('status')}" + (f" model {meta.get('model')}" if text else "")))
+            used_model = meta.get("model") or os.environ.get(model_var) or cfg.get("model", "")
+            rows.append((f"LLM {name}", OK if text else FAIL, f"HTTP {meta.get('status')} model {used_model}".strip()))
         except Exception as exc:
             rows.append((f"LLM {name}", FAIL, type(exc).__name__))
     any_llm = client.available()

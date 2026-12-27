@@ -9,13 +9,12 @@ CHAINS: Dict[str, List[Tuple[str, str]]] = {
     "fast": [
         ("groq", "GROQ_API_KEY"),
         ("cerebras", "CEREBRAS_API_KEY"),
-        ("nvidia", "NVIDIA_API_KEY"),
         ("gemini", "GEMINI_API_KEY"),
+        ("openrouter", "OPENROUTER_API_KEY"),
         ("ollama", ""),
     ],
     "long": [
         ("gemini", "GEMINI_API_KEY"),
-        ("nvidia", "NVIDIA_API_KEY"),
         ("openrouter", "OPENROUTER_API_KEY"),
         ("ollama", ""),
     ],

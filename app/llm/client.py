@@ -26,9 +26,8 @@ T = TypeVar("T", bound=BaseModel)
 PROVIDERS: Dict[str, Dict[str, str]] = {
     "groq": {"base": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-120b", "key": "GROQ_API_KEY"},
     "cerebras": {"base": "https://api.cerebras.ai/v1", "model": "gpt-oss-120b", "key": "CEREBRAS_API_KEY"},
-    "nvidia": {"base": "https://integrate.api.nvidia.com/v1", "model": "openai/gpt-oss-120b", "key": "NVIDIA_API_KEY"},
-    "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.5-flash", "key": "GEMINI_API_KEY"},
-    "openrouter": {"base": "https://openrouter.ai/api/v1", "model": "openai/gpt-oss-120b:free", "key": "OPENROUTER_API_KEY"},
+    "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-3.5-flash", "key": "GEMINI_API_KEY"},
+    "openrouter": {"base": "https://openrouter.ai/api/v1", "model": "google/gemma-4-31b-it:free", "key": "OPENROUTER_API_KEY"},
     "ollama": {"base": "http://127.0.0.1:11434/v1", "model": "llama3.1", "key": ""},
 }
 
