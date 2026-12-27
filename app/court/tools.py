@@ -107,6 +107,23 @@ class EvidenceTools:
                                     excerpt=summary[:900], party="independent"))
         return out
 
+    # --- lookups: real names for the agent to choose from (leads, not evidence) -------------
+
+    def find_repos(self, query: str, limit: int = 5) -> List[str]:
+        res = self.http_get("https://api.github.com/search/repositories",
+                            {"q": f"{query} fork:false", "sort": "stars", "order": "desc", "per_page": limit})
+        if not res or res["status"] != 200:
+            return []
+        return [f'{i.get("full_name")} ({i.get("stargazers_count", 0)} stars)'
+                for i in ((res.get("json") or {}).get("items") or [])[:limit] if i.get("full_name")]
+
+    def find_models(self, query: str, limit: int = 5) -> List[str]:
+        res = self.http_get("https://huggingface.co/api/models",
+                            {"search": query, "sort": "downloads", "direction": -1, "limit": limit})
+        if not res or res["status"] != 200 or not isinstance(res.get("json"), list):
+            return []
+        return [f'{m.get("id")} ({m.get("downloads", 0)} downloads)' for m in res["json"][:limit] if m.get("id")]
+
     def hacker_news(self, query: str, max_results: int = 5) -> List[EvidenceItem]:
         res = self.http_get("https://hn.algolia.com/api/v1/search", {"query": query, "tags": "story", "hitsPerPage": max_results})
         if not res or res["status"] != 200:
