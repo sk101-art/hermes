@@ -410,3 +410,51 @@ def test_vendor_pointed_missing_repo_still_counts():
     tools = EvidenceTools(http_get=lambda url, p: {"status": 404, "json": {}, "text": ""})
     ev, _ = hunt_evidence_agent(claim, tools, NoLLM())
     assert any(e.title.endswith(" not found") for e in ev)
+
+
+# ---------------------------------------------------------------- LLM override policy (failures seen with qwen2.5:7b)
+from app.court.models import EvidenceItem as _EI
+
+
+def _cx(claim_text, subject, excerpt, call, party="independent", tool="fixture"):
+    claim = extract_claims_rules(claim_text, subject)[0]
+    ev = [_EI(id="ev:a", tool=tool, url="u", title="", party=party, excerpt=excerpt)]
+    llm = ScriptedLLM(lambda role, user: {"calls": [{"evidence_id": "ev:a", **call}]})
+    return cross_examine(claim, ev, llm)[0]
+
+
+def test_llm_cannot_cite_a_real_sentence_that_does_not_name_the_subject():
+    e = _cx("NovaCoder-7B scores 71.2% on SWE-bench Pro.", "NovaCoder-7B",
+            "SWE-Bench Pro V2, a revised public split built to keep the benchmark accurate as capabilities advance.",
+            {"stance": "contradicts", "quote": "SWE-Bench Pro V2, a revised public split built to keep the benchmark accurate as capabilities advance."})
+    assert e.stance == "neutral"
+
+
+def test_llm_cannot_relabel_artifact_facts():
+    e = _cx("Llama-3.1-8B is released with open weights.", "Llama-3.1-8B",
+            "Model meta-llama/Llama-3.1-8B is listed. Gated: manual. License: llama3.1.",
+            {"stance": "contradicts", "quote": "Model meta-llama/Llama-3.1-8B is listed."}, party="artifact", tool="huggingface")
+    assert e.stance == "narrows"
+
+
+def test_llm_can_never_make_a_finding_less_skeptical():
+    e = _cx("Sable-3 scores 44.7% on OSWorld.", "Sable-3",
+            "Sable-3's 44.7% on OSWorld was measured with extended thinking at the highest effort setting.",
+            {"stance": "supports", "quote": "Sable-3's 44.7% on OSWorld was measured with extended thinking at the highest effort setting.", "reported_value": 44.7})
+    assert e.stance == "narrows"
+
+
+def test_llm_escalation_to_contradicts_needs_a_verified_lower_number():
+    text = "Vela-9B scores 52.3% on Terminal-Bench, but only with tool use. Our rerun got 40.1% on Terminal-Bench."
+    no_num = _cx("Vela-9B scores 52.3% on Terminal-Bench.", "Vela-9B", text, {"stance": "contradicts", "quote": "Vela-9B scores 52.3% on Terminal-Bench, but only with tool use."})
+    with_num = _cx("Vela-9B scores 52.3% on Terminal-Bench.", "Vela-9B", text.replace("Our rerun", "Vela-9B rerun"),
+                   {"stance": "contradicts", "quote": "Vela-9B rerun got 40.1% on Terminal-Bench.", "reported_value": 40.1})
+    assert no_num.stance in ("narrows", "contradicts")  # rules may already contradict from the 40.1; LLM alone cannot without a number
+    assert with_num.stance == "contradicts"
+
+
+def test_llm_can_add_skeptical_finding_rules_missed():
+    e = _cx("Mira-2 posts 79.3% on AIME 2025.", "Mira-2",
+            "Mira-2 results used a private prompt set unavailable to others.",
+            {"stance": "narrows", "quote": "Mira-2 results used a private prompt set unavailable to others."})
+    assert e.stance == "narrows"
