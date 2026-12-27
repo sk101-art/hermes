@@ -391,6 +391,70 @@ def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[s
     return caps, sorted(set(agent_names)), main_doc
 
 
+def _parse_docker_compose_edges(root: Path, components: List[Component]) -> List[FlowEdge]:
+    edges: List[FlowEdge] = []
+    seen = set()
+    try:
+        import yaml
+    except ImportError:
+        return edges
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+        for fn in sorted(files):
+            low = fn.lower()
+            if not (low.startswith("docker-compose") and low.endswith((".yml", ".yaml"))):
+                continue
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            try:
+                data = yaml.safe_load(p.read_text(encoding="utf-8", errors="ignore")) or {}
+            except Exception:
+                continue
+            services = data.get("services") if isinstance(data, dict) else None
+            if not isinstance(services, dict):
+                continue
+            for svc, cfg in services.items():
+                if not isinstance(cfg, dict):
+                    continue
+                deps_on = cfg.get("depends_on") or []
+                dep_list = list(deps_on.keys()) if isinstance(deps_on, dict) else list(deps_on)
+                links = cfg.get("links") or []
+                for tgt in dep_list + [str(l).split(":", 1)[0] for l in links]:
+                    key = (svc, str(tgt))
+                    if key not in seen:
+                        seen.add(key)
+                        edges.append(FlowEdge(src=svc, dst=str(tgt), evidence=f"{rel}: depends_on/links {tgt}"))
+    return edges
+
+
+def _parse_frontend_api_edges(root: Path, components: List[Component]) -> List[FlowEdge]:
+    edges: List[FlowEdge] = []
+    seen = set()
+    url_re = re.compile(r"(?:fetch|axios\.(?:get|post|put|delete)|new\s+EventSource)\(\s*[`\"'](/[^`\"'\s)]+)")
+    api_comp = next((c.name for c in components if c.kind == "api"), None)
+    if not api_comp:
+        return edges
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+        for fn in sorted(files):
+            if not fn.lower().endswith((".js", ".jsx", ".ts", ".tsx")):
+                continue
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            src_comp = next((c.name for c in components if c.path != "." and rel.startswith(c.path + "/")), None)
+            if not src_comp or src_comp == api_comp:
+                continue
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for i, line in enumerate(text.splitlines(), 1):
+                m = url_re.search(line)
+                if m:
+                    key = (src_comp, api_comp)
+                    if key not in seen:
+                        seen.add(key)
+                        edges.append(FlowEdge(src=src_comp, dst=api_comp, evidence=f"{rel}:{i} calls {m.group(1)}"))
+    return edges
+
+
 def _build_non_python_edges(root: Path, components: List[Component]) -> List[FlowEdge]:
     edges: List[FlowEdge] = []
     seen = set()
@@ -413,6 +477,8 @@ def _build_non_python_edges(root: Path, components: List[Component]) -> List[Flo
                         if key not in seen:
                             seen.add(key)
                             edges.append(FlowEdge(src=src, dst=dst, evidence=f"{rel}:{i} uri: lb://{m.group(1)}"))
+    edges.extend(_parse_docker_compose_edges(root, components))
+    edges.extend(_parse_frontend_api_edges(root, components))
     return edges
 
 
@@ -630,10 +696,15 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
         if main_doc:
             extra = f" Agents: {', '.join(agent_names[:6])}." if agent_names else ""
             summary = _trim_sentence(f"{main_doc}{extra}", 320)
+        elif agent_names:
+            summary = _trim_sentence(
+                f"{name} is a {', '.join(stack) or 'software'} multi-agent project with agents {', '.join(agent_names[:6])} "
+                f"({len(main_deps)} main dependencies, {len(modules)} Python modules; no README found).",
+                320,
+            )
         else:
             comp_names = ", ".join(c.name for c in components[:4]) or "indexed modules"
-            extra = f" Detected agents: {', '.join(agent_names[:6])}." if agent_names else ""
-            summary = f"{name} is a {', '.join(stack) or 'software'} project organized around {comp_names} ({len(main_deps)} main dependencies, {len(modules)} Python modules).{extra}"
+            summary = f"{name} is a {', '.join(stack) or 'software'} project organized around {comp_names} ({len(main_deps)} main dependencies, {len(modules)} Python modules; no README found)."
     elif one_para:
         unknowns.append(f"Summary derived from a single README section (`{readme_path.relative_to(root).as_posix()}`).")
     if pom_unresolved:

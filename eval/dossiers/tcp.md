@@ -49,8 +49,20 @@ flowchart LR
   C7["runtime (worker)"]
   C8["server (api)"]
   C9["laptop1/runtime (worker)"]
+  C6 --> C8
 ```
-- No evidence-backed cross-component edges detected.
+
+- `otel-collector` → `jaeger` *(laptop1/docker-compose.yml: depends_on/links jaeger)*
+- `grafana` → `prometheus` *(laptop1/docker-compose.yml: depends_on/links prometheus)*
+- `api-gateway` → `otel-collector` *(laptop1/docker-compose.yml: depends_on/links otel-collector)*
+- `auth-service` → `postgres-db` *(laptop1/docker-compose.yml: depends_on/links postgres-db)*
+- `auth-service` → `redis` *(laptop1/docker-compose.yml: depends_on/links redis)*
+- `auth-service` → `otel-collector` *(laptop1/docker-compose.yml: depends_on/links otel-collector)*
+- `order-service` → `postgres-db` *(laptop1/docker-compose.yml: depends_on/links postgres-db)*
+- `order-service` → `otel-collector` *(laptop1/docker-compose.yml: depends_on/links otel-collector)*
+- `payment-service` → `postgres-db` *(laptop1/docker-compose.yml: depends_on/links postgres-db)*
+- `payment-service` → `otel-collector` *(laptop1/docker-compose.yml: depends_on/links otel-collector)*
+- `ui` → `server` *(ui/client/src/components/AuditLog.tsx:33 calls /api/audit?limit=200)*
 
 ## Infra & integrations
 - SQLite
@@ -94,4 +106,3 @@ flowchart LR
 ## Unknowns
 - 43 Maven dependencies have unresolved or inherited versions in pom.xml.
 - No npm package-lock.json found; npm versions rely on node_modules or declared floors.
-- No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).

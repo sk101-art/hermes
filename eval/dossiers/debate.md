@@ -7,7 +7,7 @@
 - **Main dependencies:** 9
 
 ## Summary
-debate is a python project organized around multi-agent-debate, agents (9 main dependencies, 22 Python modules). Detected agents: ActionPublisher, BaseAgent, Critic, DebateLogger, DebateManager, EvidenceLoader.
+debate is a python multi-agent project with agents ActionPublisher, BaseAgent, Critic, DebateLogger, DebateManager, EvidenceLoader (9 main dependencies, 22 Python modules; no README found).
 
 ## Components
 - **multi-agent-debate** (`multi-agent-debate`) — main
