@@ -8,7 +8,7 @@ It owns *when* each agent runs and *what* it re-runs, using four ideas:
    starts. The Cartographer then re-reads the project locally; if the user-visible
    result (capabilities + manifests) has the same hash as before, propagation stops:
    no Scout, no Interpreter, no LLM. Only real changes reach the expensive agents.
-3. Risk-tiered cadence. Advisories for packages that ship in a critical/high card are
+3. Tiered-by-risk cadence. Advisories for packages that ship in a critical/high card are
    re-checked hourly (their cache entries are expired), other projects every 6 h;
    slow sources (licenses, Scorecard, registry metadata) ride on their cache TTLs.
 4. Budgets everywhere. Freshness budgets per page decide what is overdue; a quota
