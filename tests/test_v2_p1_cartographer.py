@@ -44,6 +44,8 @@ def test_cartographer_scans_hermes_repo():
     assert "node" in d.stack
     assert len(d.dependencies) > 0
     assert len(d.stack) == len(set(d.stack))
+    forbidden = {"Flask", "NATS", "RabbitMQ (pika)", "Prometheus", "ChromaDB", "Redis", "Postgres", "OpenAI client"}
+    assert not (set(d.infra) & forbidden), f"False-positive infra found: {set(d.infra) & forbidden}"
 
 
 def test_cartographer_per_package_version_and_ignores_venv_and_validation(tmp_path):

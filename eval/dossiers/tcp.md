@@ -51,14 +51,12 @@ flowchart LR
 - React
 - Playwright
 - sentence-transformers (embeddings)
-- Ollama (local LLM)
 - NATS
 - RabbitMQ (pika)
 - Prometheus
 - Docker
 - Docker Compose
 - ChromaDB
-- Redis
 - GitHub Actions
 - MCP server/client
 

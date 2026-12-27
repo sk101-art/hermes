@@ -24,6 +24,7 @@ from app.agents.cartographer.models import (
 _IGNORE_EXACT = {
     ".git", "node_modules", "__pycache__", "dist", "build", "site-packages",
     ".pytest_cache", ".mypy_cache", "htmlcov", "reports",
+    "tests", "eval", "docs", "fixtures",
 }
 _REQ_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9_.\-+]+)?")
 _VER_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
@@ -194,27 +195,31 @@ def _read_npm_lock_versions(lock_path: Path) -> Dict[str, str]:
     return versions
 
 
-def _scan_python_ast(path: Path, rel: str) -> Tuple[ModuleSummary, List[Tuple[str, int]], List[str]]:
+def _scan_python_ast(path: Path, rel: str) -> Tuple[ModuleSummary, List[Tuple[str, int]], Dict[str, str]]:
     text = path.read_text(encoding="utf-8", errors="ignore")
     lines = len(text.splitlines())
     imports: List[str] = []
     full_imports: List[Tuple[str, int]] = []
     symbols: List[str] = []
-    hints: List[str] = []
-    low_text = text.lower()
-    for token in ("sqlite3", "fastapi", "flask", "nats", "prometheus_client", "redis", "psycopg", "openai", "google.genai", "ollama", "pika", "chromadb", "playwright"):
-        if token in low_text:
-            hints.append(token)
+    hints: Dict[str, str] = {}
     try:
         tree = ast.parse(text)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    imports.append(alias.name.split(".")[0])
-                    full_imports.append((alias.name, getattr(node, "lineno", 1)))
+                    top = alias.name.split(".")[0]
+                    imports.append(top)
+                    ln = getattr(node, "lineno", 1)
+                    full_imports.append((alias.name, ln))
+                    hints.setdefault(top.lower(), f"{rel}:{ln}")
+                    hints.setdefault(alias.name.lower(), f"{rel}:{ln}")
             elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.append(node.module.split(".")[0])
-                full_imports.append((node.module, getattr(node, "lineno", 1)))
+                top = node.module.split(".")[0]
+                imports.append(top)
+                ln = getattr(node, "lineno", 1)
+                full_imports.append((node.module, ln))
+                hints.setdefault(top.lower(), f"{rel}:{ln}")
+                hints.setdefault(node.module.lower(), f"{rel}:{ln}")
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 if not node.name.startswith("_"):
                     symbols.append(node.name)
@@ -366,7 +371,7 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
     npm_locks: Dict[str, Dict[str, str]] = {}
     modules: List[ModuleSummary] = []
     mod_imports: List[Tuple[str, str, int]] = []
-    code_hints = set()
+    code_hints: Dict[str, str] = {}
     entrypoints: List[str] = []
     stack: List[str] = []
     unknowns: List[str] = []

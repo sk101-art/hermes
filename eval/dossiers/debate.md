@@ -7,7 +7,7 @@
 - **Main dependencies:** 9
 
 ## Summary
-debate is a python project organized around multi-agent-debate, agents (9 main dependencies, 27 Python modules).
+debate is a python project organized around multi-agent-debate, agents (9 main dependencies, 22 Python modules).
 
 ## Components
 - **multi-agent-debate** (`multi-agent-debate`) — main
@@ -28,7 +28,6 @@ flowchart LR
 - sentence-transformers (embeddings)
 - Ollama (local LLM)
 - RabbitMQ (pika)
-- Redis
 
 ## Top Dependencies (main project)
 - `ollama` (pypi) version=`0.6.2` source=`installed` declared=`>=0.1.0`
