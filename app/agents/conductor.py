@@ -167,6 +167,8 @@ def run_pipeline(
                 })
                 flagged_pkgs.append(dep.name)
 
+        _BUILD_TOOLS = {"vitest", "tinypool", "@vitest/mocker", "postcss", "esbuild", "@babel/core", "eslint", "typescript-eslint", "browserslist", "baseline-browser-mapping"}
+        dev_npm = {d.name for d in dossier.dependencies if d.ecosystem == "npm" and d.dev}
         for sp_dir, sig_n in npm_signals:
             locked: Dict[str, str] = {}
             try:
@@ -177,13 +179,20 @@ def run_pipeline(
             except Exception:
                 pass
             for f in analyze_npm_audit(sig_n, locked_versions=locked):
+                sev = f.severity
+                reason = ""
+                if (f.package in dev_npm or f.package in _BUILD_TOOLS) and sev in ("critical", "high"):
+                    sev = "plan"
+                    reason = "build/test tool, not shipped"
+                ev_list = [f.advisory_id] if (f.advisory_id.startswith(("GHSA-", "CVE-", "PYSEC-", "https://"))) else ([f.source_url] if f.source_url else [])
                 cards.append({
-                    "severity": f.severity,
+                    "severity": sev,
                     "title": f"{f.package}@{f.checked_version or 'unknown'} (npm)",
                     "action": f.action or "run `npm audit fix`",
-                    "evidence": [f.advisory_id],
+                    "evidence": ev_list,
                     "call_sites": [],
                     "why_it_matters": f"{'Direct' if f.direct else 'Transitive'} npm dependency in {sp_dir.name}/package-lock.json: {f.summary}",
+                    "reason": reason,
                 })
                 flagged_pkgs.append(f.package)
 
@@ -223,6 +232,23 @@ def run_pipeline(
                 })
 
         sev_rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3, "unrated": 4, "unverified": 5}
+        # Merge cards sharing the exact same action (highest severity wins).
+        merged_cards: Dict[str, Dict[str, Any]] = {}
+        for c in cards:
+            act = c["action"]
+            if act not in merged_cards:
+                merged_cards[act] = dict(c)
+                merged_cards[act]["evidence"] = list(c.get("evidence") or [])
+            else:
+                existing = merged_cards[act]
+                if sev_rank.get(c["severity"], 9) < sev_rank.get(existing["severity"], 9):
+                    existing["severity"] = c["severity"]
+                if c["title"] not in existing["title"]:
+                    existing["title"] = f"{existing['title']}, {c['title']}"
+                for ev in c.get("evidence") or []:
+                    if ev not in existing["evidence"]:
+                        existing["evidence"].append(ev)
+        cards = list(merged_cards.values())
         cards.sort(key=lambda c: (sev_rank.get(c["severity"], 9), -len(c.get("call_sites") or [])))
         sev_counts = Counter(c["severity"] for c in cards)
         store.record_step(

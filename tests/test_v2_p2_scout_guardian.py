@@ -141,3 +141,14 @@ def test_conductor_stubbed_maven_cards_and_severities(tmp_path, monkeypatch):
         for field in ("severity", "title", "action", "evidence", "why_it_matters"):
             assert c.get(field), f"Card missing {field}: {c}"
     assert by_title["org.springframework.boot:spring-boot-starter-actuator@3.2.5 (maven)"]["severity"] in ("high", "plan", "unrated")
+
+
+def test_npm_audit_timeout_reported_as_unchecked(tmp_path, monkeypatch):
+    from app.agents.conductor import run_pipeline
+
+    (tmp_path / "package.json").write_text('{"dependencies":{"left-pad":"1.0.0"}}', encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text('{"packages":{}}', encoding="utf-8")
+    monkeypatch.setattr("app.agents.conductor.fetch_npm_audit", lambda *_a, **_kw: None)
+    res = run_pipeline(tmp_path, "timeout-proj", cache_path=tmp_path / "cache.db", agents_db_path=tmp_path / "agents.db", use_network=True)
+    assert res["failed_sources"] == 1
+    assert any("npm_audit" in u for u in res["unchecked"])
