@@ -39,6 +39,8 @@ def check_sources() -> List[Tuple[str, str, str]]:
         ("Maven Central", *_probe("https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/maven-metadata.xml")),
         ("OpenSSF Scorecard", *_probe("https://api.securityscorecards.dev/projects/github.com/psf/requests")),
         ("deps.dev", *_probe("https://api.deps.dev/v3/systems/pypi/packages/requests")),
+        ("FIRST EPSS (exploit forecast)", *_probe("https://api.first.org/data/v1/epss?cve=CVE-2021-44228")),
+        ("CISA KEV (exploited list)", *_probe("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=10, method="HEAD")),
     ]
     st, detail = _probe("https://api.github.com/rate_limit", headers=gh_headers)
     if st == OK:

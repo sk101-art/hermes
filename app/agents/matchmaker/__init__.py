@@ -326,3 +326,61 @@ def radar_entries(matches: List[Match], dossier: Optional[Dict[str, Any]] = None
                     "what": what, "why": why, "next_step": step, "reason": why, "related_feature": related,
                     "url": m.candidate.url, "project": m.project, "source": m.candidate.source})
     return out
+
+
+
+# --- second stage: semantic rerank + diversity -----------------------------------------
+
+_EMBEDDER = None
+
+
+def _embedder():
+    """Local sentence-transformers model, only if already downloaded (never fetches in a run)."""
+    global _EMBEDDER
+    if _EMBEDDER is not None:
+        return _EMBEDDER or None
+    _EMBEDDER = False
+    if os.environ.get("HERMES_MATCH_EMBEDDINGS", "1") == "0":
+        return None
+    try:
+        from sentence_transformers import SentenceTransformer
+
+        _EMBEDDER = SentenceTransformer(os.environ.get("HERMES_EMBED_MODEL", "all-MiniLM-L6-v2"), local_files_only=True)
+    except Exception:
+        _EMBEDDER = False
+    return _EMBEDDER or None
+
+
+def project_text(dossier: Dict[str, Any]) -> str:
+    interp = dossier.get("interpretation") or {}
+    feats = "; ".join(f"{f['name']}: {f['description']}" for f in (interp.get("features") or [])[:12])
+    return f"{interp.get('summary') or dossier.get('summary') or ''} {feats}"[:2000]
+
+
+def rerank(dossier: Dict[str, Any], matches: List[Match], top: int = 40, per_owner: int = 2) -> List[Match]:
+    """Blend lexical score with local embedding similarity (when available), then keep at
+    most ``per_owner`` results per owner so one organisation cannot fill the radar."""
+    pool = matches[:top]
+    model = _embedder()
+    if model is not None and pool:
+        try:
+            import numpy as np
+
+            vecs = model.encode([project_text(dossier)] + [m.candidate.text[:1000] for m in pool], normalize_embeddings=True)
+            sims = vecs[1:] @ vecs[0]
+            hi = max(m.score for m in pool) or 1.0
+            for m, s in zip(pool, sims):
+                m.score = round(0.5 * (m.score / hi) * 5 + 0.5 * float(s) * 5, 3)
+                m.reason = m.reason or ""
+            pool.sort(key=lambda m: -m.score)
+        except Exception:
+            pass
+    seen: Counter = Counter()
+    out: List[Match] = []
+    for m in pool:
+        owner = m.candidate.name.split("/")[0].lower() if "/" in m.candidate.name else m.candidate.source
+        if seen[owner] >= per_owner:
+            continue
+        seen[owner] += 1
+        out.append(m)
+    return out

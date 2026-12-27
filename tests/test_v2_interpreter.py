@@ -50,6 +50,8 @@ def test_llm_rename_is_guarded():
             return True
 
         def structured(self, task, prompt, cls, **kw):
+            if cls is interpreter.Verification:
+                return cls(checks=[{"id": "F2", "supported": True}, {"id": "F3", "supported": True}]), "groq"
             return cls(summary="A civic repair ledger.", features=[
                 {"id": "F2", "name": "Report tracking", "description": "Lets people follow a reported issue."},
                 {"id": "F3", "name": "skills_api.py handler", "description": "bad"},

@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.api.security import require_client_header, require_loopback
 
 router = APIRouter()
-_RUN_LOCK = threading.Lock()
+from app.agents.synchronizer import RUN_LOCK as _RUN_LOCK  # noqa: E402  (one lock for manual and automatic runs)
 
 
 def _paths() -> Dict[str, str]:
@@ -250,9 +250,13 @@ def v2_runtime():
 
     store = _store()
     try:
-        runs = store.recent_runs(60)
+        runs = store.recent_runs(200)
         batch = next((r for r in runs if r["id"].startswith("batch:")), None)
-        proj_runs = [r for r in runs if r["id"].startswith("run:") and batch and (r.get("started_at") or "") >= (batch.get("started_at") or "")]
+        latest: Dict[str, Dict[str, Any]] = {}
+        for r in runs:  # newest first: keep the most recent real run of every project
+            if r["id"].startswith("run:") and r.get("status") == "completed":
+                latest.setdefault(r["summary"].get("project", "?"), r)
+        proj_runs = sorted(latest.values(), key=lambda r: r.get("started_at") or "", reverse=True)
         steps: List[Dict[str, Any]] = []
         for r in reversed(proj_runs):
             for s in store.steps_for_run(r["id"]):
@@ -325,3 +329,69 @@ def dismiss_action(card_id: str, request: Request):
         return {"ok": True}
     finally:
         store.close()
+
+
+# --- Synchronizer --------------------------------------------------------------------
+
+def make_synchronizer():
+    from app.agents.daily import list_projects
+    from app.agents.synchronizer import Synchronizer
+
+    p = _paths()
+    return Synchronizer(p["db"], p["agents"], p["cache"], projects_fn=lambda: list_projects(p["db"]))
+
+
+@router.on_event("startup")
+def _start_synchronizer() -> None:
+    if os.environ.get("HERMES_SYNC", "1") == "0" or os.environ.get("HERMES_API_INLINE_WORKER", "1") == "0":
+        return
+    from app.agents.synchronizer import start_background
+
+    start_background(make_synchronizer(), interval_s=int(os.environ.get("HERMES_SYNC_INTERVAL", "60")))
+
+
+@router.get("/v2/sync/status", summary="What is fresh, what is pending, what the Synchronizer did")
+def sync_status():
+    store = _store()
+    try:
+        return make_synchronizer().status(store)
+    finally:
+        store.close()
+
+
+@router.post("/v2/sync/tick", summary="Run one Synchronizer pass now (only does work that is due)")
+def sync_tick():
+    return make_synchronizer().tick()
+
+
+@router.get("/v2/events", summary="Server-sent events: what changed, as it happens", include_in_schema=False)
+def sync_events(request: Request, after: int = 0):
+    import asyncio
+    import json as _json
+
+    from fastapi.responses import StreamingResponse
+
+    async def gen():
+        last = after
+        if not last:
+            st = _store()
+            try:
+                ev = st.recent_sync_events(1)
+                last = ev[0]["id"] if ev else 0
+            finally:
+                st.close()
+        yield "retry: 5000\n\n"
+        for _ in range(900):  # ~30 minutes, then the browser reconnects
+            if await request.is_disconnected():
+                break
+            st = _store()
+            try:
+                new = st.sync_events_since(last)
+            finally:
+                st.close()
+            for e in new:
+                last = e["id"]
+                yield f"id: {e['id']}\nevent: sync\ndata: {_json.dumps(e)}\n\n"
+            await asyncio.sleep(2)
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

@@ -115,6 +115,33 @@ CREATE TABLE IF NOT EXISTS approvals (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS notified_cards (
+    card_id TEXT PRIMARY KEY,
+    severity TEXT NOT NULL,
+    notified_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS facts (
+    project TEXT NOT NULL,
+    node TEXT NOT NULL,
+    input_hash TEXT NOT NULL DEFAULT '',
+    output_hash TEXT NOT NULL DEFAULT '',
+    computed_at TEXT,
+    pending_since TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    next_due TEXT,
+    note TEXT,
+    PRIMARY KEY (project, node)
+);
+
+CREATE TABLE IF NOT EXISTS sync_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_agent_steps_run ON agent_steps(run_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at);
 """
@@ -292,6 +319,59 @@ class AgentStore:
             (card_id, project, branch, status, detail, _now()),
         )
         self.conn.commit()
+
+    # --- change-only notifications -------------------------------------------
+    def new_or_worse(self, cards: List[Dict[str, Any]]) -> List[str]:
+        rank = {"critical": 0, "high": 1, "plan": 2, "fyi": 3}
+        out = []
+        for c in cards:
+            r = self.conn.execute("SELECT severity FROM notified_cards WHERE card_id = ?", (c["id"],)).fetchone()
+            if not r or rank.get(c["severity"], 9) < rank.get(r[0], 9):
+                out.append(c["id"])
+        return out
+
+    def mark_notified(self, cards: List[Dict[str, Any]]) -> None:
+        for c in cards:
+            self.conn.execute("INSERT OR REPLACE INTO notified_cards (card_id, severity, notified_at) VALUES (?, ?, ?)",
+                              (c["id"], c["severity"], _now()))
+        self.conn.commit()
+
+    # --- Synchronizer fact graph ---------------------------------------------
+    def get_fact(self, project: str, node: str) -> Dict[str, Any]:
+        r = self.conn.execute("SELECT * FROM facts WHERE project = ? AND node = ?", (project, node)).fetchone()
+        return dict(r) if r else {"project": project, "node": node, "input_hash": "", "output_hash": "",
+                                  "computed_at": None, "pending_since": None, "fail_count": 0, "next_due": None, "note": None}
+
+    def put_fact(self, project: str, node: str, **fields: Any) -> None:
+        cur = self.get_fact(project, node)
+        cur.update(fields)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO facts (project, node, input_hash, output_hash, computed_at, pending_since, fail_count, next_due, note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (project, node, cur["input_hash"] or "", cur["output_hash"] or "", cur["computed_at"], cur["pending_since"],
+             int(cur["fail_count"] or 0), cur["next_due"], cur["note"]),
+        )
+        self.conn.commit()
+
+    def facts_for(self, project: Optional[str] = None) -> List[Dict[str, Any]]:
+        q, a = "SELECT * FROM facts", ()
+        if project:
+            q, a = q + " WHERE project = ?", (project,)
+        return [dict(r) for r in self.conn.execute(q + " ORDER BY project, node", a).fetchall()]
+
+    def add_sync_event(self, project: str, kind: str, message: str) -> int:
+        cur = self.conn.execute("INSERT INTO sync_events (project, kind, message, created_at) VALUES (?, ?, ?, ?)",
+                                (project, kind, message, _now()))
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def sync_events_since(self, after_id: int = 0, limit: int = 50) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM sync_events WHERE id > ? ORDER BY id ASC LIMIT ?", (int(after_id), int(limit))).fetchall()]
+
+    def recent_sync_events(self, limit: int = 30) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM sync_events ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()]
 
     def llm_calls_today(self) -> Dict[str, int]:
         day = datetime.now(timezone.utc).date().isoformat()

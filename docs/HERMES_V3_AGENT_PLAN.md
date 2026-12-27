@@ -211,3 +211,17 @@ my build sandbox does not, so their tests use recorded fixtures.
 - Verification: Chain-of-Verification (ACL Findings 2024).
 - Architecture: C4 model (context, container, component, code).
 - Go vulnerability database: `ecosystem_specific.imports[].symbols`.
+
+## Build status (2026-12-27)
+
+| Step | Status |
+|---|---|
+| S1 Synchronizer (fingerprints, 120 s debounce, early cutoff, advisory cadence tiered by risk, backoff, quota governor, SSE, live chip + panel) | Built |
+| S2 Exploit Watch (CISA KEV + EPSS, three-signal priority) | Built |
+| S3 Call-graph reachability | Partial: import-level symbol sites only; full call graph not built |
+| S4 Interpreter Chain-of-Verification | Built |
+| S5 Matchmaker rerank (local embeddings if cached, max 2 per owner) | Built |
+| S6 Upgrade-grouped cards | Partial: covered by merge-by-action rule |
+| Change-only notifications | Built |
+
+Tests: backend 610, frontend 257.

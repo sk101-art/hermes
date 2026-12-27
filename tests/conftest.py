@@ -20,12 +20,14 @@ def _isolate_hermes_env():
     explicitly (via monkeypatch or direct assignment) and the original
     shell values are restored afterwards.
     """
-    keys = ["HERMES_DB_PATH", "HERMES_LOCK_PATH", "HERMES_TEST_INSTANCE_ID", "HERMES_API_INLINE_WORKER"]
+    keys = ["HERMES_DB_PATH", "HERMES_LOCK_PATH", "HERMES_TEST_INSTANCE_ID", "HERMES_API_INLINE_WORKER", "HERMES_SYNC", "HERMES_MATCH_EMBEDDINGS"]
     saved = {k: os.environ.get(k) for k in keys}
     for k in keys:
         os.environ.pop(k, None)
     # Tests assert on queued operations; the API's inline worker would race them.
     os.environ["HERMES_API_INLINE_WORKER"] = "0"
+    os.environ["HERMES_SYNC"] = "0"
+    os.environ["HERMES_MATCH_EMBEDDINGS"] = "0"
 
     # Force deterministic offline embeddings for the whole suite: no network,
     # no model download, stable hash-based vectors. Tests that specifically
@@ -71,9 +73,10 @@ def _offline_v2_agents(request, monkeypatch):
         return
     import app.agents.conductor as conductor
 
-    for name in ("fetch_package_meta", "fetch_scorecard", "fetch_release_notes", "fetch_pypi_advisories",
+    for name in ("fetch_kev", "fetch_epss", "fetch_package_meta", "fetch_scorecard", "fetch_release_notes", "fetch_pypi_advisories",
                  "fetch_osv_vuln_detail", "fetch_npm_audit", "plan_parent_bump"):
         monkeypatch.setattr(conductor, name, lambda *_a, **_kw: None)
+    monkeypatch.setattr(conductor, "cve_ids", lambda *_a, **_kw: [])
     import app.agents.daily as daily
     from app.llm.client import LLMClient
 

@@ -51,6 +51,7 @@ from app.agents.scout.fetcher import (
     fetch_pypi_advisories,
 )
 from app.agents.scout.maven import osv_fixed_version, plan_parent_bump, scan_maven_services
+from app.agents.scout.exploit import EPSS_URL, KEV_PAGE, cve_ids, exploitation, fetch_epss, fetch_kev
 from app.agents.scout.meta import fetch_package_meta, fetch_release_notes, fetch_scorecard, months_since
 from app.agents.store import AgentStore
 
@@ -419,6 +420,44 @@ def run_pipeline(
         g_out, _ = timer.step("guardian", _guardian)
         agents_run.append("guardian")
         findings = g_out or []
+
+        # 3b. Exploitation signals (KEV + EPSS) re-rank what ships ------------------
+        def _exploit():
+            if not use_network:
+                return 0, {"skipped": "offline"}
+            shipped = [f for f in findings if f.kind == "security" and f.exposure != "dev"][:40]
+            if not shipped:
+                return 0, {}
+            kev = fetch_kev(cache=cache)
+            if kev is None:
+                failed.append("cisa kev (unreachable)")
+            per = {id(f): sorted({c for a in f.advisory_ids for c in cve_ids(a, cache=cache)}) for f in shipped}
+            epss = fetch_epss([c for cs in per.values() for c in cs], cache=cache)
+            if epss is None and any(per.values()):
+                failed.append("first epss (unreachable)")
+            changed = 0
+            for f in shipped:
+                v = exploitation(per[id(f)], kev, epss)
+                if v["level"] < 0:
+                    continue
+                f.facts["exploitation"] = v["word"]
+                f.facts["cves"] = per[id(f)][:5]
+                if v["level"] == 3:
+                    f.evidence.append(Evidence(title=f"{v['cve']}: listed in the CISA Known Exploited Vulnerabilities catalog", url=KEV_PAGE, source="cisa kev"))
+                    if f.severity != "critical":
+                        f.severity, changed = "critical", changed + 1  # type: ignore[assignment]
+                    f.severity_note = (f.severity_note + " " if f.severity_note else "") + "CISA has seen this exploited in real attacks."
+                elif v["level"] >= 1 and v.get("cve"):
+                    f.evidence.append(Evidence(title=f"{v['cve']}: exploitation forecast (EPSS)", url=f"{EPSS_URL}?cve={v['cve']}", source="first epss"))
+                    if v["level"] == 2:
+                        if f.severity in ("plan", "fyi"):
+                            f.severity, changed = "high", changed + 1  # type: ignore[assignment]
+                        f.severity_note = (f.severity_note + " " if f.severity_note else "") + "Forecast models rate it likely to be exploited soon."
+                elif v["level"] == 0:
+                    f.severity_note = (f.severity_note + " " if f.severity_note else "") + "Forecast models rate it unlikely to be exploited soon."
+            return changed, {"items_in": len(shipped), "items_out": changed, "kev": kev is not None, "epss": epss is not None}
+        timer.step("exploit", _exploit)
+        agents_run.append("exploit")
 
         # 4. Impact Analyst: release notes between current and safe version ------
         def _impact():

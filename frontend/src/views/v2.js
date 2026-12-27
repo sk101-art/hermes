@@ -48,6 +48,7 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
       <span class="v2-project">${escapeHtml(c.project)}</span>
       <span class="v2-effort" title="Estimated effort">${escapeHtml(c.effort || '')}</span>
       ${since ? `<span class="v2-since">${escapeHtml(since)}</span>` : ''}
+      ${(c.facts || {}).exploitation ? `<span class="v2-exploit v2-exploit-${escapeHtml(String((c.facts || {}).exploitation).split(' ')[0].toLowerCase())}">${escapeHtml(c.facts.exploitation)}</span>` : ''}
     </header>
     <h3 class="v2-card-title">${escapeHtml(c.headline)}</h3>
     <dl class="v2-contract">
@@ -167,8 +168,54 @@ function mountSync(btn, onDone) {
 function header(eyebrow, title, lead, withSync = true) {
   return `<div class="page-header-container v2-header">
       <div><span class="eyebrow">${escapeHtml(eyebrow)}</span><h1>${escapeHtml(title)}</h1><p class="lead">${escapeHtml(lead)}</p></div>
-      ${withSync ? '<div class="page-header-meta"><button class="btn btn-primary v2-sync" type="button">Sync</button></div>' : ''}
+      <div class="page-header-meta v2-header-meta"><span class="v2-live" aria-live="polite"><i></i>Auto-sync</span>${withSync ? '<button class="btn btn-secondary v2-sync" type="button" title="Run every agent now (normally not needed)">Sync now</button>' : ''}</div>
     </div>`;
+}
+
+/** Pure: words for the live chip from /v2/sync/status. */
+export function renderLiveChip(st) {
+  if (!st) return '<i></i>Auto-sync';
+  if (!st.enabled) return '<i class="is-off"></i>Auto-sync off';
+  const pending = ensureArray(st.projects).filter((p) => p.pending).length;
+  const b = st.brief || {};
+  const age = b.age_min === null || b.age_min === undefined ? '' : b.age_min < 1 ? 'just now' : b.age_min < 60 ? `${b.age_min} min ago` : `${Math.round(b.age_min / 60)} h ago`;
+  return `<i class="is-${escapeHtml(b.tone || 'good')}"></i>Auto-sync · ${pending ? `${pending} change${pending === 1 ? '' : 's'} settling` : `${escapeHtml(b.word || 'Fresh')}${age ? ` · ${age}` : ''}`}`;
+}
+
+let liveSource = null;
+/** Keep the page live: update the chip, and re-render when the Synchronizer changes something. */
+function goLive(container, rerender) {
+  const chip = container.querySelector('.v2-live');
+  const refreshChip = async () => {
+    try { if (chip) chip.innerHTML = renderLiveChip(await api.getSyncStatus()); } catch { /* offline: keep last */ }
+  };
+  refreshChip();
+  const timer = setInterval(refreshChip, 30000);
+  if (liveSource) { liveSource.close(); liveSource = null; }
+  let pendingRender = null;
+  if (typeof EventSource !== 'undefined') {
+    try {
+      const base = (typeof localStorage !== 'undefined' && localStorage.getItem('hermes_api_url')) || 'http://127.0.0.1:8765';
+      liveSource = new EventSource(`${base.replace(/\/+$/, '')}/v2/events`);
+      liveSource.addEventListener('sync', (ev) => {
+        let e = {};
+        try { e = JSON.parse(ev.data); } catch { /* ignore */ }
+        refreshChip();
+        if (['change_seen', 'early_cutoff'].includes(e.kind)) return;  // nothing visible changed
+        clearTimeout(pendingRender);
+        pendingRender = setTimeout(() => {
+          const note = document.createElement('div');
+          note.className = 'v2-toast';
+          note.setAttribute('role', 'status');
+          note.textContent = `${e.project === '*' ? 'HERMES' : e.project} updated: ${e.message || ''}`;
+          document.body.appendChild(note);
+          setTimeout(() => note.remove(), 5000);
+          rerender();
+        }, 800);
+      });
+    } catch { /* EventSource unavailable: the chip still polls */ }
+  }
+  return () => { clearInterval(timer); clearTimeout(pendingRender); if (liveSource) { liveSource.close(); liveSource = null; } };
 }
 
 function failState(err) {
@@ -181,7 +228,8 @@ export async function renderBriefView(container, store) {
     <div id="v2-region">${renderLoadingState('Loading your brief…', 'h2')}</div></div>`;
   const reload = () => renderBriefView(container, store);
   const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
-  container._viewCleanup = stopSync;
+  const stopLive = goLive(container, reload);
+  container._viewCleanup = () => { stopSync(); stopLive(); };
   try {
     const b = await api.getBriefToday();
     store.setConnection('healthy');
@@ -344,7 +392,9 @@ export async function renderHealthView(container, store, params = {}) {
   container.innerHTML = `<div class="v2-view">${header('Dependencies, freshness, licenses', 'Project health', 'What each project is, what it depends on, and what needs attention.')}
     <div id="v2-region">${renderLoadingState('Loading project health…', 'h2')}</div></div>`;
   const reload = () => renderHealthView(container, store, params);
-  container._viewCleanup = mountSync(container.querySelector('.v2-sync'), reload);
+  const stopSync = mountSync(container.querySelector('.v2-sync'), reload);
+  const stopLive = goLive(container, reload);
+  container._viewCleanup = () => { stopSync(); stopLive(); };
   try {
     if (params.project) {
       await renderProjectPage(container, params.project);
@@ -482,7 +532,24 @@ export const AGENT_ROSTER = [
   { key: 'matchmaker', name: 'Matchmaker', job: 'Finds projects and research close to yours.' },
   { key: 'editor', name: 'Editor + Critic', job: 'Drafts the cards, rejects anything unsupported.' },
   { key: 'visualizer', name: 'Visualizer', job: 'Turns the data into charts and diagrams.' },
+  { key: 'exploit', name: 'Exploit Watch', job: 'Checks which flaws are being exploited (CISA KEV) or likely to be (EPSS).' },
 ];
+
+/** Pure: what the Synchronizer keeps fresh, in words. */
+export function renderSyncPanel(st) {
+  if (!st) return '';
+  const rows = ensureArray(st.projects).map((p) => `<tr><th scope="row">${escapeHtml(p.project)}</th>
+      <td>${ratingChip({ word: (p.freshness || {}).word || 'Unknown', tone: (p.freshness || {}).tone || 'unknown' })}</td>
+      <td>${p.pending ? 'change settling…' : escapeHtml(p.last_reason || '—')}</td>
+      <td>${escapeHtml(p.advisory_cadence || 'after first scan')}</td>
+      <td>${p.failures ? `<span class="v2-agent-err">${p.failures} failure${p.failures === 1 ? '' : 's'}</span>` : 'none'}</td></tr>`).join('');
+  const events = ensureArray(st.events).slice(0, 8).map((e) => `<li><time>${escapeHtml(new Date(e.created_at).toLocaleTimeString())}</time> <b>${escapeHtml(e.project === '*' ? 'All' : e.project)}</b> ${escapeHtml(e.message)}</li>`).join('');
+  return `<section class="v2-syncpanel"><h2 class="v2-section-title">Synchronizer <span class="v2-by">keeps every page current without pressing Sync</span></h2>
+    <p>Daily Brief: ${ratingChip({ word: (st.brief || {}).word || 'Unknown', tone: (st.brief || {}).tone || 'unknown' })} · Radar: ${ratingChip({ word: (st.radar || {}).word || 'Unknown', tone: (st.radar || {}).tone || 'unknown' })} · Free LLM quota: ${st.quota_ok ? ratingChip({ word: 'Plenty left', tone: 'good' }) : ratingChip({ word: 'Saving quota', tone: 'fair' })}</p>
+    ${rows ? `<div class="v2-table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Freshness</th><th scope="col">Last update</th><th scope="col">Vulnerability checks</th><th scope="col">Problems</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+    ${events ? `<h3>What just happened</h3><ul class="v2-events">${events}</ul>` : ''}
+  </section>`;
+}
 
 /** Pure: one tile per agent with its last result across projects. */
 export function renderRoster(steps) {
@@ -503,12 +570,15 @@ export function renderRoster(steps) {
 export async function renderAgentsView(container, store) {
   container.innerHTML = `<div class="v2-view">${header('Which agent ran, how long, what failed', 'Agent trace', 'The last run of every agent, LLM usage against free quotas, and sources that could not be checked.')}
     <div id="v2-region">${renderLoadingState('Loading trace…', 'h2')}</div></div>`;
-  container._viewCleanup = mountSync(container.querySelector('.v2-sync'), () => renderAgentsView(container, store));
+  const reloadA = () => renderAgentsView(container, store);
+  const stopSyncA = mountSync(container.querySelector('.v2-sync'), reloadA);
+  const stopLiveA = goLive(container, reloadA);
+  container._viewCleanup = () => { stopSyncA(); stopLiveA(); };
   try {
-    const rt = await api.getV2Runtime();
+    const [rt, sync] = await Promise.all([api.getV2Runtime(), api.getSyncStatus().catch(() => null)]);
     const region = container.querySelector('#v2-region');
     const usage = ensureArray(rt.llm_by_provider).map((p) => `<tr><td>${escapeHtml(p.provider)}</td><td>${escapeHtml(p.model)}</td><td>${Number(p.calls) || 0}</td><td>${(Number(p.prompt_tokens) || 0) + (Number(p.completion_tokens) || 0)}</td></tr>`).join('');
-    region.innerHTML = `<h2 class="v2-section-title">The team</h2>${renderRoster(rt.trace ? rt.trace.table.map((r) => ({ agent: r.agent, status: r.status, out: r.out, ms: r.ms, error: r.error })) : [])}
+    region.innerHTML = `${renderSyncPanel(sync)}<h2 class="v2-section-title">The team</h2>${renderRoster(rt.trace ? rt.trace.table.map((r) => ({ agent: r.agent, status: r.status, out: r.out, ms: r.ms, error: r.error })) : [])}
       <h2 class="v2-section-title">Timeline</h2>${rt.trace ? chartBlock(rt.trace, { height: 80 + 28 * ensureArray(rt.trace.table).length }) : '<p class="v2-muted">No run yet. Press Sync.</p>'}
       <section><h2 class="v2-section-title">LLM usage</h2><p>Today: ${ratingChip(rateLlmLoad(rt.llm_today && rt.llm_today.calls), rateLlmLoad(rt.llm_today && rt.llm_today.calls).note)}. Providers configured: ${ensureArray(rt.providers_configured).map(escapeHtml).join(', ') || 'none (deterministic mode)'}.</p>
       ${usage ? `<div class="v2-table-wrap"><table><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Tokens</th></tr></thead><tbody>${usage}</tbody></table></div>` : ''}</section>

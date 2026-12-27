@@ -121,3 +121,14 @@ test('every number gets a word', () => {
   const roster = renderRoster([{ agent: 'civic·scout', status: 'ok', out: 9, ms: 12000 }, { agent: 'civic·impact', status: 'failed', out: 0, ms: 10, error: 'TypeError' }]);
   assert.ok(roster.includes('Speed') && roster.includes('v2-agent-failed') && roster.includes('did not run'));
 });
+
+test('live sync chip and synchronizer panel speak in words', async () => {
+  const { renderLiveChip, renderSyncPanel } = await import('../src/views/v2.js');
+  assert.ok(renderLiveChip({ enabled: true, brief: { word: 'Fresh', tone: 'excellent', age_min: 4 }, projects: [] }).includes('Fresh · 4 min ago'));
+  assert.ok(renderLiveChip({ enabled: true, brief: {}, projects: [{ pending: true }] }).includes('1 change settling'));
+  assert.ok(renderLiveChip({ enabled: false }).includes('Auto-sync off'));
+  const panel = renderSyncPanel({ brief: { word: 'Fresh', tone: 'excellent' }, radar: { word: 'Stale', tone: 'poor' }, quota_ok: true,
+    projects: [{ project: 'civic', freshness: { word: 'Current', tone: 'good' }, last_reason: 'code changed', advisory_cadence: 'hourly check', failures: 0 }],
+    events: [{ created_at: '2026-12-27T10:00:00Z', project: 'civic', message: 'Code changed, but nothing visible changed.' }] });
+  for (const s of ['Synchronizer', 'Current', 'hourly check', 'What just happened', 'Plenty left']) assert.ok(panel.includes(s));
+});

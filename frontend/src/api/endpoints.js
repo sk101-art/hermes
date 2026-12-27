@@ -251,6 +251,8 @@ export const api = {
   getGlobalCharts: (options = {}) => requestManager.request('/v2/charts/global', { viewKey: 'radar', ...options }),
   getV2Runtime: (options = {}) => requestManager.request('/v2/runtime', { viewKey: 'agents', ...options }),
   askHermes: (question, project = null, options = {}) => requestManager.request('/ask', { method: 'POST', body: { question, project }, viewKey: 'ask', ...options }),
+  getSyncStatus: (options = {}) => requestManager.request('/v2/sync/status', { viewKey: 'sync', ...options }),
+  syncTick: (options = {}) => requestManager.request('/v2/sync/tick', { method: 'POST', body: {}, viewKey: 'sync', ...options }),
   approveCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/approve`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
   dismissCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/dismiss`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
 };

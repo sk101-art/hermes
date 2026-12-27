@@ -162,11 +162,15 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             do_this = lead.action
 
         effort = max((effort_for(f) for f in fs), key=lambda e: _EFFORT_RANK[e])
+        words = [f.facts.get("exploitation") for f in fs if f.facts.get("exploitation")]
+        order = ["Exploited in the wild", "Likely to be exploited", "Some exploitation risk", "Unlikely to be exploited soon"]
+        exploit_word = min(words, key=order.index) if words else ""
         n_adv_all = len({a for f in fs for a in f.advisory_ids})
         counts = {len(fs), n_adv_all, len(call_sites), len(evidence)}
         counts |= {len(fs) - k for k in (1, 3, 4, 6)} | {len(call_sites) - 3}
         facts = {
             "counts": sorted(c for c in counts if c >= 0),
+            "exploitation": exploit_word,
             "ecosystem": lead.ecosystem,
             "packages": pkg_labels,
             "advisory_ids": sorted({a for f in fs for a in f.advisory_ids}),

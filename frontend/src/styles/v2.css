@@ -256,3 +256,20 @@
 @media (prefers-reduced-motion: reduce) {
   .topo-flow, .topo-tint, .topo-node { animation: none !important; }
 }
+
+/* Live sync chip, toast, exploitation chips, sync panel ---------------------- */
+.v2-header-meta { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.v2-live { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--ink-secondary); background: var(--bg-panel); border: 1px solid var(--v2-line, rgba(124,98,56,.24)); border-radius: var(--radius-full); padding: 6px 14px; box-shadow: var(--bevel, none); }
+.v2-live i { width: 9px; height: 9px; border-radius: 50%; background: #1d6b46; box-shadow: 0 0 0 0 rgba(29,107,70,.5); animation: v2-live 2s ease-out infinite; }
+.v2-live i.is-fair { background: #b8892e; } .v2-live i.is-poor { background: #b91c1c; } .v2-live i.is-off { background: #a8a29e; animation: none; }
+@keyframes v2-live { 0% { box-shadow: 0 0 0 0 rgba(29,107,70,.45); } 100% { box-shadow: 0 0 0 10px rgba(29,107,70,0); } }
+.v2-toast { position: fixed; right: 24px; bottom: 24px; z-index: 50; max-width: 420px; background: #221c14; color: #fff8ee; padding: 12px 16px; border-radius: 12px; box-shadow: 0 14px 30px -12px rgba(0,0,0,.5); font-size: var(--text-sm); animation: v2-rise .25s ease both; }
+.v2-exploit { font-size: var(--text-xs); font-weight: 700; border-radius: var(--radius-full); padding: 1px 9px; border: 1px solid transparent; }
+.v2-exploit-exploited { color: #fff; background: #8e1b16; }
+.v2-exploit-likely { color: #8e1b16; background: #fde8e6; border-color: #f1b8b3; }
+.v2-exploit-some { color: #7a4a06; background: #fdf1d8; border-color: #ecd09a; }
+.v2-exploit-unlikely { color: #1d6b46; background: #ecf8f0; border-color: #bfe4cd; }
+.v2-syncpanel { background: linear-gradient(180deg, #fffcf6, #fbf5ea); border: 1px solid rgba(124,98,56,.24); border-radius: var(--radius-lg); padding: var(--space-5); box-shadow: var(--v2-shadow); }
+.v2-events { list-style: none; padding: 0; display: grid; gap: 6px; font-size: var(--text-sm); color: var(--ink-secondary); }
+.v2-events time { color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); margin-right: 6px; }
+@media (prefers-reduced-motion: reduce) { .v2-live i { animation: none; } }

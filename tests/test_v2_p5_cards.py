@@ -228,5 +228,5 @@ def test_offline_determinism(tmp_path):
     (tmp_path / "package.json").write_text('{"dependencies":{"a":"1.0.0"}}', encoding="utf-8")
     r1 = run_pipeline(tmp_path, "d", cache_path=tmp_path / "c.db", agents_db_path=tmp_path / "a.db", use_network=False)
     r2 = run_pipeline(tmp_path, "d", cache_path=tmp_path / "c.db", agents_db_path=tmp_path / "a.db", use_network=False)
-    assert r1["agents"] == ["cartographer", "scout", "guardian", "impact", "editor", "visualizer"]
+    assert r1["agents"] == ["cartographer", "scout", "guardian", "exploit", "impact", "editor", "visualizer"]
     assert r1["cards"] == r2["cards"] and r1["unchecked"] == []

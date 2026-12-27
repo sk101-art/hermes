@@ -169,6 +169,101 @@ def notify_n8n(brief: Dict[str, Any], base_url: str = "http://127.0.0.1:5173") -
         return False
 
 
+def process_project(store: AgentStore, client: LLMClient, name: str, path: str, cache_db, agents_db,
+                    use_network: bool = True, trigger: str = "manual", batch_id: str = "") -> Dict[str, Any]:
+    """Cartographer..Visualizer for one project, then Interpreter and patch eligibility."""
+    res = run_pipeline(path, name, cache_path=cache_db, agents_db_path=agents_db, use_network=use_network, trigger=trigger)
+    d = store.get_dossier(name)
+    if d:
+        t_i = time.perf_counter()
+        d["synthesis"] = synthesize(d, client, previous=d.get("synthesis"), run_id=batch_id)
+        d["interpretation"] = interpret(d, client, previous=d.get("interpretation"), run_id=batch_id)
+        store.record_step(res["run_id"], "interpreter", "ok", duration_ms=(time.perf_counter() - t_i) * 1000,
+                          items_in=len(d.get("capabilities") or []), items_out=len(d["interpretation"]["features"]),
+                          meta={"produced_by": d["interpretation"]["produced_by"]})
+        store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, res["run_id"])
+    for c in store.open_cards(name):
+        if not c.get("patch"):
+            attach_patch(c, path)
+            if c.get("patch"):
+                store.save_cards_patch(c["id"], name, c["patch"])
+    return {k: res.get(k) for k in ("run_id", "project", "severities", "unchecked", "duration_ms", "dossier_status",
+                                     "failure_reason", "rejected")}
+
+
+def run_matchmaker(store: AgentStore, client: LLMClient, projs: List[Tuple[str, str]], db_path: Optional[str], cache_db,
+                   use_network: bool, batch_id: str, unchecked: List[str]) -> List[Dict[str, Any]]:
+    cache = HttpCache(cache_db)
+    radar: List[Dict[str, Any]] = []
+    try:
+        db_cands = mm.candidates_from_db(db_path)
+        own = [n for n, _ in projs]
+        for name, _path in projs:
+            d = store.get_dossier(name) or {}
+            cands = list(db_cands)
+            if use_network:
+                for q in mm.search_queries(d):
+                    found = mm.github_search(q, cache=cache)
+                    if found is None:
+                        unchecked.append(f"{name}: github search ({q})")
+                    else:
+                        cands += found
+            uniq = {c.id: c for c in cands}
+            t_m = time.perf_counter()
+            scored = mm.rerank(d, mm.score_candidates(d, list(uniq.values()), own_names=own))
+            accepted, rejected = mm.judge(scored, d, client=client)
+            store.record_step(batch_id, "matchmaker", "ok", duration_ms=(time.perf_counter() - t_m) * 1000,
+                              items_in=len(uniq), items_out=len(accepted), meta={"project": name, "rejected": len(rejected)})
+            store.save_matches(name, [m.model_dump() | {"comparison": None} for m in accepted]
+                               + [{**r, "id": f"rej:{name}:{r['id']}", "rejected": True} for r in rejected[:30]])
+            d["comparison"] = mm.comparison_matrix(d, accepted)
+            store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, batch_id)
+            existing = store.open_cards(name)
+            mc = [c.model_dump() for c in match_cards(name, accepted)]
+            store.save_cards(name, batch_id, [c for c in existing if c.get("kind") != "match"] + mc)
+            radar += mm.radar_entries(accepted[:6], d)
+    finally:
+        cache.close()
+    return radar
+
+
+def build_and_save_brief(store: AgentStore, client: LLMClient, projs: List[Tuple[str, str]], batch_id: str, t0: float,
+                         per_project: List[Dict[str, Any]], unchecked: List[str],
+                         radar: Optional[List[Dict[str, Any]]] = None, notify: bool = True) -> Dict[str, Any]:
+    prev_run = (store.latest_brief() or {}).get("run") or {}
+    fresh_names = {r.get("project") for r in per_project}
+    # Projects not re-run in this pass keep their last known status (never claim "all checked" by omission).
+    unchecked = list(unchecked) + [u for u in prev_run.get("unchecked") or [] if u.split(":", 1)[0] not in fresh_names]
+    per_project = list(per_project) + [p for p in prev_run.get("projects") or [] if p.get("project") not in fresh_names]
+    all_cards = [Card(**{k: v for k, v in c.items() if k in Card.model_fields}) for c in store.open_cards()]
+    rows = [heat_row(n, [c.model_dump() for c in all_cards if c.project == n], store.metas_for(n)) for n, _ in projs]
+    charts = [visualizer.health_heatmap(rows).model_dump()]
+    if radar is not None:
+        charts.append(visualizer.radar_quadrant(radar).model_dump())
+    store.save_charts("*", batch_id, charts)
+    tiles = []
+    for n, p in projs:
+        pc = [c for c in all_cards if c.project == n]
+        d = store.get_dossier(n) or {}
+        tiles.append({"project": n, "path": p, "critical": sum(1 for c in pc if c.severity == "critical" and c.exposure != "dev"),
+                      "high": sum(1 for c in pc if c.severity == "high" and c.exposure != "dev"),
+                      "cards": len(pc), "last_scan": d.get("updated_at"), "status": d.get("status", "unknown"),
+                      "summary": ((d.get("interpretation") or {}).get("summary")
+                                  or (d.get("synthesis") or {}).get("sentences") or d.get("summary", ""))})
+    run_info = {"batch_id": batch_id, "finished_at": datetime.now(timezone.utc).isoformat(),
+                "duration_ms": round((time.perf_counter() - t0) * 1000, 1), "projects": per_project,
+                "unchecked": unchecked, "llm": store.llm_calls_today(),
+                "llm_providers": client.providers("fast") + [p for p in client.providers("long") if p not in client.providers("fast")]}
+    brief = build_brief(all_cards, tiles, run_info).model_dump()
+    store.save_brief(brief["date"], brief)
+    if notify:
+        fresh = store.new_or_worse([{"id": c["id"], "severity": c["severity"]} for c in brief["do_today"]])
+        brief["notified"] = notify_n8n({**brief, "do_today": [c for c in brief["do_today"] if c["id"] in fresh]}) if fresh else False
+        if brief["notified"]:
+            store.mark_notified([{"id": c["id"], "severity": c["severity"]} for c in brief["do_today"] if c["id"] in fresh])
+    return brief
+
+
 def run_all(db_path: Optional[str] = None, agents_db: str | Path = "data/agents.db", cache_db: str | Path = "data/cache.db",
             use_network: bool = True, trigger: str = "manual", batch_id: Optional[str] = None,
             projects: Optional[List[Tuple[str, str]]] = None) -> Dict[str, Any]:
@@ -184,81 +279,11 @@ def run_all(db_path: Optional[str] = None, agents_db: str | Path = "data/agents.
     unchecked: List[str] = []
     try:
         for name, path in projs:
-            res = run_pipeline(path, name, cache_path=cache_db, agents_db_path=agents_db, use_network=use_network,
-                               trigger=trigger)
-            unchecked += [f"{name}: {u}" for u in res.get("unchecked", [])]
-            per_project.append({k: res.get(k) for k in ("run_id", "project", "severities", "unchecked", "duration_ms",
-                                                         "dossier_status", "failure_reason", "rejected")})
-            d = store.get_dossier(name)
-            if d:
-                t_i = time.perf_counter()
-                syn = synthesize(d, client, previous=d.get("synthesis"), run_id=batch_id)
-                d["synthesis"] = syn
-                d["interpretation"] = interpret(d, client, previous=d.get("interpretation"), run_id=batch_id)
-                store.record_step(res["run_id"], "interpreter", "ok", duration_ms=(time.perf_counter() - t_i) * 1000,
-                                  items_in=len(d.get("capabilities") or []), items_out=len(d["interpretation"]["features"]),
-                                  meta={"produced_by": d["interpretation"]["produced_by"]})
-                store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, res["run_id"])
-            for c in store.open_cards(name):
-                if not c.get("patch"):
-                    attach_patch(c, path)
-                    if c.get("patch"):
-                        store.save_cards_patch(c["id"], name, c["patch"])
-
-        # Matchmaker over all dossiers
-        cache = HttpCache(cache_db)
-        try:
-            db_cands = mm.candidates_from_db(db_path)
-            own = [n for n, _ in projs]
-            radar: List[Dict[str, Any]] = []
-            for name, _path in projs:
-                d = store.get_dossier(name) or {}
-                cands = list(db_cands)
-                if use_network:
-                    for q in mm.search_queries(d):
-                        found = mm.github_search(q, cache=cache)
-                        if found is None:
-                            unchecked.append(f"{name}: github search ({q})")
-                        else:
-                            cands += found
-                uniq = {c.id: c for c in cands}
-                t_m = time.perf_counter()
-                scored = mm.score_candidates(d, list(uniq.values()), own_names=own)
-                accepted, rejected = mm.judge(scored, d, client=client)
-                store.record_step(batch_id, "matchmaker", "ok", duration_ms=(time.perf_counter() - t_m) * 1000,
-                                  items_in=len(uniq), items_out=len(accepted), meta={"project": name, "rejected": len(rejected)})
-                store.save_matches(name, [m.model_dump() | {"comparison": None} for m in accepted]
-                                   + [{**r, "id": f"rej:{name}:{r['id']}", "rejected": True} for r in rejected[:30]])
-                comp = mm.comparison_matrix(d, accepted)
-                d["comparison"] = comp
-                store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, batch_id)
-                existing = store.open_cards(name)
-                mc = [c.model_dump() for c in match_cards(name, accepted)]
-                store.save_cards(name, batch_id, [c for c in existing if c.get("kind") != "match"] + mc)
-                radar += mm.radar_entries(accepted[:6], d)
-        finally:
-            cache.close()
-
-        # Heatmap + Brief
-        all_cards = [Card(**{k: v for k, v in c.items() if k in Card.model_fields}) for c in store.open_cards()]
-        rows = [heat_row(n, [c.model_dump() for c in all_cards if c.project == n], store.metas_for(n)) for n, _ in projs]
-        heat = visualizer.health_heatmap(rows)
-        store.save_charts("*", batch_id, [heat.model_dump(), visualizer.radar_quadrant(radar).model_dump()])
-        tiles = []
-        for n, p in projs:
-            pc = [c for c in all_cards if c.project == n]
-            d = store.get_dossier(n) or {}
-            tiles.append({"project": n, "path": p, "critical": sum(1 for c in pc if c.severity == "critical" and c.exposure != "dev"),
-                          "high": sum(1 for c in pc if c.severity == "high" and c.exposure != "dev"),
-                          "cards": len(pc), "last_scan": d.get("updated_at"), "status": d.get("status", "unknown"),
-                          "summary": (d.get("synthesis") or {}).get("sentences") or d.get("summary", "")})
-        run_info = {"batch_id": batch_id, "finished_at": datetime.now(timezone.utc).isoformat(),
-                    "duration_ms": round((time.perf_counter() - t0) * 1000, 1), "projects": per_project,
-                    "unchecked": unchecked, "llm": store.llm_calls_today(),
-                    "llm_providers": client.providers("fast") + [p for p in client.providers("long") if p not in client.providers("fast")]}
-        brief = build_brief(all_cards, tiles, run_info).model_dump()
-        store.save_brief(brief["date"], brief)
-        brief["notified"] = notify_n8n(brief)
+            r = process_project(store, client, name, path, cache_db, agents_db, use_network, trigger, batch_id)
+            unchecked += [f"{name}: {u}" for u in r.get("unchecked") or []]
+            per_project.append(r)
+        radar = run_matchmaker(store, client, projs, db_path, cache_db, use_network, batch_id, unchecked)
+        brief = build_and_save_brief(store, client, projs, batch_id, t0, per_project, unchecked, radar)
         store.finish_run(batch_id, status="completed", summary={"projects": len(projs), "do_today": len(brief["do_today"]),
                                                                 "worth_knowing": len(brief["worth_knowing"]),
                                                                 "unchecked": unchecked[:50]})

@@ -64,6 +64,32 @@ class Renamed(BaseModel):
     description: str = Field(description="one plain sentence: what it lets someone do")
 
 
+class Check(BaseModel):
+    id: str
+    supported: bool
+    reason: str = ""
+
+
+class Verification(BaseModel):
+    checks: List[Check] = Field(default_factory=list)
+
+
+def _snippet(root: str, evidence: List[str], radius: int = 4) -> str:
+    """A few lines of code around the first evidence location (sent only when snippets are allowed)."""
+    for ev in evidence[:1]:
+        path, _, line = ev.partition(":")
+        p = os.path.join(root, path.split("#")[0])
+        if not os.path.isfile(p):
+            continue
+        try:
+            lines = open(p, encoding="utf-8", errors="ignore").read().splitlines()
+        except OSError:
+            continue
+        n = int(line) if line.isdigit() else 1
+        return "\n".join(lines[max(0, n - 1 - radius): n + radius])[:700]
+    return ""
+
+
 class Interpretation(BaseModel):
     summary: Optional[str] = Field(default=None, description="one plain sentence: what the project is for")
     features: List[Renamed] = Field(default_factory=list)
@@ -268,6 +294,19 @@ def interpret(dossier: Dict[str, Any], client=None, previous: Optional[Dict[str,
     if res is None:
         return base
     by_id = {r.id: r for r in res.features}
+    # Chain-of-Verification: check each proposed name against the code it claims to describe.
+    root = dossier.get("root_path") or ""
+    to_check = [(f, by_id[f["id"]]) for f in base["features"] if f["id"] in by_id and _valid_name(by_id[f["id"]].name)]
+    if to_check:
+        q = "\n\n".join(f"{f['id']}: proposed name '{r.name}' / '{r.description}'\n"
+                         f"{wrap_untrusted_content(_snippet(root, f['evidence']) or f['description'], f['evidence'][0] if f['evidence'] else 'code', 800)}"
+                         for f, r in to_check)
+        ver, _p = client.structured("fast", "For each feature, answer whether the proposed name and description are supported by "
+                                    "the code or text shown (supported=true only if clearly supported).\n\n" + q, Verification, run_id=run_id)
+        if ver is not None:
+            ok_ids = {c.id for c in ver.checks if c.supported}
+            by_id = {k: v for k, v in by_id.items() if k in ok_ids}
+            base["verified"] = sorted(ok_ids)
     changed = 0
     for f in base["features"]:
         r = by_id.get(f["id"])
