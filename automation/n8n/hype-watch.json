@@ -12,7 +12,7 @@
      "id": "a3", "name": "Fetch launch posts", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [240, 0]},
     {"parameters": {"fieldToSplitOut": "hits", "options": {}},
      "id": "a4", "name": "One per post", "type": "n8n-nodes-base.splitOut", "typeVersion": 1, "position": [460, 0]},
-    {"parameters": {"method": "POST", "url": "={{ $env.HERMES_URL || 'http://localhost:8000' }}/court/audit",
+    {"parameters": {"method": "POST", "url": "={{ $env.HERMES_URL || 'http://127.0.0.1:8765' }}/court/audit",
        "sendBody": true, "specifyBody": "json",
        "jsonBody": "={{ JSON.stringify({ text: $json.title || $json.body.text, subject: $json.body ? $json.body.subject : null, source_url: $json.url, llm: 'auto', save: true }) }}"},
      "id": "a5", "name": "HERMES Claim Court", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [700, 110]},

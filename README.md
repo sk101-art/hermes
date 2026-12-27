@@ -82,7 +82,7 @@ python -m app.court "..." --llm ollama --save
 
 python -m eval.run_eval                   # metrics
 python -m app.court.ledger                # docs/index.html from saved verdicts
-uvicorn app.api.server:app --port 8000    # POST /court/audit, GET /court/verdicts
+python -m app.api.server --port 8765    # POST /court/audit, GET /court/verdicts (start.bat runs this)
 python -m app.mcp.server                  # MCP tool: audit_claim (Claude Desktop, Cursor, n8n)
 ```
 

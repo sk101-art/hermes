@@ -145,7 +145,7 @@ The current 24 cases are synthetic and were written by the same author as the ru
 
 ### n8n
 ```powershell
-uvicorn app.api.server:app --port 8000
+python -m app.api.server --port 8765
 ```
 1. Run n8n: `npx n8n`, or Docker: `docker run -it --rm -p 5678:5678 n8nio/n8n`.
 2. Import `automation/n8n/hype-watch.json` (Workflows → Import from file).
@@ -157,7 +157,7 @@ uvicorn app.api.server:app --port 8000
 
 | Failure | Cause | Fix |
 |---|---|---|
-| n8n in Docker can't reach `localhost:8000` | Docker networking | Use `HERMES_URL=http://host.docker.internal:8000` |
+| n8n in Docker can't reach `localhost:8765` | Docker networking | Use `HERMES_URL=http://host.docker.internal:8765` |
 | Import error "unknown node type" | Older n8n version | Update n8n. Or rebuild the 6 nodes by hand: Schedule, Webhook, HTTP Request, Split Out, HTTP Request, IF, Telegram |
 | `$env` access denied in n8n | `N8N_BLOCK_ENV_ACCESS_IN_NODE` is true | Set it to `false`, or hard-code the URL in the HTTP node |
 | No Telegram bot | – | Swap the Telegram node for an Email or Discord node. The IF logic stays the same |
