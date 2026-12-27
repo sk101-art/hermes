@@ -49,7 +49,7 @@ def _extract_floor(spec: Optional[str]) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def _trim_sentence(text: str, limit: int = 140) -> str:
+def _trim_sentence(text: str, limit: int = 160) -> str:
     clean = re.sub(r"\s+", " ", text).strip()
     if len(clean) <= limit:
         return clean
@@ -57,7 +57,7 @@ def _trim_sentence(text: str, limit: int = 140) -> str:
     if m and m.start() > 40:
         return clean[: m.start() + 1]
     cut = clean[:limit].rsplit(" ", 1)[0]
-    return cut.rstrip(",;:") + "."
+    return cut.rstrip(",;:") + "…"
 
 
 def _installed_pypi_version(pkg: str) -> Optional[str]:
