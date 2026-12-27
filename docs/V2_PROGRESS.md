@@ -13,7 +13,7 @@ Date: 2026-12-27 | Branch: `v1`
 - [ ] **TODO** — **P1-E2:** Store README feature/usage bullets explicitly in the dossier evidence pack and print `tcp`'s.
 - [x] **DONE** — **P1-E3:** Maven parent/BOM resolution from `https://repo1.maven.org/maven2/` (cached in `data/cache.db`, max depth 5): `api-gateway` (`16` resolved / `5` unresolved), `auth-service` (`17` / `4`), `order-service` (`12` / `2`), `payment-service` (`12` / `2`).
 - [ ] **TODO** — **P1-E4:** Spring Cloud Gateway plain `http://` URI routes → edges matched to compose service names.
-- [x] **DONE** — **P2-C1:** Maven OSV advisories (`api.osv.dev/v1/querybatch`, 18 unique deps checked, enriched via `/v1/vulns/{id}`): `spring-boot-starter-actuator@3.2.5` (`high`, `min_safe: 3.5.12`, BOM bump), `jjwt-impl@0.12.5` (`high`, `auth-service` login tokens, no fix released), `postgresql@42.6.2` (`high`, `min_safe: 42.7.11`, BOM bump).
+- [x] **DONE** — **P2-C1:** Maven OSV advisories (`api.osv.dev/v1/querybatch`, 18 unique deps checked, enriched via `/v1/vulns/{id}`): combined BOM action **`bump spring-boot-starter-parent 3.2.5 → 3.5.15`** (verified from `repo1.maven.org`: `3.5.12–3.5.14` manage `postgresql 42.7.10`, `3.5.15` manages `42.7.11` and satisfies `actuator >=3.5.12` + `postgresql >=42.7.11`); separate `auth-service` finding `jjwt-impl@0.12.5` (`high`, signs/verifies login tokens, no fix released).
 - [ ] **TODO** — **P2-C2:** OpenSSF Scorecard per direct dependency GitHub repo.
 - [ ] **TODO** — **P2-C3:** Abandoned package check (>18 months since last release from PyPI/npm metadata).
 - [ ] **TODO** — **P2-C4:** License conflict check vs project license.
