@@ -356,7 +356,8 @@ def match_project_with_cluster(
 
     # Audited concern signals (vulnerability, breaking change, deprecation, ...)
     # These are the ONLY basis for engineering concerns — never impact score.
-    reason_codes.extend(detect_concern_reason_codes(cluster_events, cluster_claims))
+    if os.getenv("HERMES_LEGACY_KEYWORD_CONCERNS", "0") == "1":
+        reason_codes.extend(detect_concern_reason_codes(cluster_events, cluster_claims))
 
     match_id = f"match:{project.id}:{cluster.id}"
     now = datetime.now(timezone.utc)

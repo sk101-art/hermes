@@ -772,6 +772,12 @@ def enqueue_refresh(req: RefreshRequest, response: Response, db: Database = Depe
             detail="Scope 'project_scan' requires target_id (the project to scan).",
         )
 
+    now = datetime.now(timezone.utc)
+    # Expire any stale queued/running operations before checking for conflicts
+    # so a crashed worker can never leave a scope permanently stuck.
+    if hasattr(db, "recover_stale_refresh_operations"):
+        db.recover_stale_refresh_operations(now)
+
     cursor = db.conn.cursor()
     cursor.execute(
         "SELECT * FROM refresh_operations WHERE scope = ? AND status IN ('queued', 'running') LIMIT 1",
@@ -790,7 +796,6 @@ def enqueue_refresh(req: RefreshRequest, response: Response, db: Database = Depe
                 detail=f"An active refresh operation is already running/queued in scope '{scope}'."
             )
 
-    now = datetime.now(timezone.utc)
     op = RefreshOperation(
         id=f"refresh:{scope}:{now.timestamp()}",
         scope=scope,
