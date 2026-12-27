@@ -55,7 +55,13 @@ def _get_adapter_factories(sources_cfg: Dict[str, Any]) -> Dict[str, Tuple[Calla
     """Returns factory functions for creating adapters on demand only when due."""
     return {
         "github": (
-            lambda: GitHubAdapter(queries=sources_cfg.get("github", {}).get("queries")),
+            lambda: GitHubAdapter(
+                queries=sources_cfg.get("github", {}).get("queries"),
+                min_stars=sources_cfg.get("github", {}).get("min_stars", 50),
+                active_days=sources_cfg.get("github", {}).get("active_days", 30),
+                new_repo_days=sources_cfg.get("github", {}).get("new_repo_days", 14),
+                new_repo_min_stars=sources_cfg.get("github", {}).get("new_repo_min_stars", 25),
+            ),
             50,
         ),
         "github_releases": (

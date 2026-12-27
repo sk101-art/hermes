@@ -55,7 +55,13 @@ def run():
     if gh_cfg.get("enabled", True):
         adapters.append((
             "GitHub Repositories",
-            GitHubAdapter(queries=gh_cfg.get("queries")),
+            GitHubAdapter(
+                queries=gh_cfg.get("queries"),
+                min_stars=gh_cfg.get("min_stars", 50),
+                active_days=gh_cfg.get("active_days", 30),
+                new_repo_days=gh_cfg.get("new_repo_days", 14),
+                new_repo_min_stars=gh_cfg.get("new_repo_min_stars", 25),
+            ),
             gh_cfg.get("max_results", 100),
         ))
 

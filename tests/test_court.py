@@ -245,3 +245,37 @@ def test_court_api_reads_verdicts_beside_operational_db(tmp_path, monkeypatch):
     s = c.get("/court/summary").json()
     assert v["count"] == 1 and v["verdicts"][0]["label"] == "contradicted"
     assert s["total"] == 1 and s["labels"] == {"contradicted": 1} and s["last_run"]["audited"] == 1
+
+
+# ---------------------------------------------------------------- ingestion quality (GitHub)
+def test_github_adapter_filters_low_quality_repos(monkeypatch):
+    from datetime import datetime, timezone
+    import app.adapters.github as gh
+
+    seen_params = []
+
+    class Resp:
+        status_code = 200
+        def __init__(self, items): self._items = items
+        def json(self): return {"items": self._items}
+
+    class Session:
+        def get(self, url, headers=None, params=None, timeout=None):
+            seen_params.append(params)
+            return Resp([
+                {"id": 1, "stargazers_count": 4200, "full_name": "big/active"},
+                {"id": 2, "stargazers_count": 3, "full_name": "someone/homework"},
+                {"id": 3, "stargazers_count": 900, "fork": True, "full_name": "fork/copy"},
+                {"id": 4, "stargazers_count": 30, "full_name": "new/rising"},
+            ])
+
+    monkeypatch.setattr(gh.requests, "Session", Session)
+    a = gh.GitHubAdapter(queries=["LLM inference"], now=datetime(2026, 12, 27, tzinfo=timezone.utc))
+    out = a.fetch(limit=50)
+    names = [r["full_name"] for r in out]
+    assert "someone/homework" not in names and "fork/copy" not in names
+    assert "big/active" in names
+    qs = [p["q"] for p in seen_params]
+    assert any("stars:>=50 pushed:>=2026-11-27" in q for q in qs)
+    assert any("created:>=2026-12-13" in q for q in qs)
+    assert all(p["sort"] == "stars" and "fork:false" in p["q"] for p in seen_params)

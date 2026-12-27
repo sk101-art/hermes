@@ -1,8 +1,13 @@
-﻿sources:
+sources:
   github:
     enabled: true
     priority: 1.0
     max_results: 100
+    # Quality gates: established active repos + genuinely rising new ones.
+    min_stars: 50            # "active" search: at least this many stars...
+    active_days: 30          # ...and pushed within this many days
+    new_repo_days: 14        # "rising" search: created within this many days...
+    new_repo_min_stars: 25   # ...with at least this many stars already
     queries:
       - "LLM inference"
       - "CUDA inference"
