@@ -1,0 +1,100 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HERMES · Project Health (prototype, real scan)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>
+:root{--paper:#f3ede2;--panel:#fffcf6;--ink:#221c14;--mute:#5b4c39;--line:rgba(124,98,56,.26);--gold:#84600f;--gold2:#b8892e;--ok:#2f6b47;--warn:#9a6a10;--bad:#a3211b;
+--bevel:inset 0 1px 0 rgba(255,255,255,.85),0 6px 16px -4px rgba(80,58,20,.14),0 2px 4px rgba(80,58,20,.05);--press:inset 0 2px 4px rgba(80,58,20,.14)}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 500px at 8% -10%,rgba(217,178,92,.16),transparent 60%),var(--paper);color:var(--ink);font:15px/1.6 "Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:40px 28px 80px}
+h1,h2,h3{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;margin:0}
+.eyebrow{font:700 11px/1 ui-monospace,monospace;letter-spacing:.16em;color:var(--gold);text-transform:uppercase}
+.hero{display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:end;margin-bottom:28px}
+.hero h1{font-size:44px;margin:10px 0 8px}.hero p{color:var(--mute);margin:0;max-width:62ch}
+.stack{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.chip{font-size:12px;padding:3px 10px;border-radius:99px;background:#f2e9d9;box-shadow:var(--press)}
+.score{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--bevel)}
+.kpi b{display:block;font:700 30px/1.1 Georgia,serif}.kpi span{font-size:12px;color:var(--mute)}.kpi.bad b{color:var(--bad)}.kpi.warn b{color:var(--warn)}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+.card{background:linear-gradient(180deg,#fffdf8,var(--panel));border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:var(--bevel)}
+.card h2{font-size:20px;margin-bottom:4px}.sub{color:var(--mute);font-size:13px;margin:0 0 12px}
+.actions{display:grid;gap:14px;margin-bottom:20px}
+.act{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:start}
+.sev{font:800 11px/1 ui-monospace,monospace;letter-spacing:.1em;padding:7px 10px;border-radius:8px;color:#fff;text-transform:uppercase}
+.sev.critical{background:var(--bad)}.sev.high{background:#b4441b}.sev.plan{background:var(--warn)}
+.rows{display:grid;grid-template-columns:150px 1fr;gap:4px 14px;font-size:14px}.rows dt{color:var(--mute);font-weight:600}.rows dd{margin:0}
+code{font:12.5px ui-monospace,monospace;background:#f2e9d9;padding:2px 6px;border-radius:6px;box-shadow:var(--press)}
+.cmd{display:block;margin-top:8px;padding:8px 10px}
+.btn{font:600 13px system-ui;color:#fff;border:1px solid #6a4c0b;border-radius:10px;padding:8px 12px;background:linear-gradient(180deg,#a77b22,#84600f 55%,#6a4c0b);box-shadow:inset 0 1px 0 rgba(255,232,170,.5),0 5px 12px -6px rgba(106,76,11,.6);cursor:pointer;white-space:nowrap}
+.chart{height:380px}.chart.sm{height:260px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.note{font-size:12px;color:var(--mute);margin-top:10px}.ill{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--mute);margin-top:8px}
+.cmp{width:100%;border-collapse:collapse;font-size:13px}.cmp th,.cmp td{padding:8px;border-bottom:1px solid var(--line);text-align:left}.cmp th{color:var(--mute);font-weight:600}
+.yes{color:var(--ok);font-weight:700}.no{color:var(--bad);font-weight:700}
+@media(max-width:900px){.hero,.grid{grid-template-columns:1fr}.act{grid-template-columns:1fr}}
+</style></head><body><div class="wrap">
+<section class="hero"><div>
+<span class="eyebrow">Project health · scanned live from requirements.txt, package.json, PyPI and npm audit</span>
+<h1>HERMES</h1>
+<p>Local-first tech-intelligence engine: a FastAPI backend and Vite frontend that ingest GitHub, arXiv and Hacker News, cluster them with sentence-transformers, and audit AI release claims with a LangGraph agent.</p>
+<div class="stack"><span class="chip">Python 3.11</span><span class="chip">FastAPI</span><span class="chip">LangGraph</span><span class="chip">sentence-transformers</span><span class="chip">SQLite FTS5</span><span class="chip">MCP</span><span class="chip">Vite</span><span class="chip">Playwright</span></div>
+</div><div class="score">
+<div class="kpi bad"><b>1</b><span>critical (frontend)</span></div>
+<div class="kpi warn"><b>4</b><span>high (frontend)</span></div>
+<div class="kpi warn"><b>27</b><span>advisories your version floors still allow</span></div>
+</div></section>
+
+<h2 style="margin-bottom:10px">Today: 3 things worth doing</h2>
+<section class="actions">
+<div class="card act"><span class="sev critical">Critical</span><dl class="rows">
+<dt>Your project</dt><dd>Frontend dev server uses <code>vite</code> pinned to <code>"latest"</code>, currently 8.2.x.</dd>
+<dt>Found</dt><dd>Advisory in vite's bundled <code>launch-editor</code>: <code>escapeCmdArgs()</code> omits % escaping <b>on Windows</b>.</dd>
+<dt>Why it matters to you</dt><dd>You develop on Windows and run <code>npm run dev</code> from <code>start.bat</code> daily. Fixed in 8.4.6, a minor release with no breaking changes.</dd>
+<dt>Do this</dt><dd><code class="cmd">cd frontend; npm install vite@^8.4.6; npm test</code></dd></dl><button class="btn">Open fix PR</button></div>
+<div class="card act"><span class="sev high">High</span><dl class="rows">
+<dt>Your project</dt><dd><code>requirements.txt</code> uses <code>&gt;=</code> floors. Your machine has safe versions, but a fresh install on CI or a teammate's laptop may not.</dd>
+<dt>Found</dt><dd>8 floors allow 27 advisories. Worst: <code>mcp&gt;=1.2.0</code> allows 10 (safe from 1.28.1) and <code>requests&gt;=2.31.0</code> allows 6 (safe from 2.33.0).</dd>
+<dt>Why it matters to you</dt><dd>GitLab CI builds from <code>requirements.txt</code>, so a clean runner could pick a vulnerable version.</dd>
+<dt>Do this</dt><dd>Raise the floors: <code>mcp&gt;=1.28.1,&lt;2</code>, <code>requests&gt;=2.33.0</code>, <code>fastapi&gt;=0.109.1</code>, <code>langgraph&gt;=1.0.10</code>, <code>pydantic&gt;=2.4.0</code>, <code>python-dotenv&gt;=1.2.2</code>. Two fixes cross a major version (<code>pytest&gt;=9.0.3</code>, <code>sentence-transformers&gt;=5.6.0</code>): run the full test suite before raising those.</dd></dl><button class="btn">Apply floors</button></div>
+<div class="card act"><span class="sev plan">Plan</span><dl class="rows">
+<dt>Your project</dt><dd>MCP server in <code>app/mcp/server.py</code> line 3: <code>from mcp.server.fastmcp import FastMCP</code>.</dd>
+<dt>Found</dt><dd><code>mcp</code> 2.4.1 is out. You're held at 1.x by <code>&lt;2</code>, and 2.x moved this import (seen in the sandbox this week).</dd>
+<dt>Why it matters to you</dt><dd>One file to migrate. 1.x will stop getting fixes eventually, and your Claim Court MCP tool depends on it.</dd>
+<dt>Do this</dt><dd>Read the 2.x migration notes, update the one import, run the MCP tests, then lift the pin. Estimate: about 30 minutes.</dd></dl><button class="btn">Show migration</button></div>
+</section>
+
+<section class="grid">
+<div class="card"><h2>Dependency map</h2><p class="sub">Your project at the centre. Colour shows what needs attention. Hover for versions.</p>
+<div id="graph" class="chart"></div>
+<div class="legend"><span><i style="background:#a3211b"></i>advisory now</span><span><i style="background:#c9952d"></i>floor allows advisories</span><span><i style="background:#7a6a55"></i>major version behind</span><span><i style="background:#2f6b47"></i>healthy</span></div></div>
+<div style="display:grid;gap:20px">
+<div class="card"><h2>Advisories by package</h2><p class="sub">Python: what the floors allow · npm: what is installed now</p><div id="bars" class="chart sm"></div></div>
+<div class="card"><h2>Freshness</h2><p class="sub">Latest upstream release per Python dependency · gold = you're behind</p><div id="fresh" class="chart sm"></div></div>
+</div></section>
+
+<section class="card" style="margin-top:20px"><h2>Projects like yours</h2><p class="sub">How the Analyst agent should compare your project with one it found, feature by feature.</p>
+<table class="cmp"><tr><th>Capability</th><th>HERMES</th><th>Example: a found "AI news radar" repo</th><th>Worth borrowing?</th></tr>
+<tr><td>Evidence-checked claims</td><td class="yes">Yes (Claim Court)</td><td class="no">No</td><td>Your edge: keep it</td></tr>
+<tr><td>Dependency advisories for your projects</td><td class="yes">Planned</td><td class="no">No</td><td>Your edge once built</td></tr>
+<tr><td>Weekly trend charts</td><td class="no">No</td><td class="yes">Yes</td><td>Yes: one ECharts view</td></tr>
+<tr><td>Email / Telegram digest</td><td class="yes">n8n workflow</td><td class="yes">Yes</td><td>Parity</td></tr></table>
+<div class="ill">Illustrative row: the Analyst agent fills this from the found repo's README and code. It's not a real repo yet.</div></section>
+<p class="note">Generated from a live scan on 2026-12-27. Data: PyPI JSON API (includes OSV advisories per version), npm audit, the repo's own files. The sandbox blocked deps.dev, OSV direct and Scorecard; they will run on the user's machine.</p>
+</div>
+<script>
+const D={"nodes": [{"name": "HERMES", "cat": "project"}, {"name": "pydantic", "cat": "floor", "eco": "PyPI", "inst": "2.13.5", "latest": "2.14.4", "floorv": 2}, {"name": "python-dotenv", "cat": "floor", "eco": "PyPI", "inst": "1.2.3", "latest": "1.2.5", "floorv": 2}, {"name": "PyYAML", "cat": "ok", "eco": "PyPI", "inst": "6.0.3", "latest": "6.0.5", "floorv": 0}, {"name": "requests", "cat": "floor", "eco": "PyPI", "inst": "2.34.2", "latest": "2.34.2", "floorv": 6}, {"name": "pytest", "cat": "floor", "eco": "PyPI", "inst": "9.1.1", "latest": "9.2.0", "floorv": 2}, {"name": "sentence-transformers", "cat": "floor", "eco": "PyPI", "inst": "6.3.0", "latest": "6.3.0", "floorv": 2}, {"name": "numpy", "cat": "ok", "eco": "PyPI", "inst": "2.5.3", "latest": "2.5.5", "floorv": 0}, {"name": "fastapi", "cat": "floor", "eco": "PyPI", "inst": "0.168.5", "latest": "0.168.5", "floorv": 1}, {"name": "uvicorn", "cat": "ok", "eco": "PyPI", "inst": "0.54.0", "latest": "0.58.0", "floorv": 0}, {"name": "playwright", "cat": "ok", "eco": "PyPI", "inst": "1.63.0", "latest": "1.66.1", "floorv": 0}, {"name": "langgraph", "cat": "floor", "eco": "PyPI", "inst": "1.3.6", "latest": "1.3.6", "floorv": 2}, {"name": "mcp", "cat": "floor", "eco": "PyPI", "inst": "1.30.0", "latest": "2.4.1", "floorv": 10}, {"name": "jsdom", "cat": "vuln", "eco": "npm", "severity": "high", "direct": true}, {"name": "parse5", "cat": "vuln", "eco": "npm", "severity": "high", "direct": false}, {"name": "source-map-js", "cat": "vuln", "eco": "npm", "severity": "high", "direct": false}, {"name": "vite", "cat": "vuln", "eco": "npm", "severity": "critical", "direct": true}, {"name": "ws", "cat": "vuln", "eco": "npm", "severity": "high", "direct": false}], "links": [{"source": "HERMES", "target": "pydantic"}, {"source": "HERMES", "target": "python-dotenv"}, {"source": "HERMES", "target": "PyYAML"}, {"source": "HERMES", "target": "requests"}, {"source": "HERMES", "target": "pytest"}, {"source": "HERMES", "target": "sentence-transformers"}, {"source": "HERMES", "target": "numpy"}, {"source": "HERMES", "target": "fastapi"}, {"source": "HERMES", "target": "uvicorn"}, {"source": "HERMES", "target": "playwright"}, {"source": "HERMES", "target": "langgraph"}, {"source": "HERMES", "target": "mcp"}, {"source": "HERMES", "target": "jsdom"}, {"source": "jsdom", "target": "parse5"}, {"source": "vite", "target": "source-map-js"}, {"source": "HERMES", "target": "vite"}, {"source": "vite", "target": "ws"}], "floor_total": 27, "npm_sev": {"critical": 1, "high": 4}, "fresh": [{"name": "pydantic", "date": "2026-11-19", "behind": true}, {"name": "python-dotenv", "date": "2026-12-26", "behind": true}, {"name": "PyYAML", "date": "2026-12-15", "behind": true}, {"name": "requests", "date": "2026-05-14", "behind": false}, {"name": "pytest", "date": "2026-10-27", "behind": true}, {"name": "sentence-transformers", "date": "2026-11-11", "behind": false}, {"name": "numpy", "date": "2026-11-15", "behind": true}, {"name": "fastapi", "date": "2026-12-25", "behind": false}, {"name": "uvicorn", "date": "2026-12-16", "behind": true}, {"name": "playwright", "date": "2026-12-18", "behind": true}, {"name": "langgraph", "date": "2026-12-22", "behind": false}, {"name": "mcp", "date": "2026-12-23", "behind": true}], "py_floor": [{"name": "pydantic", "n": 2}, {"name": "python-dotenv", "n": 2}, {"name": "requests", "n": 6}, {"name": "pytest", "n": 2}, {"name": "sentence-transformers", "n": 2}, {"name": "fastapi", "n": 1}, {"name": "langgraph", "n": 2}, {"name": "mcp", "n": 10}]};
+const col={project:'#84600f',vuln:'#a3211b',floor:'#c9952d',major:'#7a6a55',ok:'#2f6b47'};
+const g=echarts.init(document.getElementById('graph'));
+g.setOption({tooltip:{formatter:p=>{const d=p.data;if(!d.eco)return d.name;return `<b>${d.name}</b> · ${d.eco}<br>`+(d.inst?`installed ${d.inst} · latest ${d.latest}<br>`:'')+(d.floorv?`${d.floorv} advisories allowed by floor`:'')+(d.severity?`severity ${d.severity}${d.direct?' · direct':' · transitive'}`:'')}},
+series:[{type:'graph',layout:'force',roam:true,draggable:true,force:{repulsion:420,edgeLength:[90,170],gravity:.08},label:{show:true,position:'right',distance:6,fontSize:11,color:'#3e3427',backgroundColor:'rgba(255,252,246,.85)',padding:[1,4],borderRadius:4},
+lineStyle:{color:'rgba(124,98,56,.35)',width:1.2,curveness:.15},emphasis:{focus:'adjacency'},
+data:D.nodes.map(n=>({...n,symbolSize:n.cat==='project'?54:(n.cat==='vuln'?30:22),itemStyle:{color:col[n.cat],shadowBlur:8,shadowColor:'rgba(80,58,20,.25)',borderColor:'#fffcf6',borderWidth:2},label:{fontWeight:n.cat==='project'?700:400}})),
+links:D.links}],animationDurationUpdate:900});
+const b=echarts.init(document.getElementById('bars'));
+const rows=[...D.py_floor.map(x=>[x.name,x.n,'PyPI floor']),...Object.entries({vite:1,jsdom:1,parse5:1,'source-map-js':1,ws:1}).map(([k,v])=>[k,v,'npm now'])];
+b.setOption({grid:{left:110,right:20,top:10,bottom:24},xAxis:{type:'value',splitLine:{lineStyle:{color:'rgba(124,98,56,.15)'}}},yAxis:{type:'category',data:rows.map(r=>r[0]),axisLabel:{color:'#5b4c39'}},
+tooltip:{},series:[{type:'bar',data:rows.map(r=>({value:r[1],itemStyle:{color:r[2]==='npm now'?(r[0]==='vite'?'#a3211b':'#b4441b'):'#c9952d',borderRadius:[0,6,6,0]}})),barWidth:12,animationDelay:i=>i*60}]});
+const f=echarts.init(document.getElementById('fresh'));
+f.setOption({grid:{left:110,right:20,top:10,bottom:30},xAxis:{type:'time',splitLine:{lineStyle:{color:'rgba(124,98,56,.15)'}}},yAxis:{type:'category',data:D.fresh.map(x=>x.name),axisLabel:{color:'#5b4c39'}},
+tooltip:{formatter:p=>`${p.data[1]} · latest release ${p.data[0]}`},series:[{type:'scatter',symbolSize:12,data:D.fresh.map(x=>({value:[x.date,x.name],itemStyle:{color:x.behind?'#b8892e':'#2f6b47',borderColor:'#fffcf6',borderWidth:2}}))}]});
+addEventListener('resize',()=>[g,b,f].forEach(c=>c.resize()));
+</script></body></html>
