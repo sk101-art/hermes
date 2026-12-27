@@ -411,7 +411,8 @@ async function renderProjectPage(container, name) {
   const charts = Object.fromEntries(ensureArray(p.charts).map((c) => [c.id, c]));
   const deps = ensureArray(p.dossier.dependencies).map((d) => d.name);
   const dep = p.deploy ? `<div class="v2-page-deploy">${renderDeployBadge(p.deploy)}</div>` : '';
-  region.innerHTML = `${dep}<p class="v2-crumbs"><a href="#/health">← All projects</a> · <a href="#/projects/${encodeURIComponent('project:' + name)}">News about this project's tools →</a></p>
+  const pid = p.project_id;
+  region.innerHTML = `${dep}<p class="v2-crumbs"><a href="#/health">← All projects</a>${pid ? ` · <a href="#/projects/${encodeURIComponent(pid)}">Folder, scans and settings →</a>` : ''}</p>
     <h2 class="v2-project-name">${escapeHtml(name)}</h2>
     ${renderDossier(p.dossier)}
     <section><h2 class="v2-section-title">Open findings</h2><div class="v2-card-list">${ensureArray(p.cards).map((c, i) => renderContractCard(c, { index: i, compact: c.severity === 'fyi' })).join('') || '<p class="v2-muted">No open findings.</p>'}</div></section>
@@ -424,8 +425,15 @@ async function renderProjectPage(container, name) {
       <label for="v2-up-pkg">Dependency</label>
       <select id="v2-up-pkg"><option value="">Choose a dependency…</option>${deps.map((d) => `<option>${escapeHtml(d)}</option>`).join('')}</select>
       <div id="v2-up-out" aria-live="polite"></div></section>
-    <section><h2 class="v2-section-title">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>`;
+    <section><h2 class="v2-section-title">Projects like yours</h2>${renderMatches(p.matches, p.comparison, p.rejected_matches)}</section>
+    ${pid ? '<section><h2 class="v2-section-title">News about the tools it uses</h2><div id="v2-news" aria-live="polite"><p class="v2-muted">Loading…</p></div></section>' : ''}`;
   bindCardActions(region);
+  if (pid) {
+    api.getProjectIntelligence(pid).then((intel) => {
+      const box = region.querySelector('#v2-news');
+      if (box) box.innerHTML = renderProjectNews(intel);
+    }).catch(() => { const box = region.querySelector('#v2-news'); if (box) box.innerHTML = '<p class="v2-muted">News could not be loaded right now.</p>'; });
+  }
   await mountCharts(region, charts);
   const sel = region.querySelector('#v2-up-pkg');
   sel.addEventListener('change', async () => {
@@ -629,6 +637,18 @@ const SEV_DOT = { critical: 'Fix now', high: 'Fix soon', plan: 'Plan a fix', fyi
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+/** Pure: recent stories about the tools a project uses (from the news side of HERMES), plain list. */
+export function renderProjectNews(intel) {
+  const ms = ensureArray(intel && intel.top_matches).slice(0, 5);
+  if (!ms.length) return '<p class="v2-muted">No recent news about the tools this project uses.</p>';
+  return `<ul class="v2-news">${ms.map((m) => {
+    const e = m.explanation || {};
+    const why = e.why_relevant || e.relationship_label || e.what_happened || e.summary || '';
+    const href = m.cluster_id && m.story_available !== false ? `#/story/${encodeURIComponent(m.cluster_id)}` : '';
+    return `<li>${href ? `<a href="${href}">${escapeHtml(m.title || 'Story')}</a>` : escapeHtml(m.title || 'Story')}${why ? `<span class="v2-muted"> · ${escapeHtml(String(why))}</span>` : ''}</li>`;
+  }).join('')}</ul>`;
 }
 
 /** Pure: the one deploy badge used everywhere (Today, Projects, project page, Ask). */

@@ -9,7 +9,7 @@ import { getApiBaseUrl } from './api/client.js';
 import { router } from './state/router.js';
 import { operationManager } from './state/operation-manager.js';
 import { store } from './state/store.js';
-import { renderShell, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
+import { renderShell, renderSubnav, menuFor, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
 import { mountErrorBoundary } from './components/error-boundary.js';
 import { requestManager } from './state/request-manager.js';
 import {
@@ -259,9 +259,10 @@ function updateShellState(state) {
 
   // Update active nav link
   const navLinks = document.querySelectorAll('.nav-link');
+  const activeMenu = (menuFor(state.view) || {}).id;
   navLinks.forEach((link) => {
     const navId = link.getAttribute('data-nav-id');
-    const isActive = state.view === navId;
+    const isActive = activeMenu === navId;
     link.classList.toggle('active', isActive);
     if (isActive) {
       link.setAttribute('aria-current', 'page');
@@ -269,6 +270,9 @@ function updateShellState(state) {
       link.removeAttribute('aria-current');
     }
   });
+
+  const slot = document.getElementById('subnav-slot');
+  if (slot) slot.innerHTML = renderSubnav(state);
 
   // Keep the breadcrumb in step with the active route (it was only set on first paint)
   const crumb = document.querySelector('.breadcrumb-current');

@@ -585,25 +585,30 @@ test('Phase 4 canonical payload rendering integration tests', () => {
    3. Navigation, Shell, UI States & Accessibility
    ========================================================================== */
 
-test('shell navigation links map correct path hashes', () => {
-  const state = { view: 'today', connectionStatus: 'healthy', isOffline: false };
-  const rendered = renderShell(state);
-  
-  NAV_ITEMS.forEach(item => {
-    assert.ok(rendered.includes(`href="#/${item.id}"`));
+test('shell navigation links map correct path hashes', async () => {
+  const { MENU, renderSubnav } = await import('../src/components/shell.js');
+  const rendered = renderShell({ view: 'today', connectionStatus: 'healthy', isOffline: false });
+  MENU.forEach((item) => {
+    assert.ok(rendered.includes(`href="${item.href}"`));
     assert.ok(rendered.includes(`data-nav-id="${item.id}"`));
+  });
+  // every page of the old menu is still one click away: its menu entry's tab bar links to it
+  NAV_ITEMS.forEach((item) => {
+    const owner = MENU.find((m) => m.members.some(([id]) => id === item.id));
+    assert.ok(owner, `${item.id} has a home in the menu`);
+    assert.ok(renderSubnav({ view: owner.members[0][0] }).includes(`href="#/${item.id}"`) || owner.members.length === 1);
   });
 });
 
-test('active navigation link carries aria-current="page"', () => {
-  const state = { view: 'briefing', connectionStatus: 'healthy', isOffline: false };
-  const rendered = renderShell(state);
-  
-  // briefing should be marked current
-  assert.ok(rendered.includes(`data-nav-id="briefing"\n                 title="A short read of today’s most important news"\n                 aria-current="page"`));
-  // today should not be marked current
-  assert.ok(rendered.includes(`data-nav-id="today"\n                 title="New stories about the tools you use"\n                 >`));
+test('active navigation link carries aria-current="page"', async () => {
+  const { renderSubnav } = await import('../src/components/shell.js');
+  const rendered = renderShell({ view: 'briefing', connectionStatus: 'healthy', isOffline: false });
+  assert.ok(/data-nav-id="news"[^>]*aria-current="page"/.test(rendered));
+  assert.ok(!/data-nav-id="brief"[^>]*aria-current="page"/.test(rendered));
+  const tabs = renderSubnav({ view: 'briefing' });
+  assert.ok(/data-sub-id="briefing" aria-current="page"/.test(tabs) && !/data-sub-id="today" aria-current/.test(tabs));
 });
+
 
 test('loading state renders spinner and description', () => {
   const rendered = renderLoadingState('Retrieving updates');
@@ -7106,7 +7111,7 @@ test('Phase 15: 2. Landmark structure satisfies WCAG 2.2 AA', async () => {
   const rendered = renderShell({ view: 'today', connectionStatus: 'healthy', isOffline: false });
 
   assert.ok(rendered.includes('<aside class="sidebar" id="app-sidebar" aria-label="Sidebar">'));
-  assert.ok(rendered.includes('<nav class="nav-section" aria-label="Tech news and research">'));
+  assert.ok(rendered.includes('<nav class="nav-section" aria-label="Main menu">'));
   assert.ok(rendered.includes('<header class="topbar" role="banner">'));
   assert.ok(rendered.includes('<main class="content-area" id="main-content" role="main" tabindex="-1">'));
 });

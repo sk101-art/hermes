@@ -209,7 +209,17 @@ def v2_project(name: str):
                 c["proof"] = _load_proof(store, c)
         from app.agents.status import project_status
 
-        return {"deploy": project_status(store, name), "dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
+        pid = None
+        try:
+            import sqlite3 as _sq
+
+            con = _sq.connect(f"file:{_paths()['db']}?mode=ro", uri=True)
+            r = con.execute("SELECT id FROM projects WHERE name = ? LIMIT 1", (name,)).fetchone()
+            con.close()
+            pid = r[0] if r else None
+        except Exception:
+            pid = None
+        return {"deploy": project_status(store, name), "project_id": pid, "dossier": d, "cards": sorted(pcards, key=lambda c: ("critical", "high", "plan", "fyi").index(c["severity"])),
                 "charts": store.charts_for(name), "matches": matches, "rejected_matches": len(rejected),
                 "comparison": d.get("comparison"), "packages": sorted(metas.keys())}
     finally:

@@ -335,3 +335,4 @@
 .v2-allpk { margin-top: var(--space-2); font-size: var(--text-sm); }
 .v2-allpk summary { cursor: pointer; color: var(--ink-muted); font-weight: 600; }
 .v2-allpk ul { margin: var(--space-2) 0 0 var(--space-5); max-height: 260px; overflow: auto; }
+.v2-news { margin: 0 0 0 var(--space-5); display: grid; gap: var(--space-2); }

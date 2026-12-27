@@ -468,3 +468,11 @@
     justify-content: flex-end;
   }
 }
+
+/* Tabs for menu entries that hold several pages */
+.subnav { padding: var(--space-2) var(--space-6) 0; border-bottom: 1px solid var(--border-subtle); background: var(--bg-panel-subtle, transparent); }
+.subnav ul { list-style: none; display: flex; gap: var(--space-1); flex-wrap: wrap; margin: 0; padding: 0; }
+.subnav-link { display: inline-block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md) var(--radius-md) 0 0; color: var(--ink-muted); text-decoration: none; font-size: var(--text-sm); font-weight: 600; border-bottom: 2px solid transparent; }
+.subnav-link:hover { color: var(--ink); }
+.subnav-link.active { color: var(--ink); border-bottom-color: var(--accent, #9a6b16); }
+.subnav-link:focus-visible { outline: 2px solid var(--accent, #9a6b16); outline-offset: 2px; }

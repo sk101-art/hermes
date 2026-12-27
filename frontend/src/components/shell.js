@@ -26,6 +26,33 @@ export const V2_NAV_ITEMS = [
   { id: 'agents', label: 'Agent Trace', icon: 'agents', hint: 'What each agent did and what changed' },
 ];
 
+/** The whole menu: six entries, one per job. Pages that belong to an entry appear as tabs at the top of the page. */
+export const MENU = [
+  { id: 'brief', href: '#/brief', label: 'Today', icon: 'brief', hint: 'What to fix today, across your projects', members: [['brief', 'Today']] },
+  { id: 'health', href: '#/health', label: 'Projects', icon: 'health', hint: 'Every project: is it safe to deploy, what to fix, add or remove projects',
+    members: [['health', 'Health and fixes'], ['projects', 'Add and manage projects']] },
+  { id: 'ask', href: '#/ask', label: 'Ask', icon: 'ask', hint: 'Ask a question about your projects', members: [['ask', 'Ask']] },
+  { id: 'radar', href: '#/radar', label: 'Radar', icon: 'radar', hint: 'Projects and research similar to yours', members: [['radar', 'Radar']] },
+  { id: 'agents', href: '#/agents', label: 'Activity', icon: 'agents', hint: 'What HERMES did, what changed, and whether it is running',
+    members: [['agents', 'What changed'], ['runtime', 'Is HERMES running?']] },
+  { id: 'news', href: '#/today', label: 'Tech news', icon: 'today', hint: 'News, research and AI claims about the tools you use',
+    members: [['today', 'Today\u2019s stories'], ['briefing', 'Morning Briefing'], ['search', 'Search'], ['saved', 'Saved'], ['court', 'Claim Court'], ['changes', 'Changes']] },
+];
+
+export function menuFor(view) {
+  return MENU.find((m) => m.members.some(([id]) => id === view)) || (view === 'story' ? MENU[5] : null);
+}
+
+/** Pure: the tab bar for the active menu entry (empty when the entry has a single page). */
+export function renderSubnav(state) {
+  const m = menuFor(state.view);
+  if (!m || m.members.length < 2) return '';
+  return `<nav class="subnav" aria-label="${escapeHtml(m.label)} pages"><ul role="list">${m.members.map(([id, label]) => {
+    const cur = state.view === id;
+    return `<li><a href="#/${id}" class="subnav-link${cur ? ' active' : ''}" data-sub-id="${id}"${cur ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a></li>`;
+  }).join('')}</ul></nav>`;
+}
+
 function renderNavList(items, state) {
   return items.map((item) => {
     const isActive = state.view === item.id;
@@ -65,24 +92,12 @@ export function renderShell(state) {
         </button>
       </div>
 
-      <nav class="nav-section nav-section-top" aria-label="Your projects">
-        <div class="nav-label">Your projects</div>
+      <nav class="nav-section" aria-label="Main menu">
         <ul class="nav-list" role="list">
-          ${renderNavList(V2_NAV_ITEMS, state)}
-        </ul>
-      </nav>
-
-      <nav class="nav-section" aria-label="Tech news and research">
-        <div class="nav-label">Tech news &amp; research</div>
-        <ul class="nav-list" role="list">
-          ${NAV_ITEMS.map((item) => {
-            const isActive = state.view === item.id;
+          ${MENU.map((item) => {
+            const isActive = (menuFor(state.view) || {}).id === item.id;
             return `<li class="nav-item" role="listitem">
-              <a href="#/${item.id}" 
-                 class="nav-link ${isActive ? 'active' : ''}" 
-                 data-nav-id="${item.id}"
-                 title="${escapeHtml(item.hint)}"
-                 ${isActive ? 'aria-current="page"' : ''}>
+              <a href="${item.href}" class="nav-link ${isActive ? 'active' : ''}" data-nav-id="${item.id}" title="${escapeHtml(item.hint)}"${isActive ? ' aria-current="page"' : ''}>
                 <span class="nav-icon-wrapper" aria-hidden="true">${getIcon(item.icon)}</span>
                 <span>${escapeHtml(item.label)}</span>
               </a>
@@ -130,6 +145,7 @@ export function renderShell(state) {
           </button>
         </div>
       </header>
+      <div id="subnav-slot">${renderSubnav(state)}</div>
 
       ${state.isOffline ? `<div class="global-banner global-banner-offline" role="alert">
         ${getIcon('wifiOff')}

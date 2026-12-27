@@ -90,15 +90,16 @@ test('chart block has an accessible summary and a table fallback; gantt renderer
   assert.equal(typeof opt.series[0].renderItem, 'function');
 });
 
-test('companion nav group renders every v2 page with an icon', () => {
+test('six-entry menu: every page has a home, icons render, the right entry is active', async () => {
+  const { MENU } = await import('../src/components/shell.js');
   const html = renderShell({ view: 'brief', connectionStatus: 'healthy' });
-  for (const item of V2_NAV_ITEMS) {
-    assert.ok(html.includes(`href="#/${item.id}"`));
-    assert.ok(getIcon(item.icon).startsWith('<svg'));
-  }
-  assert.ok(html.includes('aria-current="page"') && html.includes('Your projects'));
-  assert.ok(NAV_ITEMS.every((n) => !V2_NAV_ITEMS.some((v) => v.id === n.id)));
+  assert.equal(MENU.length, 6);
+  assert.deepEqual(MENU.map((m) => m.label), ['Today', 'Projects', 'Ask', 'Radar', 'Activity', 'Tech news']);
+  for (const m of MENU) assert.ok(html.includes(`href="${m.href}"`) && getIcon(m.icon).startsWith('<svg'));
+  for (const item of [...NAV_ITEMS, ...V2_NAV_ITEMS]) assert.ok(MENU.some((m) => m.members.some(([id]) => id === item.id)), item.id);
+  assert.ok(/data-nav-id="brief"[^>]*aria-current="page"/.test(html));
 });
+
 
 test('health matrix cells explain themselves; radar has numbered dots and a plain list', () => {
   const rows = [{ project: 'civic', security: 'critical', freshness: 'ok', maintenance: 'plan', license: 'ok',
@@ -220,4 +221,11 @@ test('cards: one action, at most 3 names visible, copy copies only the command, 
   assert.ok(html.includes('Will updating break anything?') && html.includes('Big version jump'));
   assert.equal(v.upgradeRisk({ proof: { ok: true, verdict: 'Safe to merge', tests_after: { passed: 142, failed: 0 } } }), 'Tested: your 142 tests still pass after the update.');
   assert.equal(v.upgradeRisk({ proof: { ok: true, verdict: 'Breaks tests', tests_after: { passed: 140, failed: 2 } } }), 'Tested: 2 of your tests fail after the update.');
+});
+
+test('project page news section is plain and honest when empty', async () => {
+  const v = await import('../src/views/v2.js');
+  assert.ok(v.renderProjectNews({ top_matches: [] }).includes('No recent news'));
+  const html = v.renderProjectNews({ top_matches: [{ title: 'FastAPI 0.120 released', cluster_id: 'c:1', explanation: { relationship_label: 'You use FastAPI.' } }] });
+  assert.ok(html.includes('#/story/c%3A1') && html.includes('You use FastAPI.'));
 });
