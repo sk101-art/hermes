@@ -84,3 +84,22 @@ def test_ai_answer_used_only_when_every_source_exists(tmp_path):
     fallback = ask(st, "Is ascel safe to deploy?", client=C(["made-up"]))
     assert fallback["produced_by"] == "rules" and "does not exist" in fallback["ai_skipped"]
     st.close()
+
+
+def test_big_merged_card_is_written_around_one_action():
+    from app.agents.cards.builder import build_cards
+    from app.agents.cards.models import Evidence, Finding
+
+    fs = [Finding(project="p", package=f"pkg{i}", ecosystem="npm", version=f"1.0.{i}", severity="plan", exposure="dev",
+                  reach=f"dev: devDependencies -> vite -> pkg{i}", found="bug", advisory_ids=[f"GHSA-{i}"], action="run `npm audit fix`",
+                  evidence=[Evidence(title=f"GHSA-{i}: bug", url=f"https://github.com/advisories/GHSA-{i}", source="npm audit")])
+          for i in range(22)]
+    c = build_cards(fs)[0].model_dump()
+    assert c["headline"] == "Run npm audit fix: updates 22 packages your build tools use"
+    assert "and 19 more" in c["your_project"] and "->" not in c["your_project"]
+    major = Finding(project="p", package="next", ecosystem="npm", version="15.0.0", severity="high", exposure="shipped",
+                    found="bug", advisory_ids=["GHSA-z"], action="upgrade next to 16.1.0 (major upgrade: test before deploying)", crosses_major=True,
+                    evidence=[Evidence(title="GHSA-z: bug", url="https://github.com/advisories/GHSA-z", source="npm")])
+    m = build_cards([major])[0].model_dump()
+    assert "major upgrade" not in m["do_this"] and m["do_this"].startswith("Update next to 16.1.0 or newer")
+    assert m["facts"]["crosses_major"] and m["facts"]["upgrade_risk"].startswith("Big version jump")

@@ -72,7 +72,7 @@ def attach_patch(card: Dict[str, Any], root: str) -> None:
     if f:
         card["patch"] = {"type": "pip-floor", "file": f.group(1), "package": card["items"][0]["package"], "version": f.group(2)}
         return
-    if not m or "major upgrade" in act.lower():
+    if not m or "major upgrade" in act.lower() or (card.get("facts") or {}).get("crosses_major"):
         return
     pkg, ver = m.group(1), m.group(2)
     p = Path(root) / manifest

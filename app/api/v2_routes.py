@@ -391,7 +391,7 @@ def ask_hermes(req: AskRequest):
             finally:
                 st.close()
 
-        threading.Thread(target=work, daemon=True, name=f"hermes-ask-{uid}").start()
+        threading.Thread(target=work, daemon=True, name=f"hermes-question-{uid}").start()
         return res
     finally:
         store.close()

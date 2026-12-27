@@ -70,6 +70,26 @@ export function renderProof(p) {
   </div>`;
 }
 
+/** Pure: only the command part of an action ("Update x to 2: pip install -U x" -> "pip install -U x"). */
+export function commandOf(doThis) {
+  const t = String(doThis || '');
+  const m = t.match(/:\s*((?:pip|npm|npx|yarn|pnpm|mvn|gradle|poetry|uv|cargo|go)\s.+)$/);
+  if (m) return m[1].trim();
+  const bt = t.match(/`([^`]+)`/);
+  return bt ? bt[1] : t;
+}
+
+/** Pure: "Will updating break anything?" from a fix test result, else the release-note evidence, else nothing. */
+export function upgradeRisk(c) {
+  const p = c.proof;
+  if (p && p.ok && p.tests_after && p.tests_after.passed !== null && p.tests_after.passed !== undefined) {
+    return p.verdict === 'Breaks tests' ? `Tested: ${p.tests_after.failed || 0} of your tests fail after the update.`
+      : `Tested: your ${p.tests_after.passed} tests still pass after the update.`;
+  }
+  if (p && p.verdict) return `Tested: ${p.verdict.toLowerCase()}. ${p.reason || ''}`.trim();
+  return (c.facts || {}).upgrade_risk || '';
+}
+
 /** Pure: one contract card. */
 export function renderContractCard(c, { compact = false, index = 0 } = {}) {
   const sev = ['critical', 'high', 'plan', 'fyi'].includes(c.severity) ? c.severity : 'plan';
@@ -79,7 +99,7 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
   const actions = compact ? '' : `<div class="v2-card-actions">
       ${c.patch ? `<button class="btn btn-secondary v2-prove" data-card="${escapeHtml(c.id)}" type="button">${c.proof ? 'Test the fix again' : 'Test this fix'}</button>
       <button class="btn btn-primary v2-approve" data-card="${escapeHtml(c.id)}" type="button">Create fix branch</button>` : ''}
-      <button class="btn btn-secondary v2-copy" data-copy="${escapeHtml(c.do_this)}" type="button">Copy action</button>
+      <button class="btn btn-secondary v2-copy" data-copy="${escapeHtml(commandOf(c.do_this))}" type="button">Copy command</button>
       <button class="btn btn-ghost v2-dismiss" data-card="${escapeHtml(c.id)}" type="button">Dismiss</button>
       <span class="v2-action-status" aria-live="polite"></span>
     </div>`;
@@ -97,10 +117,15 @@ export function renderContractCard(c, { compact = false, index = 0 } = {}) {
       <div><dt>Where</dt><dd>${escapeHtml(c.your_project)}</dd></div>
       <div><dt>What is wrong</dt><dd>${escapeHtml(c.found)}</dd></div>
       <div><dt>Why it matters to you</dt><dd>${escapeHtml(c.why_it_matters)}${sites ? `<span class="v2-sites">${sites}</span>` : ''}</dd></div>
+      ${upgradeRisk(c) ? `<div><dt>Will updating break anything?</dt><dd>${escapeHtml(upgradeRisk(c))}</dd></div>` : ''}
       <div class="v2-do"><dt>What to do</dt><dd><code class="v2-cmd">${escapeHtml(c.do_this)}</code></dd></div>
     </dl>
     ${compact ? '' : `<div class="v2-proof-slot" data-card="${escapeHtml(c.id)}">${renderProof(c.proof)}</div>`}
     ${compact ? '' : renderProofTrail(c)}
+    ${ensureArray((c.facts || {}).packages).length > 3 ? `<details class="v2-allpk"><summary>Show all ${ensureArray(c.facts.packages).length} packages</summary><ul>${ensureArray(c.facts.packages).map((pk, i) => {
+      const chain = String(ensureArray((c.facts || {}).reach)[i] || '').replace(/^shipped:\s*|^dev:\s*/, '').replace(/->/g, '→');
+      return `<li><code>${escapeHtml(pk)}</code>${chain && chain.includes('→') ? ` <span class="v2-muted">pulled in by ${escapeHtml(chain)}</span>` : ''}</li>`;
+    }).join('')}</ul></details>` : ''}
     ${evidence ? `<details class="v2-evidence"><summary>Sources (${ensureArray(c.evidence).length})</summary><ul>${evidence}</ul></details>` : ''}
     ${actions}
   </article>`;

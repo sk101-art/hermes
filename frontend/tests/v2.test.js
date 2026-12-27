@@ -206,3 +206,18 @@ test('deploy badge and instant answers that upgrade in place', async () => {
   const tile = v.renderTiles([{ project: 'f', deploy: { word: 'Safe to deploy', reason: 'nothing found' }, critical: 0, high: 0, cards: 0 }]);
   assert.ok(tile.includes('Safe to deploy') && tile.includes('v2-deploy-good'));
 });
+
+test('cards: one action, at most 3 names visible, copy copies only the command, real upgrade risk', async () => {
+  const v = await import('../src/views/v2.js');
+  assert.equal(v.commandOf('Update gitpython to 3.2.1 or newer: pip install -U "gitpython>=3.2.1"'), 'pip install -U "gitpython>=3.2.1"');
+  assert.equal(v.commandOf('run `npm audit fix` (updates a, b)'), 'npm audit fix');
+  const pk = Array.from({ length: 22 }, (_, i) => `pkg${i}@1.0.${i}`);
+  const html = v.renderContractCard({ id: 'm', severity: 'plan', kind: 'security', project: 'p', headline: 'Run npm audit fix: updates 22 packages your build tools use',
+    your_project: 'p uses pkg0@1.0.0, pkg1@1.0.1, pkg2@1.0.2 and 19 more only in build and test tools', found: 'f', why_it_matters: 'w', do_this: 'run `npm audit fix`',
+    facts: { packages: pk, reach: pk.map(() => 'dev: devDependencies -> vite -> esbuild'), upgrade_risk: 'Big version jump. Press Test this fix to check it against your tests.' } });
+  assert.ok(html.includes('Show all 22 packages') && html.includes('pulled in by devDependencies → vite → esbuild'));
+  assert.ok(html.includes('data-copy="npm audit fix"') && html.includes('Copy command'));
+  assert.ok(html.includes('Will updating break anything?') && html.includes('Big version jump'));
+  assert.equal(v.upgradeRisk({ proof: { ok: true, verdict: 'Safe to merge', tests_after: { passed: 142, failed: 0 } } }), 'Tested: your 142 tests still pass after the update.');
+  assert.equal(v.upgradeRisk({ proof: { ok: true, verdict: 'Breaks tests', tests_after: { passed: 140, failed: 2 } } }), 'Tested: 2 of your tests fail after the update.');
+});

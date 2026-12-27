@@ -124,18 +124,25 @@ def build_cards(findings: List[Finding]) -> List[Card]:
         if kind == "security":
             n_adv = len({a for f in fs for a in f.advisory_ids})
             names = [f"{f.package} {f.version}" if f.version else f.package for f in fs]
-            headline = (f"{names[0]} has a known security hole" if len(fs) == 1
-                        else f"{_join(names, 2)} have known security holes")
+            users = "your build tools use" if exposure == "dev" else "your app uses"
+            if len(fs) == 1:
+                headline = f"{names[0]} has a known security hole"
+            elif len(fs) <= 3:
+                headline = f"{_join(names, 3)} have known security holes"
+            elif lead.action.lower().startswith("run `npm audit fix`"):
+                headline = f"Run npm audit fix: updates {len(fs)} packages {users}"
+            else:
+                headline = f"{len(fs)} packages {users} have known security holes"
             if lead.floor_only and len(fs) == 1:
                 your = f"{project}: {lead.manifest or 'the package list'} allows {lead.package} {lead.version} on a fresh install"
                 why = (f"Your installed version is not affected, but anyone installing from {lead.manifest or 'the package list'} "
                        f"could get {lead.package} {lead.version}.")
             elif exposure == "dev":
-                your = f"{project} uses {_join(pkg_labels)} only in build/test tooling ({lead.reach or 'dev dependency'})"
+                your = f"{project} uses {_join(pkg_labels, 3)} only in build and test tools"
                 why = "These packages run while you build or test, not in what you ship, so users are not exposed. Fix when convenient."
             else:
-                where = f" ({lead.reach})" if lead.reach else ""
-                your = f"{project} uses {_join(pkg_labels)} in the app it runs{where}"
+                where = f" ({lead.reach})" if lead.reach and "->" not in lead.reach and len(fs) == 1 else ""
+                your = f"{project} uses {_join(pkg_labels, 3)} in the app it runs{where}"
                 loaders = [f for f in fs if f.call_sites]
                 if loaders:
                     lf = loaders[0]
@@ -149,9 +156,6 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                            + ("." if lf.package == lead.package else f" ({lf.package} brings in {lead.package})."))
                 else:
                     why = "It is part of what your app installs and runs in production."
-            impacts = [f.impact for f in fs if f.impact]
-            if impacts:
-                why = f"{why} {impacts[0]}"
             notes = [f.severity_note for f in fs if f.severity_note]
             if notes:
                 why = f"{why} {notes[0]}"
@@ -186,7 +190,16 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             why = lead.impact or lead.severity_note or ""
             do_this = lead.action
 
+        major = any(f.crosses_major for f in fs) or "major upgrade" in do_this.lower()
+        do_this = re.sub(r"\s*\(major upgrade: test before deploying\)", "", do_this).strip()
         do_this = humane_action(do_this, lead.ecosystem)
+        impacts_txt = next((f.impact for f in fs if f.impact), "")
+        if impacts_txt:
+            upgrade_risk = impacts_txt.replace("Upgrading touches your code: ", "The update changes code you use: ")
+        elif major:
+            upgrade_risk = "Big version jump. Press Test this fix to check it against your tests."
+        else:
+            upgrade_risk = ""
         effort = max((effort_for(f) for f in fs), key=lambda e: _EFFORT_RANK[e])
         words = [f.facts.get("exploitation") for f in fs if f.facts.get("exploitation")]
         order = ["Exploited in the wild", "Likely to be exploited", "Some exploitation risk", "Unlikely to be exploited soon"]
@@ -200,6 +213,8 @@ def build_cards(findings: List[Finding]) -> List[Card]:
         facts = {
             "counts": sorted(c for c in counts if c >= 0),
             "exploitation": exploit_word,
+            "crosses_major": major,
+            "upgrade_risk": upgrade_risk,
             "call_check": next((f.facts.get("call_check") for f in fs if isinstance(f.facts.get("call_check"), dict)), None),
             "reach_path": next((f.facts.get("reach_path") for f in fs if f.facts.get("reach_path")), None),
             "vulnerable_symbols": next((f.facts.get("vulnerable_symbols") for f in fs if f.facts.get("vulnerable_symbols")), None),
