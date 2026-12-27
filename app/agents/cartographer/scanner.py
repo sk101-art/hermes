@@ -7,10 +7,19 @@ import importlib.metadata as importlib_meta
 import json
 import os
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from app.agents.cartographer.models import Component, Dependency, ModuleSummary, ProjectDossier, SubProject
+from app.agents.cartographer.models import (
+    CapabilityItem,
+    Component,
+    Dependency,
+    FlowEdge,
+    ModuleSummary,
+    ProjectDossier,
+    SubProject,
+)
 
 _IGNORE_EXACT = {
     ".git", "node_modules", "__pycache__", "dist", "build", "site-packages",
@@ -18,17 +27,18 @@ _IGNORE_EXACT = {
 }
 _REQ_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?\s*(==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9_.\-+]+)?")
 _VER_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
+_PROP_RE = re.compile(r"\$\{([^}]+)\}")
+_GOOD_HEADING = re.compile(r"^(features|capabilities|what it does|usage|how it works|architecture|core features)\b", re.I)
+_BAD_HEADING = re.compile(r"^(why|problem|motivation|background)\b", re.I)
 
 
 def _is_ignored(part: str) -> bool:
     low = part.lower()
-    if low in _IGNORE_EXACT:
-        return True
-    if low.startswith((".venv", "venv")):
-        return True
-    if low.endswith(("-codex-validation", "-copy")):
-        return True
-    return False
+    return (
+        low in _IGNORE_EXACT
+        or low.startswith((".venv", "venv"))
+        or low.endswith(("-codex-validation", "-copy"))
+    )
 
 
 def _extract_floor(spec: Optional[str]) -> Optional[str]:
@@ -36,6 +46,17 @@ def _extract_floor(spec: Optional[str]) -> Optional[str]:
         return None
     m = _VER_RE.search(spec)
     return m.group(1) if m else None
+
+
+def _trim_sentence(text: str, limit: int = 140) -> str:
+    clean = re.sub(r"\s+", " ", text).strip()
+    if len(clean) <= limit:
+        return clean
+    m = re.search(r"[.!?](\s|$)", clean[:limit])
+    if m and m.start() > 40:
+        return clean[: m.start() + 1]
+    cut = clean[:limit].rsplit(" ", 1)[0]
+    return cut.rstrip(",;:") + "."
 
 
 def _installed_pypi_version(pkg: str) -> Optional[str]:
@@ -67,16 +88,70 @@ def _parse_requirements(path: Path, rel: str) -> List[Dependency]:
         installed = None if locked else _installed_pypi_version(name)
         source = "locked" if locked else ("installed" if installed else "floor-only")
         deps.append(Dependency(
-            name=name,
-            ecosystem="pypi",
-            declared_spec=spec,
-            floor_version=_extract_floor(spec),
-            locked_version=locked,
-            installed_version=installed,
-            version_source=source,
-            manifest_file=rel,
+            name=name, ecosystem="pypi", declared_spec=spec,
+            floor_version=_extract_floor(spec), locked_version=locked,
+            installed_version=installed, version_source=source, manifest_file=rel,
         ))
     return deps
+
+
+def _parse_pom_xml(path: Path, rel: str) -> Tuple[List[Dependency], bool, int]:
+    deps: List[Dependency] = []
+    has_spring_boot = False
+    unresolved = 0
+    try:
+        tree = ET.parse(path)
+        root = tree.getroot()
+    except ET.ParseError:
+        return deps, False, 0
+
+    def _strip(tag: str) -> str:
+        return tag.split("}", 1)[-1]
+
+    props: Dict[str, str] = {}
+    for el in root.iter():
+        if _strip(el.tag) == "properties":
+            for child in el:
+                if child.text:
+                    props[_strip(child.tag)] = child.text.strip()
+        elif _strip(el.tag) == "parent":
+            text = " ".join((c.text or "") for c in el)
+            if "spring-boot" in text.lower():
+                has_spring_boot = True
+
+    for el in root.iter():
+        if _strip(el.tag) != "dependency":
+            continue
+        gid = aid = ver = None
+        for child in el:
+            t = _strip(child.tag)
+            if t == "groupId" and child.text:
+                gid = child.text.strip()
+            elif t == "artifactId" and child.text:
+                aid = child.text.strip()
+            elif t == "version" and child.text:
+                ver = child.text.strip()
+        if not aid:
+            continue
+        name = f"{gid}:{aid}" if gid else aid
+        if "spring-boot" in name.lower():
+            has_spring_boot = True
+        if ver:
+            def _sub(m: re.Match) -> str:
+                return props.get(m.group(1), m.group(0))
+            ver = _PROP_RE.sub(_sub, ver)
+        is_unresolved = not ver or "${" in ver
+        if is_unresolved:
+            unresolved += 1
+        deps.append(Dependency(
+            name=name,
+            ecosystem="maven",
+            declared_spec=ver,
+            locked_version=None if is_unresolved else ver,
+            version_source="unresolved" if is_unresolved else "locked",
+            manifest_file=rel,
+        ))
+    return deps, has_spring_boot, unresolved
 
 
 def _parse_package_json(path: Path, rel: str) -> Tuple[List[Dependency], Dict[str, str]]:
@@ -97,14 +172,11 @@ def _parse_package_json(path: Path, rel: str) -> Tuple[List[Dependency], Dict[st
                 except Exception:
                     pass
             deps.append(Dependency(
-                name=name,
-                ecosystem="npm",
-                declared_spec=str(spec),
+                name=name, ecosystem="npm", declared_spec=str(spec),
                 floor_version=_extract_floor(str(spec)),
                 installed_version=str(installed) if installed else None,
                 version_source="installed" if installed else "floor-only",
-                manifest_file=rel,
-                dev=is_dev,
+                manifest_file=rel, dev=is_dev,
             ))
     return deps, {k: str(v) for k, v in (data.get("scripts") or {}).items()}
 
@@ -122,32 +194,36 @@ def _read_npm_lock_versions(lock_path: Path) -> Dict[str, str]:
     return versions
 
 
-def _scan_python_ast(path: Path, rel: str) -> ModuleSummary:
+def _scan_python_ast(path: Path, rel: str) -> Tuple[ModuleSummary, List[Tuple[str, int]], List[str]]:
     text = path.read_text(encoding="utf-8", errors="ignore")
     lines = len(text.splitlines())
     imports: List[str] = []
+    full_imports: List[Tuple[str, int]] = []
     symbols: List[str] = []
+    hints: List[str] = []
+    low_text = text.lower()
+    for token in ("sqlite3", "fastapi", "flask", "nats", "prometheus_client", "redis", "psycopg", "openai", "google.genai", "ollama", "pika", "chromadb", "playwright"):
+        if token in low_text:
+            hints.append(token)
     try:
         tree = ast.parse(text)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                imports.extend(alias.name.split(".")[0] for alias in node.names)
+                for alias in node.names:
+                    imports.append(alias.name.split(".")[0])
+                    full_imports.append((alias.name, getattr(node, "lineno", 1)))
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imports.append(node.module.split(".")[0])
+                full_imports.append((node.module, getattr(node, "lineno", 1)))
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 if not node.name.startswith("_"):
                     symbols.append(node.name)
     except SyntaxError:
         pass
-    return ModuleSummary(
-        path=rel,
-        lines=lines,
-        imports=sorted(set(imports))[:15],
-        symbols=sorted(set(symbols))[:15],
-    )
+    return ModuleSummary(path=rel, lines=lines, imports=sorted(set(imports))[:15], symbols=sorted(set(symbols))[:15]), full_imports, hints
 
 
-def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[str]]:
+def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[CapabilityItem], bool]:
     candidates = [root / "README.md", root / "readme.md"]
     for child in sorted(root.iterdir()):
         if child.is_dir() and not _is_ignored(child.name):
@@ -155,26 +231,35 @@ def _find_readme(root: Path) -> Tuple[Optional[Path], str, List[str]]:
     for p in candidates:
         if p.exists() and p.is_file():
             raw = p.read_text(encoding="utf-8", errors="ignore")
+            rel_readme = p.relative_to(root).as_posix()
             paras = [
                 re.sub(r"\s+", " ", b).strip()
                 for b in re.split(r"\n\s*\n", raw)
                 if b.strip() and not b.strip().startswith(("#", "```", "!", "|", "<"))
             ]
-            summary = " ".join(paras[:2])[:420]
-            caps = [
-                ln.lstrip("-* ").strip()[:100]
-                for ln in raw.splitlines()
-                if re.match(r"^\s*[-*]\s+\w+", ln)
-            ][:8]
-            return p, summary, caps
-    return None, "", []
+            summary = _trim_sentence(" ".join(paras[:2]), 320) if paras else ""
+            caps: List[CapabilityItem] = []
+            section = ""
+            in_good = False
+            for ln in raw.splitlines():
+                hm = re.match(r"^\s*#{1,4}\s+(.*)$", ln)
+                if hm:
+                    section = hm.group(1).strip()
+                    in_good = bool(_GOOD_HEADING.search(section)) and not bool(_BAD_HEADING.search(section))
+                    continue
+                if in_good and re.match(r"^\s*[-*]\s+\w+", ln):
+                    txt = _trim_sentence(ln.lstrip("-* ").strip(), 140)
+                    if txt and len(caps) < 8:
+                        caps.append(CapabilityItem(text=txt, source=f"{rel_readme}#{section}"))
+            return p, summary, caps, len(paras) <= 1
+    return None, "", [], False
 
 
 def _role_for_path(rel_dir: str) -> str:
     low = rel_dir.lower()
     if "example" in low or "demo" in low:
         return "example"
-    if any(k in low for k in ("frontend", "/ui", "ui/") ) or low == "ui":
+    if any(k in low for k in ("frontend", "/ui", "ui/")) or low == "ui":
         return "ui"
     if "service" in low or "gateway" in low:
         return "service"
@@ -182,15 +267,15 @@ def _role_for_path(rel_dir: str) -> str:
 
 
 def _detect_components(root: Path, subprojects: List[SubProject]) -> List[Component]:
-    comps: List[Component] = []
-    seen = set()
+    raw_comps: List[Component] = []
+    seen_paths = set()
     for sp in subprojects:
         if sp.role == "example":
             continue
         key = sp.path or "."
-        if key not in seen:
-            seen.add(key)
-            comps.append(Component(name=sp.name, path=key, kind=sp.role))
+        if key not in seen_paths:
+            seen_paths.add(key)
+            raw_comps.append(Component(name=sp.name, path=key, kind=sp.role))
     for dirpath, dirs, _files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
         sub_base = Path(dirpath)
@@ -199,8 +284,7 @@ def _detect_components(root: Path, subprojects: List[SubProject]) -> List[Compon
         if depth >= 2:
             dirs[:] = []
         for dname in list(dirs):
-            sub = sub_base / dname
-            rel = sub.relative_to(root).as_posix()
+            rel = (sub_base / dname).relative_to(root).as_posix()
             low = dname.lower()
             kind = None
             if low in ("api", "server"):
@@ -217,88 +301,54 @@ def _detect_components(root: Path, subprojects: List[SubProject]) -> List[Compon
                 kind = "ingestion"
             elif low in ("automation", "n8n"):
                 kind = "automation"
-            if kind and rel not in seen:
-                seen.add(rel)
-                comps.append(Component(name=dname, path=rel, kind=kind))
-    return comps[:12]
+            if kind and rel not in seen_paths:
+                seen_paths.add(rel)
+                raw_comps.append(Component(name=dname, path=rel, kind=kind))
+
+    # Deduplicate component display names using relative path when names repeat.
+    counts: Dict[str, int] = {}
+    for c in raw_comps:
+        counts[c.name] = counts.get(c.name, 0) + 1
+    out: List[Component] = []
+    for c in raw_comps:
+        name = c.path if counts[c.name] > 1 else c.name
+        out.append(Component(name=name, path=c.path, kind=c.kind))
+    return out[:16]
 
 
-def _detect_infra(root: Path, deps: List[Dependency]) -> List[str]:
-    infra: List[str] = []
-    dep_names = {d.name.lower() for d in deps}
-    if (root / ".gitlab-ci.yml").exists():
-        infra.append("GitLab CI (.gitlab-ci.yml)")
-    if (root / ".github" / "workflows").exists():
-        infra.append("GitHub Actions (.github/workflows)")
-    if (root / "docker-compose.yml").exists() or (root / "docker-compose.yaml").exists():
-        infra.append("Docker Compose")
-    if (root / "Dockerfile").exists():
-        infra.append("Dockerfile")
-    if "chromadb" in dep_names:
-        infra.append("ChromaDB (vector store)")
-    if "pika" in dep_names:
-        infra.append("RabbitMQ / AMQP (pika)")
-    if "ollama" in dep_names:
-        infra.append("Ollama (local LLM)")
-    if "langgraph" in dep_names:
-        infra.append("LangGraph (agent orchestration)")
-    if "mcp" in dep_names or "fastmcp" in dep_names:
-        infra.append("MCP server/client")
-    if (root / "automation" / "n8n").exists():
-        infra.append("n8n workflows")
-    return infra
+def _build_evidence_edges(components: List[Component], mod_imports: List[Tuple[str, str, int]]) -> List[FlowEdge]:
+    comp_by_prefix = {c.path: c for c in components if c.path != "."}
+    edges: List[FlowEdge] = []
+    seen = set()
+    for mod_path, imp, lineno in mod_imports:
+        src_comp = next((c for pfx, c in comp_by_prefix.items() if mod_path.startswith(pfx + "/")), None)
+        if not src_comp:
+            continue
+        imp_path = imp.replace(".", "/")
+        for pfx, dst_comp in comp_by_prefix.items():
+            if dst_comp.path == src_comp.path:
+                continue
+            if imp_path == pfx or imp_path.startswith(pfx + "/") or (pfx.startswith("app/") and imp_path.startswith(pfx)):
+                key = (src_comp.name, dst_comp.name)
+                if key not in seen:
+                    seen.add(key)
+                    edges.append(FlowEdge(src=src_comp.name, dst=dst_comp.name, evidence=f"{mod_path}:{lineno} imports {imp}"))
+    return edges[:16]
 
 
-def _build_capabilities(components: List[Component], infra: List[str], readme_caps: List[str]) -> List[str]:
-    caps: List[str] = list(readme_caps)
-    kind_map = {
-        "api": "serves HTTP endpoints for project state and actions",
-        "agents": "runs specialized agents over structured evidence",
-        "ui": "renders interactive dashboards and health views",
-        "worker": "executes scheduled background refresh and audit jobs",
-        "store": "persists structured records and queryable indexes",
-        "ingestion": "fetches external signals from configured sources",
-        "service": "exposes a microservice boundary with its own manifest",
-        "automation": "triggers external workflow notifications and webhooks",
-    }
-    for c in components:
-        phrase = kind_map.get(c.kind)
-        if phrase and phrase not in caps:
-            caps.append(phrase)
-    if any("ChromaDB" in i for i in infra):
-        caps.append("indexes embeddings in ChromaDB for semantic retrieval")
-    if any("Ollama" in i for i in infra):
-        caps.append("calls local LLM models through Ollama")
-    return caps[:10]
-
-
-def _build_data_flow_mermaid(project_name: str, components: List[Component]) -> str:
+def _build_data_flow_mermaid(project_name: str, components: List[Component], edges: List[FlowEdge]) -> str:
     safe_root = re.sub(r"[^A-Za-z0-9_ ]", "", project_name) or "Project"
     if not components:
         return f'flowchart LR\n  P["{safe_root}"]'
     lines = ["flowchart LR"]
     ids: Dict[str, str] = {}
-    for i, c in enumerate(components[:8]):
+    for i, c in enumerate(components[:10]):
         cid = f"C{i}"
-        ids[c.path] = cid
-        label = f"{c.name} ({c.kind})"
-        lines.append(f'  {cid}["{label}"]')
-    by_kind = lambda k: [ids[c.path] for c in components[:8] if c.kind == k]
-    for src in by_kind("ingestion"):
-        for dst in by_kind("store") or by_kind("agents"):
-            lines.append(f"  {src} --> {dst}")
-    for src in by_kind("agents"):
-        for dst in by_kind("store") + by_kind("api"):
-            lines.append(f"  {src} --> {dst}")
-    for src in by_kind("worker"):
-        for dst in by_kind("agents") + by_kind("store"):
-            lines.append(f"  {src} --> {dst}")
-    for src in by_kind("api"):
-        for dst in by_kind("ui"):
-            lines.append(f"  {src} --> {dst}")
-    if len(lines) == len(components[:8]) + 1:
-        for i in range(len(components[:8]) - 1):
-            lines.append(f"  C{i} --> C{i + 1}")
+        ids[c.name] = cid
+        lines.append(f'  {cid}["{c.name} ({c.kind})"]')
+    for e in edges:
+        if e.src in ids and e.dst in ids:
+            lines.append(f"  {ids[e.src]} --> {ids[e.dst]}")
     return "\n".join(lines)
 
 
@@ -315,9 +365,17 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
     submap: Dict[str, SubProject] = {}
     npm_locks: Dict[str, Dict[str, str]] = {}
     modules: List[ModuleSummary] = []
+    mod_imports: List[Tuple[str, str, int]] = []
+    code_hints = set()
     entrypoints: List[str] = []
     stack: List[str] = []
     unknowns: List[str] = []
+    has_spring_boot = False
+    has_db_file = False
+    has_docker = False
+    has_compose = False
+    has_k8s = False
+    pom_unresolved = 0
     advisories_limited = False
 
     def _add_stack(item: str) -> None:
@@ -330,56 +388,80 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
             submap[parent_rel] = SubProject(name=sub_name, path=parent_rel, role=_role_for_path(parent_rel))
         return submap[parent_rel]
 
-    def _iter_files():
-        for dirpath, dirs, files in os.walk(root):
-            dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
-            for fn in sorted(files):
-                yield Path(dirpath) / fn
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+        for fn in sorted(files):
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            parent_rel = p.parent.relative_to(root).as_posix() or "."
+            low = fn.lower()
 
-    for p in _iter_files():
-        rel = p.relative_to(root).as_posix()
-        parent_rel = p.parent.relative_to(root).as_posix() or "."
-        low = p.name.lower()
+            if low.endswith(".db"):
+                has_db_file = True
+            elif low.startswith("dockerfile"):
+                has_docker = True
+            elif low.startswith("docker-compose") and low.endswith((".yml", ".yaml")):
+                has_compose = True
+            elif "k8s" in rel.lower() and low.endswith((".yml", ".yaml")):
+                has_k8s = True
 
-        if low.startswith("requirements") and low.endswith(".txt"):
-            manifests.append(rel)
-            hasher.update(p.read_bytes())
-            sp = _sub(parent_rel)
-            sp.manifests.append(rel)
-            existing = {d.name for d in sp.dependencies}
-            for d in _parse_requirements(p, rel):
-                if d.name not in existing:
-                    sp.dependencies.append(d)
-                    existing.add(d.name)
-            _add_stack("python")
-        elif low == "pyproject.toml":
-            manifests.append(rel)
-            hasher.update(p.read_bytes())
-            _sub(parent_rel).manifests.append(rel)
-            _add_stack("python")
-        elif low == "package.json":
-            manifests.append(rel)
-            hasher.update(p.read_bytes())
-            pkg_deps, scripts = _parse_package_json(p, rel)
-            sp = _sub(parent_rel)
-            sp.manifests.append(rel)
-            sp.dependencies.extend(pkg_deps)
-            _add_stack("node")
-            if "dev" in scripts:
-                entrypoints.append(f"{rel}:npm run dev")
-        elif low == "package-lock.json":
-            manifests.append(rel)
-            npm_locks[parent_rel] = _read_npm_lock_versions(p)
-        elif low in ("go.mod", "cargo.toml", "pom.xml"):
-            manifests.append(rel)
-            _sub(parent_rel).manifests.append(rel)
-            advisories_limited = True
-            _add_stack({"go.mod": "go", "cargo.toml": "rust", "pom.xml": "java"}[low])
-            unknowns.append(f"Unparsed {low} dependencies in `{rel}` (Java/Go/Rust advisory coverage is limited).")
-        elif p.suffix == ".py" and len(modules) < max_py_files:
-            modules.append(_scan_python_ast(p, rel))
-            if low in ("main.py", "server.py", "runner.py", "app.py", "cli.py"):
-                entrypoints.append(rel)
+            if low.startswith("requirements") and low.endswith(".txt"):
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                sp = _sub(parent_rel)
+                sp.manifests.append(rel)
+                existing = {d.name for d in sp.dependencies}
+                for d in _parse_requirements(p, rel):
+                    if d.name not in existing:
+                        sp.dependencies.append(d)
+                        existing.add(d.name)
+                _add_stack("python")
+            elif low == "pyproject.toml":
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                _sub(parent_rel).manifests.append(rel)
+                _add_stack("python")
+            elif low == "pom.xml":
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                pom_deps, sb, unres = _parse_pom_xml(p, rel)
+                has_spring_boot = has_spring_boot or sb
+                pom_unresolved += unres
+                sp = _sub(parent_rel)
+                sp.manifests.append(rel)
+                existing = {d.name for d in sp.dependencies}
+                for d in pom_deps:
+                    if d.name not in existing:
+                        sp.dependencies.append(d)
+                        existing.add(d.name)
+                _add_stack("java")
+            elif low == "package.json":
+                manifests.append(rel)
+                hasher.update(p.read_bytes())
+                pkg_deps, scripts = _parse_package_json(p, rel)
+                sp = _sub(parent_rel)
+                sp.manifests.append(rel)
+                sp.dependencies.extend(pkg_deps)
+                _add_stack("node")
+                if "dev" in scripts:
+                    entrypoints.append(f"{rel}:npm run dev")
+            elif low == "package-lock.json":
+                manifests.append(rel)
+                npm_locks[parent_rel] = _read_npm_lock_versions(p)
+            elif low in ("go.mod", "cargo.toml"):
+                manifests.append(rel)
+                _sub(parent_rel).manifests.append(rel)
+                advisories_limited = True
+                _add_stack({"go.mod": "go", "cargo.toml": "rust"}[low])
+                unknowns.append(f"Unparsed {low} dependencies in `{rel}`.")
+            elif p.suffix == ".py" and len(modules) < max_py_files:
+                ms, full_imps, hints = _scan_python_ast(p, rel)
+                modules.append(ms)
+                code_hints.update(hints)
+                for imp_name, ln in full_imps:
+                    mod_imports.append((rel, imp_name, ln))
+                if low in ("main.py", "server.py", "runner.py", "app.py", "cli.py"):
+                    entrypoints.append(rel)
 
     for parent_rel, sp in submap.items():
         lock = npm_locks.get(parent_rel, {})
@@ -399,44 +481,71 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
                 seen_main.add(d.name)
                 main_deps.append(d)
 
-    readme_path, summary, readme_caps = _find_readme(root)
+    dep_names = {d.name.lower() for d in main_deps}
+    infra: List[str] = []
+    for cond, label in [
+        (has_db_file or "sqlite3" in code_hints, "SQLite"),
+        ("fastapi" in dep_names or "fastapi" in code_hints, "FastAPI"),
+        ("flask" in dep_names or "flask" in code_hints, "Flask"),
+        (has_spring_boot, "Spring Boot"),
+        ("vite" in dep_names, "Vite"),
+        ("react" in dep_names or "@vitejs/plugin-react" in dep_names, "React"),
+        ("playwright" in dep_names or "playwright" in code_hints, "Playwright"),
+        ("sentence-transformers" in dep_names, "sentence-transformers (embeddings)"),
+        ("ollama" in dep_names or "ollama" in code_hints, "Ollama (local LLM)"),
+        ("openai" in dep_names or "openai" in code_hints, "OpenAI client"),
+        ("google.genai" in code_hints or "google-genai" in dep_names, "Gemini client"),
+        ("nats" in code_hints or "nats-py" in dep_names, "NATS"),
+        ("pika" in dep_names or "pika" in code_hints, "RabbitMQ (pika)"),
+        ("prometheus_client" in code_hints or "prometheus-client" in dep_names or any("prometheus" in d for d in dep_names), "Prometheus"),
+        (has_docker, "Docker"),
+        (has_compose, "Docker Compose"),
+        (has_k8s, "Kubernetes manifests"),
+        ("chromadb" in dep_names or "chromadb" in code_hints, "ChromaDB"),
+        ("redis" in dep_names or "redis" in code_hints, "Redis"),
+        ("psycopg" in code_hints or "psycopg2" in dep_names, "Postgres"),
+        ((root / ".gitlab-ci.yml").exists(), "GitLab CI"),
+        ((root / ".github" / "workflows").exists(), "GitHub Actions"),
+        ((root / "automation" / "n8n").exists(), "n8n workflows"),
+        ("langgraph" in dep_names, "LangGraph"),
+        ("mcp" in dep_names or "fastmcp" in dep_names, "MCP server/client"),
+    ]:
+        if cond and label not in infra:
+            infra.append(label)
+
+    readme_path, summary, readme_caps, one_para = _find_readme(root)
     components = _detect_components(root, subprojects)
-    infra = _detect_infra(root, main_deps)
+    edges = _build_evidence_edges(components, mod_imports)
+    caps: List[CapabilityItem] = list(readme_caps)
+    for ep in entrypoints[:3]:
+        if len(caps) < 10:
+            caps.append(CapabilityItem(text=f"Provides runnable entrypoint `{ep}`.", source=ep))
+
     if not readme_path:
         unknowns.append("No README.md found at project root or top-level subdirectories.")
         comp_names = ", ".join(c.name for c in components[:4]) or "indexed modules"
         summary = f"{name} is a {', '.join(stack) or 'software'} project organized around {comp_names} ({len(main_deps)} main dependencies, {len(modules)} Python modules)."
-    elif not summary:
-        summary = f"{name} ({readme_path.relative_to(root).as_posix()}) is a {', '.join(stack) or 'software'} project with {len(main_deps)} main dependencies."
-
+    elif one_para:
+        unknowns.append(f"Summary derived from a single README section (`{readme_path.relative_to(root).as_posix()}`).")
+    if pom_unresolved:
+        unknowns.append(f"{pom_unresolved} Maven dependencies have unresolved or inherited versions in pom.xml.")
     floor_only = sum(1 for d in main_deps if d.version_source == "floor-only")
     if floor_only:
-        unknowns.append(f"{floor_only} main dependency/dependencies have only a declared floor (no lockfile and not installed in active interpreter).")
+        unknowns.append(f"{floor_only} main dependencies have only a declared floor (no lockfile and not installed in active interpreter).")
     if not any("package-lock.json" in m for m in manifests) and "node" in stack:
         unknowns.append("No npm package-lock.json found; npm versions rely on node_modules or declared floors.")
+    if not edges and len(components) > 1:
+        unknowns.append("No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).")
 
-    capabilities = _build_capabilities(components, infra, readme_caps)
-    mermaid = _build_data_flow_mermaid(name, components)
-
+    mermaid = _build_data_flow_mermaid(name, components, edges)
     return ProjectDossier(
-        project_name=name,
-        root_path=str(root),
-        repo_hash=hasher.hexdigest()[:16],
+        project_name=name, root_path=str(root), repo_hash=hasher.hexdigest()[:16],
         status="ok" if manifests or modules else "partial",
         failure_reason=None if (manifests or modules) else "No supported manifests or Python source files found.",
-        summary=summary,
-        stack=stack,
-        components=components,
-        capabilities=capabilities,
-        infra=infra,
-        unknowns=unknowns,
-        entrypoints=entrypoints[:8],
-        manifests=manifests,
-        subprojects=subprojects,
-        dependencies=main_deps,
-        modules=modules[:30],
-        mermaid=mermaid,
-        advisories_limited=advisories_limited,
+        summary=summary, stack=stack, components=components, capabilities=caps, edges=edges,
+        infra=infra, unknowns=unknowns, entrypoints=entrypoints[:8], manifests=manifests,
+        subprojects=subprojects, dependencies=main_deps, modules=modules[:30],
+        mermaid=mermaid, advisories_limited=advisories_limited,
     )
 
 
@@ -462,11 +571,19 @@ def render_dossier_markdown(dossier: ProjectDossier) -> str:
 
     lines.extend(["", "## Capabilities"])
     for cap in dossier.capabilities:
-        lines.append(f"- {cap}")
+        lines.append(f"- {cap.text} *(source: `{cap.source}`)*")
     if not dossier.capabilities:
         lines.append("- None detected.")
 
-    lines.extend(["", "## Data flow", "```mermaid", dossier.mermaid, "```", "", "## Infra & integrations"])
+    lines.extend(["", "## Data flow", "```mermaid", dossier.mermaid, "```"])
+    if dossier.edges:
+        lines.append("")
+        for e in dossier.edges:
+            lines.append(f"- `{e.src}` → `{e.dst}` *({e.evidence})*")
+    else:
+        lines.append("- No evidence-backed cross-component edges detected.")
+
+    lines.extend(["", "## Infra & integrations"])
     for item in dossier.infra:
         lines.append(f"- {item}")
     if not dossier.infra:

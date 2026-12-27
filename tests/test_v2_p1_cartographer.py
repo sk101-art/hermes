@@ -62,3 +62,13 @@ def test_cartographer_per_package_version_and_ignores_venv_and_validation(tmp_pa
     assert "fake" not in by_name
     assert "demo-only" not in by_name
     assert all(".venv-phase1" not in m for m in d.manifests)
+
+
+def test_cartographer_unrelated_folders_get_zero_edges(tmp_path):
+    (tmp_path / "api").mkdir()
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "api" / "server.py").write_text("import json\n", encoding="utf-8")
+    (tmp_path / "ui" / "app.py").write_text("import os\n", encoding="utf-8")
+
+    d = build_dossier(tmp_path, project_name="Unrelated")
+    assert d.edges == []

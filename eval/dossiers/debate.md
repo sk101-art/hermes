@@ -14,20 +14,21 @@ debate is a python project organized around multi-agent-debate, agents (9 main d
 - **agents** (`multi-agent-debate/agents`) — agents
 
 ## Capabilities
-- runs specialized agents over structured evidence
-- calls local LLM models through Ollama
+- Provides runnable entrypoint `multi-agent-debate/main.py`. *(source: `multi-agent-debate/main.py`)*
 
 ## Data flow
 ```mermaid
 flowchart LR
   C0["multi-agent-debate (main)"]
   C1["agents (agents)"]
-  C0 --> C1
 ```
+- No evidence-backed cross-component edges detected.
 
 ## Infra & integrations
-- RabbitMQ / AMQP (pika)
+- sentence-transformers (embeddings)
 - Ollama (local LLM)
+- RabbitMQ (pika)
+- Redis
 
 ## Top Dependencies (main project)
 - `ollama` (pypi) version=`0.6.2` source=`installed` declared=`>=0.1.0`
@@ -42,3 +43,4 @@ flowchart LR
 
 ## Unknowns
 - No README.md found at project root or top-level subdirectories.
+- No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).

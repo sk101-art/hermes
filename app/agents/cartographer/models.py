@@ -13,7 +13,7 @@ class Dependency(BaseModel):
     floor_version: Optional[str] = None
     locked_version: Optional[str] = None
     installed_version: Optional[str] = None
-    version_source: Literal["locked", "installed", "floor-only"] = "floor-only"
+    version_source: Literal["locked", "installed", "floor-only", "unresolved"] = "floor-only"
     manifest_file: str
     dev: bool = False
 
@@ -32,6 +32,17 @@ class Component(BaseModel):
     kind: str
 
 
+class CapabilityItem(BaseModel):
+    text: str
+    source: str
+
+
+class FlowEdge(BaseModel):
+    src: str
+    dst: str
+    evidence: str
+
+
 class ModuleSummary(BaseModel):
     path: str
     lines: int = 0
@@ -48,7 +59,8 @@ class ProjectDossier(BaseModel):
     summary: str = ""
     stack: List[str] = Field(default_factory=list)
     components: List[Component] = Field(default_factory=list)
-    capabilities: List[str] = Field(default_factory=list)
+    capabilities: List[CapabilityItem] = Field(default_factory=list)
+    edges: List[FlowEdge] = Field(default_factory=list)
     infra: List[str] = Field(default_factory=list)
     unknowns: List[str] = Field(default_factory=list)
     entrypoints: List[str] = Field(default_factory=list)

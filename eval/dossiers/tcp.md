@@ -1,10 +1,10 @@
 # tcp — Project Dossier
 
 - **Status:** ok
-- **Repo hash:** `fff635801ff2954e`
+- **Repo hash:** `e93cf80887fd3d26`
 - **Stack:** python, java, node
 - **Sub-projects:** 7 (0 example excluded from main risk)
-- **Main dependencies:** 107
+- **Main dependencies:** 131
 
 ## Summary
 **Autonomous, Evidence-First Site Reliability Engineering Control Plane** *Detect • Debate • Verify in Shadow • Enforce Policy • Remediate • Quantify Business Impact • Learn*
@@ -13,26 +13,19 @@
 - **laptop1** (`laptop1`) — main
 - **api-gateway** (`laptop1/api-gateway`) — service
 - **auth-service** (`laptop1/auth-service`) — service
-- **laptop1** (`laptop1/integration/laptop1`) — main
+- **laptop1/integration/laptop1** (`laptop1/integration/laptop1`) — main
 - **order-service** (`laptop1/order-service`) — service
 - **payment-service** (`laptop1/payment-service`) — service
 - **ui** (`ui`) — ui
 - **runtime** (`runtime`) — worker
 - **server** (`server`) — api
-- **runtime** (`laptop1/runtime`) — worker
-- **server** (`ui/server`) — api
+- **laptop1/runtime** (`laptop1/runtime`) — worker
+- **ui/server** (`ui/server`) — api
 
 ## Capabilities
-- Continuously ingests **Prometheus** (`p95` latency, `5xx` error rates, request rates), **Docker** co
-- Builds causal incident summaries directly from health probes, container states, and metric anomalies
-- Four specialized agents (**Optimist**, **Critic**, **Fact-Checker**, **Orchestrator**) debate root c
-- Streams every agent turn live over **NATS JetStream → SSE** to the **Live Incident Theater** with su
-- Enforces a **4-layer Safety Shell** that vetoes destructive commands (e.g., `kubectl delete`, `DROP 
-- Reproduces the injected fault on an isolated `shadow-*` container, captures before/after observation
-- If a fault cannot be reproduced in shadow, it honestly reports `NOT_APPLICABLE` (never faking a `PAS
-- Enforces `config/policy.yaml` thresholds (`min_confidence: 85.0`, `require_shadow_verified: true`, `
-- exposes a microservice boundary with its own manifest
-- renders interactive dashboards and health views
+- Provides runnable entrypoint `laptop1/integration/laptop1/main.py`. *(source: `laptop1/integration/laptop1/main.py`)*
+- Provides runnable entrypoint `server/app.py`. *(source: `server/app.py`)*
+- Provides runnable entrypoint `ui/package.json:npm run dev`. *(source: `ui/package.json:npm run dev`)*
 
 ## Data flow
 ```mermaid
@@ -40,24 +33,33 @@ flowchart LR
   C0["laptop1 (main)"]
   C1["api-gateway (service)"]
   C2["auth-service (service)"]
-  C3["laptop1 (main)"]
+  C3["laptop1/integration/laptop1 (main)"]
   C4["order-service (service)"]
   C5["payment-service (service)"]
   C6["ui (ui)"]
   C7["runtime (worker)"]
-  C0 --> C1
-  C1 --> C2
-  C2 --> C3
-  C3 --> C4
-  C4 --> C5
-  C5 --> C6
-  C6 --> C7
+  C8["server (api)"]
+  C9["laptop1/runtime (worker)"]
 ```
+- No evidence-backed cross-component edges detected.
 
 ## Infra & integrations
-- GitHub Actions (.github/workflows)
-- ChromaDB (vector store)
-- RabbitMQ / AMQP (pika)
+- SQLite
+- FastAPI
+- Spring Boot
+- Vite
+- React
+- Playwright
+- sentence-transformers (embeddings)
+- Ollama (local LLM)
+- NATS
+- RabbitMQ (pika)
+- Prometheus
+- Docker
+- Docker Compose
+- ChromaDB
+- Redis
+- GitHub Actions
 - MCP server/client
 
 ## Top Dependencies (main project)
@@ -80,11 +82,9 @@ flowchart LR
 - `types-requests` (pypi) version=`2.31.0.20240406` source=`locked` declared=`==2.31.0.20240406`
 - `types-pyyaml` (pypi) version=`6.0.12.20240311` source=`locked` declared=`==6.0.12.20240311`
 - `types-psutil` (pypi) version=`5.9.5.20240316` source=`locked` declared=`==5.9.5.20240316`
-- `uvicorn` (pypi) version=`0.35.0` source=`locked` declared=`==0.35.0`
+- `org.springframework.cloud:spring-cloud-starter-gateway` (maven) version=`None` source=`unresolved` declared=`None`
 
 ## Unknowns
-- Unparsed pom.xml dependencies in `laptop1/api-gateway/pom.xml` (Java/Go/Rust advisory coverage is limited).
-- Unparsed pom.xml dependencies in `laptop1/auth-service/pom.xml` (Java/Go/Rust advisory coverage is limited).
-- Unparsed pom.xml dependencies in `laptop1/order-service/pom.xml` (Java/Go/Rust advisory coverage is limited).
-- Unparsed pom.xml dependencies in `laptop1/payment-service/pom.xml` (Java/Go/Rust advisory coverage is limited).
+- 43 Maven dependencies have unresolved or inherited versions in pom.xml.
 - No npm package-lock.json found; npm versions rely on node_modules or declared floors.
+- No cross-component import edges detected (components may communicate via HTTP/queues or be in non-Python languages).

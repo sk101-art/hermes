@@ -7,7 +7,7 @@
 - **Main dependencies:** 16
 
 ## Summary
-**An agent that audits AI release claims.** Give it "NovaCoder-7B scores 71% on SWE-bench Pro, open weights". It pulls out each checkable claim, gathers evidence from GitHub, Hugging Face, arXiv, Hacker News and its own index, questions every source, and returns a verdict with citations: `supported` · `overstated` · `contradicted` · `unsupported` · `needs_review`
+**An agent that audits AI release claims.** Give it "NovaCoder-7B scores 71% on SWE-bench Pro, open weights".
 
 ## Components
 - **hermes** (`.`) — main
@@ -18,22 +18,15 @@
 - **agents** (`app/agents`) — agents
 - **api** (`app/api`) — api
 - **court** (`app/court`) — agents
-- **runtime** (`app/runtime`) — worker
+- **app/runtime** (`app/runtime`) — worker
 - **storage** (`app/storage`) — store
 - **n8n** (`automation/n8n`) — automation
-- **runtime** (`data/runtime`) — worker
+- **data/runtime** (`data/runtime`) — worker
 
 ## Capabilities
-- scores measured with hidden best-of-N sampling or custom harnesses;
-- results on benchmarks already known to be contaminated or broken.
-- Structured claims (`Claim`) with stable content fingerprint hashes.
-- Types: `release`, `architecture`, `availability`, `scholarly_identity`, `research_result`, `performa
-- Distinguishes artifact facts from self-reported assertions.
-- Deterministic classification (`peer_reviewed_research`, `preprint`, `official_release`, `source_code
-- Full provenance: Claim -> Evidence -> Event -> Source URL.
-- Detects correlated sources, shared authors, duplicate URLs, and syndicated announcements to prevent 
-- renders interactive dashboards and health views
-- triggers external workflow notifications and webhooks
+- Provides runnable entrypoint `app/main.py`. *(source: `app/main.py`)*
+- Provides runnable entrypoint `app/api/server.py`. *(source: `app/api/server.py`)*
+- Provides runnable entrypoint `app/mcp/server.py`. *(source: `app/mcp/server.py`)*
 
 ## Data flow
 ```mermaid
@@ -46,19 +39,44 @@ flowchart LR
   C5["agents (agents)"]
   C6["api (api)"]
   C7["court (agents)"]
-  C4 --> C3
-  C5 --> C3
-  C5 --> C6
-  C7 --> C3
-  C7 --> C6
-  C6 --> C1
+  C8["app/runtime (worker)"]
+  C9["storage (store)"]
+  C6 --> C8
+  C6 --> C9
+  C6 --> C7
+  C8 --> C9
+  C8 --> C4
+  C8 --> C7
 ```
 
+- `api` → `app/runtime` *(app/api/routes.py:13 imports app.runtime.sanitization)*
+- `api` → `storage` *(app/api/routes.py:32 imports app.storage.db)*
+- `api` → `court` *(app/api/routes.py:878 imports app.court.llm)*
+- `app/runtime` → `storage` *(app/runtime/health.py:15 imports app.storage.db)*
+- `app/runtime` → `adapters` *(app/runtime/jobs.py:10 imports app.adapters.arxiv)*
+- `app/runtime` → `court` *(app/runtime/jobs.py:797 imports app.court.daily)*
+
 ## Infra & integrations
-- GitLab CI (.gitlab-ci.yml)
-- LangGraph (agent orchestration)
-- MCP server/client
+- SQLite
+- FastAPI
+- Flask
+- Vite
+- React
+- Playwright
+- sentence-transformers (embeddings)
+- Ollama (local LLM)
+- OpenAI client
+- Gemini client
+- NATS
+- RabbitMQ (pika)
+- Prometheus
+- ChromaDB
+- Redis
+- Postgres
+- GitLab CI
 - n8n workflows
+- LangGraph
+- MCP server/client
 
 ## Top Dependencies (main project)
 - `pydantic` (pypi) version=`2.13.5` source=`installed` declared=`>=2.0.0`
