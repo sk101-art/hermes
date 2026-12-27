@@ -24,9 +24,18 @@
 - **data/runtime** (`data/runtime`) — worker
 
 ## Capabilities
-- Provides runnable entrypoint `app/main.py`. *(source: `app/main.py`)*
-- Provides runnable entrypoint `app/api/server.py`. *(source: `app/api/server.py`)*
-- Provides runnable entrypoint `app/mcp/server.py`. *(source: `app/mcp/server.py`)*
+- AgentStore: Agent class AgentStore *(source: `app/agents/store.py:60`)*
+- Dependency: Agent class Dependency *(source: `app/agents/cartographer/models.py:9`)*
+- SubProject: Agent class SubProject *(source: `app/agents/cartographer/models.py:21`)*
+- Component: Agent class Component *(source: `app/agents/cartographer/models.py:29`)*
+- CapabilityItem: Agent class CapabilityItem *(source: `app/agents/cartographer/models.py:35`)*
+- FlowEdge: Agent class FlowEdge *(source: `app/agents/cartographer/models.py:40`)*
+- ModuleSummary: Agent class ModuleSummary *(source: `app/agents/cartographer/models.py:46`)*
+- ProjectDossier: Agent class ProjectDossier *(source: `app/agents/cartographer/models.py:53`)*
+- RiskFinding: Agent class RiskFinding *(source: `app/agents/guardian/analyzer.py:14`)*
+- Signal: Agent class Signal *(source: `app/agents/scout/fetcher.py:16`)*
+- HttpCache: SQLite TTL cache in data/cache.db (never touches data/tech_intel.db). *(source: `app/agents/scout/fetcher.py:26`)*
+- HTTP endpoint GET /health *(source: `app/api/routes.py:120`)*
 
 ## Data flow
 ```mermaid

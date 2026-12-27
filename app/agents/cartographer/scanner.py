@@ -321,6 +321,101 @@ def _detect_components(root: Path, subprojects: List[SubProject]) -> List[Compon
     return out[:16]
 
 
+_PY_ROUTE_RE = re.compile(r"@(?:router|app)\.(get|post|put|delete|patch)\(\s*[\"']([^\"']+)[\"']", re.I)
+_SPRING_ROUTE_RE = re.compile(r"@(Get|Post|Put|Delete|Request)Mapping\(\s*(?:value\s*=\s*)?[\"']([^\"']+)[\"']", re.I)
+_ARGPARSE_DESC_RE = re.compile(r"ArgumentParser\([^)]*description\s*=\s*[\"']([^\"']+)[\"']", re.S)
+
+
+def _extract_code_capabilities(root: Path) -> Tuple[List[CapabilityItem], List[str], Optional[str]]:
+    caps: List[CapabilityItem] = []
+    agent_names: List[str] = []
+    main_doc: Optional[str] = None
+    seen_caps = set()
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+        for fn in sorted(files):
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            low = fn.lower()
+            if low.endswith(".py"):
+                try:
+                    text = p.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                if low == "main.py" and main_doc is None:
+                    try:
+                        tree = ast.parse(text)
+                        doc = ast.get_docstring(tree)
+                        if doc:
+                            main_doc = _trim_sentence(doc, 200)
+                    except SyntaxError:
+                        pass
+                    am = _ARGPARSE_DESC_RE.search(text)
+                    if am and not main_doc:
+                        main_doc = _trim_sentence(am.group(1), 200)
+                if "agent" in rel.lower():
+                    try:
+                        tree = ast.parse(text)
+                        for node in tree.body:
+                            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                                agent_names.append(node.name)
+                                doc = ast.get_docstring(node) or ""
+                                desc = _trim_sentence(doc, 100) if doc else f"Agent class {node.name}"
+                                key = f"agent:{node.name}"
+                                if key not in seen_caps and len(caps) < 12:
+                                    seen_caps.add(key)
+                                    caps.append(CapabilityItem(text=f"{node.name}: {desc}", source=f"{rel}:{node.lineno}"))
+                    except SyntaxError:
+                        pass
+                for i, line in enumerate(text.splitlines(), 1):
+                    rm = _PY_ROUTE_RE.search(line)
+                    if rm and len(caps) < 12:
+                        method, rpath = rm.group(1).upper(), rm.group(2)
+                        key = f"{method} {rpath}"
+                        if key not in seen_caps:
+                            seen_caps.add(key)
+                            caps.append(CapabilityItem(text=f"HTTP endpoint {method} {rpath}", source=f"{rel}:{i}"))
+            elif low.endswith(".java"):
+                try:
+                    text = p.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                for i, line in enumerate(text.splitlines(), 1):
+                    sm = _SPRING_ROUTE_RE.search(line)
+                    if sm and len(caps) < 12:
+                        method, rpath = sm.group(1).upper(), sm.group(2)
+                        key = f"SPRING {method} {rpath}"
+                        if key not in seen_caps:
+                            seen_caps.add(key)
+                            caps.append(CapabilityItem(text=f"Spring endpoint {method} {rpath}", source=f"{rel}:{i}"))
+    return caps, sorted(set(agent_names)), main_doc
+
+
+def _build_non_python_edges(root: Path, components: List[Component]) -> List[FlowEdge]:
+    edges: List[FlowEdge] = []
+    seen = set()
+    comp_names = {c.name.lower(): c.name for c in components}
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not _is_ignored(d))
+        for fn in sorted(files):
+            low = fn.lower()
+            p = Path(dirpath) / fn
+            rel = p.relative_to(root).as_posix()
+            if low.startswith("application") and low.endswith((".yml", ".yaml", ".properties")):
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                for i, line in enumerate(text.splitlines(), 1):
+                    m = re.search(r"uri:\s*lb://([A-Za-z0-9_\-]+)", line, re.I)
+                    if m:
+                        target = m.group(1).lower()
+                        dst = comp_names.get(target, m.group(1))
+                        src = next((c.name for c in components if "gateway" in c.name.lower()), "api-gateway")
+                        key = (src, dst)
+                        if key not in seen:
+                            seen.add(key)
+                            edges.append(FlowEdge(src=src, dst=dst, evidence=f"{rel}:{i} uri: lb://{m.group(1)}"))
+    return edges
+
+
 def _build_evidence_edges(components: List[Component], mod_imports: List[Tuple[str, str, int]]) -> List[FlowEdge]:
     comp_by_prefix = {c.path: c for c in components if c.path != "."}
     edges: List[FlowEdge] = []
@@ -520,16 +615,25 @@ def build_dossier(root_path: str | Path, project_name: Optional[str] = None, max
 
     readme_path, summary, readme_caps, one_para = _find_readme(root)
     components = _detect_components(root, subprojects)
-    edges = _build_evidence_edges(components, mod_imports)
-    caps: List[CapabilityItem] = list(readme_caps)
-    for ep in entrypoints[:3]:
-        if len(caps) < 10:
+    edges = _build_evidence_edges(components, mod_imports) + _build_non_python_edges(root, components)
+    code_caps, agent_names, main_doc = _extract_code_capabilities(root)
+    caps: List[CapabilityItem] = []
+    for item in list(readme_caps) + code_caps:
+        if len(caps) < 12:
+            caps.append(item)
+    if not caps:
+        for ep in entrypoints[:3]:
             caps.append(CapabilityItem(text=f"Provides runnable entrypoint `{ep}`.", source=ep))
 
     if not readme_path:
         unknowns.append("No README.md found at project root or top-level subdirectories.")
-        comp_names = ", ".join(c.name for c in components[:4]) or "indexed modules"
-        summary = f"{name} is a {', '.join(stack) or 'software'} project organized around {comp_names} ({len(main_deps)} main dependencies, {len(modules)} Python modules)."
+        if main_doc:
+            extra = f" Agents: {', '.join(agent_names[:6])}." if agent_names else ""
+            summary = _trim_sentence(f"{main_doc}{extra}", 320)
+        else:
+            comp_names = ", ".join(c.name for c in components[:4]) or "indexed modules"
+            extra = f" Detected agents: {', '.join(agent_names[:6])}." if agent_names else ""
+            summary = f"{name} is a {', '.join(stack) or 'software'} project organized around {comp_names} ({len(main_deps)} main dependencies, {len(modules)} Python modules).{extra}"
     elif one_para:
         unknowns.append(f"Summary derived from a single README section (`{readme_path.relative_to(root).as_posix()}`).")
     if pom_unresolved:

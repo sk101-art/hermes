@@ -23,9 +23,18 @@
 - **ui/server** (`ui/server`) — api
 
 ## Capabilities
-- Provides runnable entrypoint `laptop1/integration/laptop1/main.py`. *(source: `laptop1/integration/laptop1/main.py`)*
-- Provides runnable entrypoint `server/app.py`. *(source: `server/app.py`)*
-- Provides runnable entrypoint `ui/package.json:npm run dev`. *(source: `ui/package.json:npm run dev`)*
+- Spring endpoint REQUEST /chaos *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:25`)*
+- Spring endpoint GET /slow *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:53`)*
+- Spring endpoint GET /throw *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:69`)*
+- Spring endpoint GET /memory-leak *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:87`)*
+- Spring endpoint GET /memory-leak/clear *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:109`)*
+- Spring endpoint GET /deadlock *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:120`)*
+- Spring endpoint GET /deadlock/clear *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:179`)*
+- Spring endpoint GET /sql-lock *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:210`)*
+- Spring endpoint GET /exhaust-pool *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:233`)*
+- Spring endpoint GET /latency *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:284`)*
+- Spring endpoint GET /errors *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:295`)*
+- Spring endpoint GET /cpu-burn *(source: `laptop1/api-gateway/src/main/java/com/ecommerce/gateway/chaos/ChaosController.java:306`)*
 
 ## Data flow
 ```mermaid
