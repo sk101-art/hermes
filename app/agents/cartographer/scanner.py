@@ -556,6 +556,48 @@ def _build_non_python_edges(root: Path, components: List[Component]) -> List[Flo
     return edges
 
 
+_STOP_TERMS = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "each",
+    "every", "before", "after", "across", "only", "real", "time", "stage", "layer",
+    "engine", "system", "users", "using", "based", "when", "then", "also", "more",
+}
+
+
+def verify_claim_cross_repo(claim_text: str, projects: Dict[str, str | Path]) -> Dict[str, List[str]]:
+    """Derive search terms directly from ``claim_text`` (no hard-coded class list)
+    and search registered projects for matching class/def definitions."""
+    words = re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", claim_text)
+    terms = sorted({w.lower() for w in words if w.lower() not in _STOP_TERMS})
+    if not terms:
+        return {}
+    rx = re.compile(r"^\s*(?:class|def|async\s+def)\s+([A-Za-z0-9_]+)", re.M)
+    found: Dict[str, List[str]] = {}
+    for proj_name, proj_root in projects.items():
+        r = Path(proj_root)
+        if not r.exists():
+            continue
+        hits: List[str] = []
+        for dp, dirs, files in os.walk(r):
+            dirs[:] = sorted(d for d in dirs if not _is_ignored(d) and d.lower() not in {"demo", "scripts"})
+            for fn in sorted(files):
+                if not fn.endswith((".py", ".java")):
+                    continue
+                p = Path(dp) / fn
+                rel = p.relative_to(r).as_posix()
+                try:
+                    for i, ln in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                        m = rx.match(ln)
+                        if m:
+                            sym = m.group(1)
+                            if any(t in sym.lower() for t in terms):
+                                hits.append(f"{sym}@{rel}:{i}")
+                except Exception:
+                    continue
+        if hits:
+            found[proj_name] = hits[:12]
+    return found
+
+
 def verify_cross_repo_classes(class_names: List[str], projects: Dict[str, str | Path]) -> Dict[str, List[str]]:
     """Search registered projects for class definitions matching ``class_names``."""
     found: Dict[str, List[str]] = {}

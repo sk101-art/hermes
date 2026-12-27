@@ -96,3 +96,14 @@ def test_controller_grouping_and_cross_repo_classes(tmp_path):
     hits = verify_cross_repo_classes(["Critic"], {"debate": other})
     assert "debate" in hits
     assert hits["debate"][0].startswith("Critic@critic.py:1")
+
+
+def test_verify_claim_cross_repo_derives_terms_dynamically(tmp_path):
+    from app.agents.cartographer.scanner import verify_claim_cross_repo
+
+    repo = tmp_path / "fixture_repo"
+    repo.mkdir()
+    (repo / "blinker.py").write_text("class QuantumBlinker:\n    pass\n", encoding="utf-8")
+    hits = verify_claim_cross_repo("Runs a QuantumBlinker verification pipeline", {"fixture": repo})
+    assert "fixture" in hits
+    assert any(h.startswith("QuantumBlinker@blinker.py:1") for h in hits["fixture"])

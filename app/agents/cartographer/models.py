@@ -35,6 +35,8 @@ class Component(BaseModel):
 class CapabilityItem(BaseModel):
     text: str
     source: str
+    status: str = ""
+    verified_at: Optional[str] = None
 
 
 class FlowEdge(BaseModel):
