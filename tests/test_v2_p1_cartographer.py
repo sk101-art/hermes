@@ -43,3 +43,22 @@ def test_cartographer_scans_hermes_repo():
     assert "python" in d.stack
     assert "node" in d.stack
     assert len(d.dependencies) > 0
+    assert len(d.stack) == len(set(d.stack))
+
+
+def test_cartographer_per_package_version_and_ignores_venv_and_validation(tmp_path):
+    (tmp_path / "requirements.txt").write_text("uvicorn==0.35.0\npyyaml==6.0.1\n", encoding="utf-8")
+    (tmp_path / ".venv-phase1" / "Lib" / "site-packages").mkdir(parents=True)
+    (tmp_path / ".venv-phase1" / "Lib" / "site-packages" / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "app-codex-validation").mkdir()
+    (tmp_path / "app-codex-validation" / "requirements.txt").write_text("fake==1.0.0\n", encoding="utf-8")
+    (tmp_path / "examples" / "demo").mkdir(parents=True)
+    (tmp_path / "examples" / "demo" / "requirements.txt").write_text("demo-only==9.9.9\n", encoding="utf-8")
+
+    d = build_dossier(tmp_path, project_name="Clean")
+    by_name = {dep.name: dep for dep in d.dependencies}
+    assert by_name["uvicorn"].locked_version == "0.35.0"
+    assert by_name["pyyaml"].locked_version == "6.0.1"
+    assert "fake" not in by_name
+    assert "demo-only" not in by_name
+    assert all(".venv-phase1" not in m for m in d.manifests)

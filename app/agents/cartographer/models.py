@@ -12,8 +12,24 @@ class Dependency(BaseModel):
     declared_spec: Optional[str] = None
     floor_version: Optional[str] = None
     locked_version: Optional[str] = None
+    installed_version: Optional[str] = None
+    version_source: Literal["locked", "installed", "floor-only"] = "floor-only"
     manifest_file: str
     dev: bool = False
+
+
+class SubProject(BaseModel):
+    name: str
+    path: str
+    role: Literal["main", "service", "ui", "example"] = "main"
+    manifests: List[str] = Field(default_factory=list)
+    dependencies: List[Dependency] = Field(default_factory=list)
+
+
+class Component(BaseModel):
+    name: str
+    path: str
+    kind: str
 
 
 class ModuleSummary(BaseModel):
@@ -31,9 +47,13 @@ class ProjectDossier(BaseModel):
     failure_reason: Optional[str] = None
     summary: str = ""
     stack: List[str] = Field(default_factory=list)
+    components: List[Component] = Field(default_factory=list)
     capabilities: List[str] = Field(default_factory=list)
+    infra: List[str] = Field(default_factory=list)
+    unknowns: List[str] = Field(default_factory=list)
     entrypoints: List[str] = Field(default_factory=list)
     manifests: List[str] = Field(default_factory=list)
+    subprojects: List[SubProject] = Field(default_factory=list)
     dependencies: List[Dependency] = Field(default_factory=list)
     modules: List[ModuleSummary] = Field(default_factory=list)
     mermaid: str = ""
