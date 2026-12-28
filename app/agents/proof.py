@@ -388,7 +388,10 @@ class Agent:
 
     # -- write tests on the old version
     def _write_tests(self, old: Side, found: List[Dict[str, Any]], v0: str, v1: str) -> Dict[str, Any]:
-        if self.client is None or not self.client.available() or not found:
+        if not found:
+            self.ai_note = f"your code never uses {self.package} directly, so there is nothing of yours to test"
+            return {}
+        if self.client is None or not self.client.available():
             return {}
         s = self.steps.start("Wrote behaviour tests for your use of it", "try")
         kind = old.plan["kind"]

@@ -114,12 +114,31 @@ def _prove_with_ai(prove: Any, dest: Path, card: Dict[str, Any]) -> Dict[str, An
         st.close()
 
 
-def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4, only: str = "", ai: bool = False) -> Dict[str, Any]:
+AI_LIMIT = ("no free use left", "too many calls a minute", "AI limit set in HERMES", "needs an AI key")
+
+
+def hit_ai_limit(row: Dict[str, Any]) -> bool:
+    return any(w in f"{p.get('ai_note') or ''} {p.get('reason') or ''}" for p in row.get("proofs") or [] for w in AI_LIMIT)
+
+
+def merge_rows(before: List[Dict[str, Any]], again: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every old row stays, except where the new try got past the limit (whatever its verdict is)."""
+    new = {r["repo"]: r for r in again if "error" not in r and r.get("proofs") and not hit_ai_limit(r)}
+    return [new.get(r["repo"], r) for r in before]
+
+
+def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4, only: str = "", ai: bool = False, resume: bool = False) -> Dict[str, Any]:
     from app.agents.conductor import run_pipeline
     from app.agents.scout.fetcher import HttpCache
     from app.agents.store import AgentStore
 
     repos = [json.loads(line) for line in (HERE / "repos.jsonl").read_text().splitlines() if line.strip()]
+    before: List[Dict[str, Any]] = []
+    if resume:  # only the rows the free AI limit stopped, one at a time
+        before = [json.loads(x) for x in (OUT / "results.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+        todo = {r["repo"] for r in before if hit_ai_limit(r)}
+        repos, workers, ai, prove_n = [r for r in repos if r["repo"] in todo], 1, True, max(1, prove_n)
+        print(f"Trying {len(repos)} again: {', '.join(r['repo'] for r in repos) or 'none was stopped by the AI limit'}", flush=True)
     if only:
         repos = [r for r in repos if any(x in r["repo"] for x in only.split(","))]
     if limit:
@@ -198,6 +217,9 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, worke
             results = list(ex.map(one, repos))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    if resume:
+        results = merge_rows(before, results)
+        print(f"Still stopped by the AI limit: {', '.join(r['repo'] for r in results if hit_ai_limit(r)) or 'none'}", flush=True)
     (OUT / "results.jsonl").write_text("\n".join(json.dumps(x) for x in results) + "\n")
     if new_labels:
         lab_path = HERE / "labels.jsonl"
@@ -301,7 +323,8 @@ if __name__ == "__main__":
     ap.add_argument("--auto-label", action="store_true")
     ap.add_argument("--prove", type=int, default=0)
     ap.add_argument("--ai", action="store_true", help="let the fix tests use your AI key (uses free quota)")
+    ap.add_argument("--resume", action="store_true", help="only redo the fix tests that the free AI limit stopped, and keep every other row")
     ap.add_argument("--workers", type=int, default=4, help="repositories scanned side by side")
     ap.add_argument("--report", action="store_true", help="only rewrite docs/BENCHMARK.md from the last run")
     a = ap.parse_args()
-    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers, a.only or "", a.ai), indent=2))
+    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers, a.only or "", a.ai, a.resume), indent=2))
