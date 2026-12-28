@@ -33,6 +33,7 @@ which what when where who whom whose why how against about above below between t
 there they them would could should must can will shall may might very much many such same other another own instead
 original server client one two three first second gets got getting just like including include includes per across
 tables table live full fast easy simple powerful modern lightweight awesome official list lists free based ready
+you out line lines all any if so do does up down off own here back look like want need way range wide various several many
 """.split())
 _WORD = re.compile(r"[a-z][a-z0-9+#.-]{2,}")
 
@@ -44,6 +45,8 @@ class Candidate(BaseModel):
     source: str
     text: str
     kind: str = "projects"  # projects | research | tools | libraries
+    stars: int = 0
+    pushed_at: str = ""
 
 
 class Match(BaseModel):
@@ -308,7 +311,7 @@ def radar_entries(matches: List[Match], dossier: Optional[Dict[str, Any]] = None
         body = m.candidate.text.split(". ", 1)[-1] if ". " in m.candidate.text else m.candidate.text
         what = clean_text(body) or "No description published."
         shared = ", ".join(m.shared[:3])
-        related = next((f["name"] for f in feats if any(t in (f["name"] + " " + f["description"]).lower() for t in m.shared[:4])), None)
+        related = next((re.sub(r"[^\w\s&/()+.,'-]", "", f["name"]).strip() for f in feats if any(t in (f["name"] + " " + f["description"]).lower() for t in m.shared[:4])), None)
         if m.candidate.kind == "research":
             ring, why = "assess", f"Research on {shared}" + (f", which relates to your {related.lower()}." if related else ".")
             step = "Read the abstract; keep it if the method fits your approach."

@@ -353,6 +353,85 @@ def v2_upgrade(name: str, package: str):
             "call_sites": sites, "effort": effort, "breaking_releases": breaking, "available": True}
 
 
+@router.get("/v2/telegram", summary="Is the Telegram bot connected? (never shows the token)")
+def telegram_status():
+    from app.agents import telegram
+
+    return {**telegram.STATUS, "n8n": bool((os.environ.get("HERMES_N8N_EVENTS_WEBHOOK") or "").strip())}
+
+
+class NotifyRequest(BaseModel):
+    text: str
+
+
+@router.post("/v2/notify", summary="Send a message to your own Telegram through HERMES (used by the n8n workflows)")
+def notify(req: NotifyRequest, request: Request):
+    require_loopback(request)
+    require_client_header(request)
+    from app.agents import telegram
+
+    if not telegram.BOT or telegram.STATUS["state"] != "on":
+        return {"ok": False, "reason": telegram.STATUS["say"]}
+    return {"ok": telegram.BOT.say(telegram.esc(req.text[:3500])) is not None}
+
+
+@router.get("/v2/weekly", summary="What HERMES did in the last seven days, counted")
+def weekly_report():
+    import re as _re
+
+    from app.agents.telegram import weekly, weekly_text
+
+    store = _store()
+    try:
+        names = [n for n, _p in _projects()]
+        return {**weekly(store, names), "text": _re.sub(r"</?b>", "", weekly_text(store, names))}
+    finally:
+        store.close()
+
+
+@router.get("/v2/gate/{project}", summary="May this project be deployed? A yes or no for scripts and pipelines")
+def deploy_gate(project: str):
+    from app.agents.status import project_status
+
+    store = _store()
+    try:
+        if not store.get_dossier(project):
+            raise HTTPException(status_code=404, detail="project not found")
+        s = project_status(store, project)
+        return {"project": project, "allow": s["word"] in ("Safe to deploy", "Caution"), "word": s["word"], "reason": s.get("reason", "")}
+    finally:
+        store.close()
+
+
+@router.get("/v2/similar", summary="Projects like yours, when each was last looked for, and what is new")
+def similar_projects():
+    from app.agents.similar import overview
+
+    store = _store()
+    try:
+        return {"projects": overview(store, [n for n, _p in _projects()])}
+    finally:
+        store.close()
+
+
+@router.post("/v2/similar/refresh", summary="Look for projects like yours again now")
+def refresh_similar(request: Request):
+    require_loopback(request)
+    require_client_header(request)
+    from app.agents.synchronizer import wake
+
+    store = _store()
+    try:
+        names = [n for n, _p in _projects()]
+        for n in names:
+            f = store.get_fact(n, "similar")
+            store.put_fact(n, "similar", computed_at=f.get("computed_at"), next_due=None, note=f.get("note") or "")
+    finally:
+        store.close()
+    wake("similar projects")
+    return {"ok": True, "projects": len(names)}
+
+
 @router.get("/v2/charts/global", summary="Cross-project heatmap and radar")
 def v2_global_charts():
     store = _store()
@@ -394,9 +473,15 @@ class AskRequest(BaseModel):
     project: Optional[str] = None
 
 
+def _live_store():
+    from app.agents.store import LiveOnly
+
+    return LiveOnly(_store(), [n for n, _p in _projects()])
+
+
 @router.get("/v2/ask/suggestions", summary="Starter questions built from the projects' current state")
 def ask_suggestions():
-    store = _store()
+    store = _live_store()
     try:
         cards = store.open_cards()
         worst = {}
@@ -432,7 +517,7 @@ def ask_hermes(req: AskRequest):
     q = (req.question or "").strip()
     if not q:
         raise HTTPException(status_code=422, detail="Ask a question.")
-    store = _store()
+    store = _live_store()
     t0 = _t.perf_counter()
     try:
         res = _source_lines(store, enrich(store, ask_rules(store, q[:1000], project=req.project), q))
@@ -447,7 +532,7 @@ def ask_hermes(req: AskRequest):
             _ASK_UPGRADES.pop(k, None)  # keep memory small
 
         def work():
-            st = _store()
+            st = _live_store()
             t1 = _t.perf_counter()
             try:
                 ans, why = ask_ai(st, q[:1000], make_client(st), project=req.project, progress=job["stages"].append)
@@ -479,8 +564,12 @@ def ask_upgrade(uid: str):
 @router.post("/actions/{card_id}/approve", summary="Create a local git branch with the card's patch (never pushes)")
 def approve_action(card_id: str, request: Request):
     require_loopback(request)
-    if request.headers.get("X-Hermes-Approve") != "n8n":  # n8n callback or the UI (which sends the client header)
-        require_client_header(request)
+    require_client_header(request)
+    return _approve(card_id)
+
+
+def _approve(card_id: str) -> Dict[str, Any]:
+    """Used by the button on screen and by the Telegram bot."""
     from app.agents.approve import create_fix_branch
     from app.agents.daily import list_projects
 
@@ -824,6 +913,14 @@ def _start_missions() -> None:
         from app.agents.missions import start_background
 
         start_background(_store, _projects, make_client, _paths()["cache"])
+        from app.agents import telegram
+
+        def approve(card_id: str) -> Dict[str, Any]:
+            try:
+                return _approve(card_id)
+            except HTTPException as exc:
+                return {"ok": False, "error": str(exc.detail)}
+        telegram.start_background(_store, _projects, make_client, approve)
     except Exception as exc:
         print(f"[HERMES] Missions could not start ({type(exc).__name__}: {exc}). You can still test fixes by hand.", flush=True)
 

@@ -1,57 +1,218 @@
 {
-  "name": "HERMES Claim Court alerts",
+  "name": "HERMES 5: false claims to your phone",
   "nodes": [
     {
-      "parameters": {"httpMethod": "POST", "path": "hermes-verdicts", "responseMode": "onReceived", "options": {}},
-      "id": "n1", "name": "HERMES verdicts webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
-      "position": [0, 0], "webhookId": "hermes-verdicts"
+      "parameters": {
+        "content": "## 1. Claims that do not hold\nHERMES checks the claims in tech news every day and sends the doubtful ones here.",
+        "height": 300,
+        "width": 400,
+        "color": 4
+      },
+      "id": "n1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. On your phone\nShort, with the reason and the link.",
+        "height": 300,
+        "width": 560,
+        "color": 6
+      },
+      "id": "n2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        340,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Check a claim yourself\n`POST /webhook/hermes-claim` with `{\"text\": \"X is 10 times faster than Y\"}`",
+        "height": 280,
+        "width": 980,
+        "color": 5
+      },
+      "id": "n3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-verdicts",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "k1",
+      "name": "HERMES verdicts webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        60,
+        -80
+      ],
+      "webhookId": "hermes-verdicts"
     },
     {
       "parameters": {
         "conditions": {
-          "options": {"caseSensitive": true, "typeValidation": "loose"},
-          "conditions": [{"leftValue": "={{ $json.body.flagged }}", "rightValue": 0, "operator": {"type": "number", "operation": "gt"}}],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.body.flagged > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
           "combinator": "and"
-        }
-      },
-      "id": "n2", "name": "Anything flagged?", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [240, 0]
-    },
-    {
-      "parameters": {
-        "assignments": {
-          "assignments": [{
-            "id": "a1", "name": "message", "type": "string",
-            "value": "={{ '⚖️ HERMES Claim Court flagged ' + $json.body.flagged + ' claim(s)\\n\\n' + $json.body.verdicts.map(v => v.label.toUpperCase() + ' (' + Math.round(v.confidence * 100) + '%): ' + v.claim + '\\n' + v.rationale.replace(/\\s*\\[ev:[^\\]]+\\]/g, '') + '\\n' + (v.source_url || '')).join('\\n\\n') }}"
-          }]
         },
         "options": {}
       },
-      "id": "n3", "name": "Format alert", "type": "n8n-nodes-base.set", "typeVersion": 3.4, "position": [480, -80]
-    },
-    {
-      "parameters": {"chatId": "={{ $env.TELEGRAM_CHAT_ID }}", "text": "={{ $json.message }}", "additionalFields": {"disable_web_page_preview": true}},
-      "id": "n4", "name": "Telegram alert", "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "position": [720, -80]
-    },
-    {
-      "parameters": {"httpMethod": "POST", "path": "hermes-claim", "responseMode": "lastNode", "options": {}},
-      "id": "n5", "name": "Audit a claim (manual webhook)", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
-      "position": [0, 260], "webhookId": "hermes-claim"
+      "id": "k2",
+      "name": "Anything flagged?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        -80
+      ]
     },
     {
       "parameters": {
-        "method": "POST", "url": "={{ ($env.HERMES_URL || 'http://127.0.0.1:8765') + '/court/audit' }}",
-        "sendBody": true, "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ text: $json.body.text, subject: $json.body.subject || null, source_url: $json.body.source_url || null, github: $json.body.github || null, huggingface: $json.body.huggingface || null, llm: 'auto', save: true }) }}",
-        "options": {"timeout": 120000}
+        "url": "http://127.0.0.1:8765/v2/notify",
+        "options": {
+          "timeout": 60000
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hermes-Client",
+              "value": "hermes-ui"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.body.flagged + ($json.body.flagged === 1 ? ' claim' : ' claims') + ' from the news did not hold up:\\n\\n' + $json.body.verdicts.slice(0, 5).map(v => v.claim + '\\n' + v.rationale + '\\n' + (v.source_url || '')).join('\\n\\n') }) }}"
       },
-      "id": "n6", "name": "HERMES Claim Court", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [240, 260]
+      "id": "k3",
+      "name": "Send to my phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-claim",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "k4",
+      "name": "Audit a claim (manual webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        60,
+        200
+      ],
+      "webhookId": "hermes-claim"
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8765/court/audit",
+        "options": {
+          "timeout": 60000
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hermes-Client",
+              "value": "hermes-ui"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.body.text, subject: $json.body.subject || null, source_url: $json.body.source_url || null, github: $json.body.github || null, huggingface: $json.body.huggingface || null, llm: 'auto', save: true }) }}"
+      },
+      "id": "k5",
+      "name": "HERMES Claim Court",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        200
+      ]
     }
   ],
   "connections": {
-    "HERMES verdicts webhook": {"main": [[{"node": "Anything flagged?", "type": "main", "index": 0}]]},
-    "Anything flagged?": {"main": [[{"node": "Format alert", "type": "main", "index": 0}], []]},
-    "Format alert": {"main": [[{"node": "Telegram alert", "type": "main", "index": 0}]]},
-    "Audit a claim (manual webhook)": {"main": [[{"node": "HERMES Claim Court", "type": "main", "index": 0}]]}
+    "HERMES verdicts webhook": {
+      "main": [
+        [
+          {
+            "node": "Anything flagged?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything flagged?": {
+      "main": [
+        [
+          {
+            "node": "Send to my phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit a claim (manual webhook)": {
+      "main": [
+        [
+          {
+            "node": "HERMES Claim Court",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
-  "settings": {"executionOrder": "v1"}
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
 }

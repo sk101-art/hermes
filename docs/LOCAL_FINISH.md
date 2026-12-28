@@ -101,38 +101,11 @@ the model didn't search and the safety net ran.
 
 ---
 
-## Phase 4: n8n alerts (verified in a sandbox, now set up for real)
+## Phase 4: Telegram, and n8n if you want it
 
-1. Install: `npm install -g n8n` (needs Node 20–24), then run `n8n --version`.
-2. Telegram bot: in Telegram, message **@BotFather** → `/newbot` → copy the token. **The user enters the token
-   in n8n themselves. Never type it.** Send your bot any message, then open
-   `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser (user does this) to read `chat.id`.
-3. Start n8n once with `n8n start`, open `http://127.0.0.1:5678`, and create the owner account (user does this).
-4. **Workflows → Import from file** → `automation/n8n/hype-watch.json`.
-5. Open **Telegram alert** → Credentials → **Create new** → paste the bot token (user does this).
-6. Set the environment variable `TELEGRAM_CHAT_ID` for n8n. Simplest: before `start.bat`, run
-   `setx TELEGRAM_CHAT_ID <id>` and open a new terminal. If n8n blocks `$env`, set
-   `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` the same way, or type the chat id straight into the node.
-7. Press **Publish** (top right) so the production webhook `/webhook/hermes-verdicts` is live.
-8. Close n8n and rerun `start.bat`. It now starts n8n and sets `HERMES_N8N_WEBHOOK` for the daemon.
-9. Test without waiting for a real flag:
-   ```powershell
-   python -c "from app.court.daily import notify_n8n; print(notify_n8n([{'label':'contradicted','confidence':0.7,'rationale':'Test alert from HERMES.','claim':{'text':'Test claim','subject':'Test','source_url':'https://example.org'}}], {'audited':1}, url='http://127.0.0.1:5678/webhook/hermes-verdicts'))"
-   ```
-   Expected: `sent`, and a Telegram message arrives.
-
-**Done when:** the Telegram message arrives from the test, **and** from a real Sync Data that flags something.
-Save screenshots: `docs/screens/n8n-workflow.png` (the canvas) and `docs/screens/telegram-alert.png`.
-
-| Failure | Cause | Fix |
-|---|---|---|
-| `notify_n8n` returns `http_404` | Workflow not published, or `/webhook-test/` vs `/webhook/` mixed up | Press Publish. HERMES uses the production path `/webhook/hermes-verdicts`. |
-| Returns `failed:ConnectionError` | n8n not running | Start it (start.bat does this once `n8n` is on PATH). |
-| `disabled` in the daily run summary | `HERMES_N8N_WEBHOOK` not set in the daemon window | Rerun `start.bat` after installing n8n, or `setx HERMES_N8N_WEBHOOK http://127.0.0.1:5678/webhook/hermes-verdicts`. |
-| Telegram node errors `chat not found` | Wrong chat id, or bot never messaged | Message the bot first and re-read `getUpdates`. |
-| "Unknown node type" on import | n8n older than 1.x | `npm install -g n8n@latest`. |
-
----
+HERMES runs the Telegram bot itself. See "Telegram" and "n8n" in `README.md`. **The user puts the token in `config/llm.env`.
+Never type, print or commit it.** `python -m app.doctor` says whether the bot answers. If an older n8n workflow named
+"HERMES approve fix" is still active, turn it off: only one program can read a bot.
 
 ## Phase 5: Blind evaluation (needs a teammate)
 

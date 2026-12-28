@@ -8,7 +8,7 @@ import pytest
 N8N = Path(__file__).resolve().parents[1] / "automation" / "n8n"
 
 
-@pytest.mark.parametrize("fn", ["hermes-daily.json", "hermes-approve.json", "hermes-ask.json"])
+@pytest.mark.parametrize("fn", ["hermes-events.json", "hermes-weekly.json", "hermes-deploy-gate.json", "hermes-ask.json", "hype-watch.json"])
 def test_workflows_are_wired_and_secret_free(fn):
     wf = json.loads((N8N / fn).read_text(encoding="utf-8"))
     names = {n["name"] for n in wf["nodes"]}
@@ -20,24 +20,20 @@ def test_workflows_are_wired_and_secret_free(fn):
     raw = json.dumps(wf)
     key_prefixes = ["AI" + "za", "gh" + "p_", "gs" + "k_", "nvapi" + "-"]
     assert not re.search("|".join(map(re.escape, key_prefixes)) + r"|bot[0-9]{6,}:", raw)
-    assert "127.0.0.1:8765" in raw
-    assert "push" not in raw.lower() or "pushed" in raw.lower()
+    assert "$env" not in raw and "nodes-base.telegram" not in raw  # n8n 2 blocks $env, and only HERMES holds the bot token
+    assert sum(n["type"].endswith("stickyNote") for n in wf["nodes"]) >= 2
 
 
-def test_approve_flow_only_acts_for_owner_chat():
-    wf = json.loads((N8N / "hermes-approve.json").read_text(encoding="utf-8"))
-    code = next(n for n in wf["nodes"] if n["name"] == "Filter owner's clicks")["parameters"]["jsCode"]
-    assert "TELEGRAM_CHAT_ID" in code and "approve:" in code
-    approve = next(n for n in wf["nodes"] if n["name"] == "Create local fix branch")
-    assert "/approve" in approve["parameters"]["url"]
+def test_deploy_gate_says_no_with_409():
+    wf = json.loads((N8N / "hermes-deploy-gate.json").read_text(encoding="utf-8"))
+    codes = {n["name"]: n["parameters"]["options"]["responseCode"] for n in wf["nodes"] if n["type"].endswith("respondToWebhook")}
+    assert codes == {"Yes, go on": 200, "No, stop": 409}
 
 
-def test_daily_flow_has_schedule_and_push_webhook():
-    wf = json.loads((N8N / "hermes-daily.json").read_text(encoding="utf-8"))
+def test_weekly_flow_has_a_schedule_and_a_try_now_button():
+    wf = json.loads((N8N / "hermes-weekly.json").read_text(encoding="utf-8"))
     types = [n["type"] for n in wf["nodes"]]
-    assert "n8n-nodes-base.scheduleTrigger" in types and "n8n-nodes-base.webhook" in types
-    sched = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.scheduleTrigger")
-    assert sched["parameters"]["rule"]["interval"][0]["expression"] == "15 7 * * *"
+    assert "n8n-nodes-base.scheduleTrigger" in types and "n8n-nodes-base.manualTrigger" in types
 
 
 def test_notify_n8n_posts_max_three_actions(monkeypatch):

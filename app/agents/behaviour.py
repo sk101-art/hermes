@@ -104,11 +104,11 @@ def snippets(root: Path, sites: List[str], limit: int = 4) -> List[Dict[str, Any
 
 
 def draft_tests(client: Any, kind: str, package: str, old: str, new: str, snips: List[Dict[str, Any]], notes: str = "") -> Optional[Draft]:
-    from app.llm.router import wrap_untrusted_content
+    from app.llm.router import wrap_code, wrap_untrusted_content
 
     how = ("pytest, plain functions named test_*, file at the project root" if kind == "python"
            else "node:test with node:assert/strict, ES module syntax (import), file at the project root")
-    code = "\n\n".join(f"# {s['file']}\n{wrap_untrusted_content(s['code'], s['file'], 3500)}" for s in snips)
+    code = "\n\n".join(f"# {s['file']}\n{wrap_code(s['code'], s['file'])}" for s in snips)
     prompt = (f"A project will update the package {package} from {old} to {new}. Write 2 to 5 small tests ({how}) that pin down what this project's "
               f"code gets back from {package} today, on version {old}, so that a change in {new} would be noticed.\n"
               f"Rules: call {package} the same way this code does (same functions, same options). If a function of the project is easy to import and needs no "
@@ -116,7 +116,7 @@ def draft_tests(client: Any, kind: str, package: str, old: str, new: str, snips:
               f"that touches what the release notes below say changed. No network, no files, no environment variables, no subprocess, no sleeping.\n"
               f"Release notes between the versions (may be empty):\n{wrap_untrusted_content(notes or '(none)', 'release notes', 2500)}\n\nThe code:\n{code}")
     try:
-        res, _p = client.structured("long" if len(prompt) > 20000 else "fast", prompt, Draft)
+        res, _p = client.structured("long" if len(prompt) > 20000 else "fast", prompt, Draft, patient=True)
     except Exception:
         return None
     return res
@@ -225,17 +225,17 @@ def results(kind: str, out: str) -> Dict[str, bool]:
 
 def draft_repair(client: Any, package: str, old: str, new: str, error: str, lost: List[Dict[str, str]], snips: List[Dict[str, Any]],
                  notes: str = "", tried: Optional[List[str]] = None) -> Optional[Repair]:
-    from app.llm.router import wrap_untrusted_content
+    from app.llm.router import wrap_code, wrap_untrusted_content
 
-    code = "\n\n".join(f"# {s['file']}\n{wrap_untrusted_content(s['code'], s['file'], 3500)}" for s in snips)
+    code = "\n\n".join(f"# {s['file']}\n{wrap_code(s['code'], s['file'])}" for s in snips)
     gone = "\n".join(f"- {x['use']} at {x['where']}: {x['why']}" for x in lost) or "(nothing known)"
     prompt = (f"After updating {package} from {old} to {new} this project breaks. Propose the smallest edit to the project's own code that makes it work with {new} "
               f"and keeps its behaviour the same.\nRules: edit only the files shown, never a test, a lockfile or a package list; at most 3 edits; `find` must be text that "
               f"appears exactly once in that file; do not hide the error (no empty except or catch, no skipping).\n"
               f"What the new version no longer offers:\n{gone}\nEarlier attempts that did not work: {'; '.join(tried or []) or 'none'}\n"
-              f"Release notes:\n{wrap_untrusted_content(notes or '(none)', 'release notes', 2000)}\nThe error:\n{wrap_untrusted_content(error[-2500:], 'test output', 2500)}\n\nThe code:\n{code}")
+              f"Release notes:\n{wrap_untrusted_content(notes or '(none)', 'release notes', 2000)}\nThe error:\n{wrap_code(error[-2500:], 'test output', 2500)}\n\nThe code:\n{code}")
     try:
-        res, _p = client.structured("long" if len(prompt) > 20000 else "fast", prompt, Repair)
+        res, _p = client.structured("long" if len(prompt) > 20000 else "fast", prompt, Repair, patient=True)
     except Exception:
         return None
     return res

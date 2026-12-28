@@ -1,6 +1,38 @@
 {
-  "name": "HERMES ask (webhook)",
+  "name": "HERMES 4: ask from anywhere",
   "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. A question comes in\n`POST /webhook/hermes-ask`\n`{\"question\": \"what should I fix first?\"}`\n\nUse it from a phone shortcut, Slack or a form.",
+        "height": 420,
+        "width": 400,
+        "color": 4
+      },
+      "id": "n1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. HERMES answers\nFrom your own checked projects. In Telegram you can just write to the bot instead.",
+        "height": 420,
+        "width": 620,
+        "color": 5
+      },
+      "id": "n2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        340,
+        -240
+      ]
+    },
     {
       "parameters": {
         "httpMethod": "POST",
@@ -13,29 +45,38 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
-        0,
-        0
+        60,
+        40
       ],
       "webhookId": "hermes-ask"
     },
     {
       "parameters": {
-        "method": "POST",
         "url": "http://127.0.0.1:8765/ask",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({question: $json.body.question, project: $json.body.project}) }}",
         "options": {
           "timeout": 60000
-        }
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hermes-Client",
+              "value": "hermes-ui"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ question: $json.body.question, project: $json.body.project }) }}"
       },
       "id": "k2",
       "name": "Ask HERMES",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
-        0
+        440,
+        40
       ]
     },
     {
@@ -49,8 +90,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        440,
-        0
+        720,
+        40
       ]
     }
   ],
@@ -81,8 +122,5 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "active": false,
-  "meta": {
-    "notes": "POST {\"question\": \"...\"} to http://127.0.0.1:5678/webhook/hermes-ask. Answers are grounded in HERMES cards and cite them. Telegram /ask is handled by hermes-approve.json."
-  }
+  "active": false
 }

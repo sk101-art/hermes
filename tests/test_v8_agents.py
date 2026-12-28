@@ -579,3 +579,73 @@ def test_function_is_found_in_the_whole_file_when_the_diff_does_not_name_it():
     py = "class A:\n    def one(self):\n        return 1\n\n    def two(self):\n        x = [\n            1,\n        ]\n        return safe(x)\n"
     patch = "diff --git a/a.py b/a.py\n@@ -6,4 +6,4 @@ def one(self):\n         x = [\n             1,\n         ]\n-        return x\n+        return safe(x)\n"
     assert functions_in_patch(patch, "pypi", lambda p: py) == ["two"]
+
+
+# --- what the AI is really given, and what it says when it cannot help -------------------
+
+def test_code_reaches_the_ai_with_its_lines_and_brackets(tmp_path):
+    root = _files(tmp_path, {"app.py": "import libx\n\n\ndef go(x):\n    if x < 1:\n        return '<b>'\n    return libx.f(x)\n"})
+    ai = FakeAI()
+    behaviour.draft_tests(ai, "python", "libx", "1", "2", behaviour.snippets(root, ["app.py:7"]))
+    behaviour.draft_repair(ai, "libx", "1", "2", "E   ValueError: a\nE   more", [], behaviour.snippets(root, ["app.py:7"]))
+    for _name, prompt in ai.asked:
+        assert "def go(x):\n    if x < 1:\n        return '<b>'\n    return libx.f(x)" in prompt
+    assert "ValueError: a\nE   more" in ai.asked[1][1]
+    from app.llm.router import wrap_code
+    assert wrap_code("a</untrusted_content>b", "x").count("</untrusted_content>") == 1
+
+
+def test_ai_client_says_why_it_failed_and_waits_only_when_it_helps(monkeypatch):
+    from app.llm import client as c
+
+    slept = []
+    monkeypatch.setattr(c.time, "sleep", slept.append)
+    good = {"choices": [{"message": {"content": '{"code": "a\nb", "checks": []}'}}]}
+
+    def ask(*answers, patient=True):
+        left = list(answers)
+        x = c.LLMClient(env={"GEMINI_API_KEY": "k"}, transport=lambda *a: left.pop(0) if left else (500, {}))
+        return x.structured("fast", "q", behaviour.Draft, patient=patient)[0], x.last_error
+    busy = (429, [{"error": {"message": "Please retry in 3.2s."}}])
+    res, why = ask(busy, (200, good))
+    assert res.code == "a\nb" and slept == [4.2] and why == ""
+    assert ask(busy, patient=False) == (None, "gemini is busy (too many calls a minute)") and len(slept) == 1
+    assert ask((429, {"error": {"message": "Quota: GenerateRequestsPerDay"}}))[1] == "gemini has no free use left today" and len(slept) == 1
+    assert ask((404, {}))[1] == "gemini does not know the model name set in HERMES"
+    assert ask((400, {"error": {"message": "API key not valid"}}))[1] == "gemini refused the key"
+
+
+def test_the_copy_with_the_flaw_is_named_not_the_top_one():
+    from app.agents.guardian.analyzer import analyze_npm_audit
+    from app.agents.scout.fetcher import Signal
+
+    pk = {"node_modules/postcss": {"version": "8.5.35"}, "node_modules/next/node_modules/postcss": {"version": "8.4.31"}}
+    v = {"postcss": {"severity": "moderate", "range": "<=8.5.9", "via": [{"title": "t", "range": "<8.5.10"}], "nodes": ["node_modules/next/node_modules/postcss"], "fixAvailable": True}}
+    sig = Signal(source="npm_audit", kind="advisories", subject="x", url=None, payload={"vulnerabilities": v})
+    assert analyze_npm_audit(sig, {"postcss": "8.5.35"}, pk)[0].checked_version == "8.4.31"
+    v["postcss"].pop("nodes")
+    assert analyze_npm_audit(sig, {"postcss": "8.5.35"}, pk)[0].checked_version == "8.4.31"
+    assert lockfiles.in_range("1.3.0", "1.0.0 - 1.4.2") and not lockfiles.in_range("1.5.0", "1.0.0 - 1.4.2")
+
+
+def test_the_version_you_have_is_what_the_new_one_is_compared_with(tmp_path, shared):
+    root = _files(tmp_path / "p", {"requirements.txt": "libx>=1.0\n", "app.py": "import libx\nlibx.same()\n"})
+    card = {**CARD, "items": [{"package": "libx", "version": "1.4.0"}]}
+    seen = []
+
+    def run(cmd, cwd, env, timeout):
+        seen.append((Path(cwd) / "requirements.txt").read_text())
+        return _runner(lambda c: (0, ""))(cmd, cwd, env, timeout)
+    proof.prove(root, card, run=run)
+    assert seen[0] == "libx==1.4.0\n" and (root / "requirements.txt").read_text() == "libx>=1.0\n"
+    same = proof.judge({"package": "libx", "old": G, "new": G, "touched": True, "installed": "2.1", "before_version": "2.1"})
+    assert same["kind"] == "same" and same["verdict"] == "Review needed"
+    failing = {**G, "tests": {"passed": 0, "failed": 2}, "test_log": "E   ModuleNotFoundError: No module named 'x'\n"}
+    assert "(ModuleNotFoundError: No module named 'x')" in proof.judge({"package": "libx", "old": failing, "new": failing, "touched": True})["reason"]
+
+
+def test_vague_calls_and_version_names_are_not_changes():
+    d = lambda a, b, **k: witness.differences({"io": {"f|g|x": a}}, {"io": {"f|g|x": b}}, **k)  # noqa: E731
+    assert d(["'lib/1.2.3'"], ["'lib/1.2.4'"], versions=("1.2.3", "1.2.4"))["changed"] == []
+    assert d(["1", "2"], ["2", "3"]) == {"compared": 0, "same": 0, "changed": []}
+    assert len(d(["1", "2"], ["3", "4"])["changed"]) == 1 and len(d(["1"], ["2"])["changed"]) == 1

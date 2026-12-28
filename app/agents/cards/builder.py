@@ -132,7 +132,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
             elif len(fs) <= 3:
                 headline = f"{_join(names, 3)} have known security holes"
             elif GROUP_FIX.match(lead.action):
-                headline = f"Run {GROUP_FIX.match(lead.action).group(1)}: updates {len(fs)} packages {users}"
+                headline = f"Run {GROUP_FIX.match(lead.action).group(1)}: updates {len({f.package for f in fs})} packages {users}"
             else:
                 headline = f"{len(fs)} packages {users} have known security holes"
             if lead.floor_only and len(fs) == 1:
@@ -169,7 +169,7 @@ def build_cards(findings: List[Finding]) -> List[Card]:
                 found = f"{n_adv} known security problems affect this version. The worst: {worst}"
             do_this = _PAREN_RE.sub("", lead.action).strip() if len(fs) > 1 else lead.action
             if len(fs) > 1 and GROUP_FIX.match(lead.action):
-                do_this = f"run `{GROUP_FIX.match(lead.action).group(1)}` (updates {_join([f.package for f in fs], 6)})"
+                do_this = f"run `{GROUP_FIX.match(lead.action).group(1)}` (updates {_join(list(dict.fromkeys(f.package for f in fs)), 6)})"
         elif kind == "maintenance":
             headline = f"{len(fs)} dependenc{'y' if len(fs) == 1 else 'ies'} with no release in a long time"
             your = f"{project} {'uses' if exposure != 'dev' else 'builds with'} {_join(pkg_labels)}"

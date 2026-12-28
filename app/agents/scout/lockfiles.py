@@ -118,6 +118,7 @@ def vkey(v: str) -> Tuple[int, int, int, int, str]:
 def in_range(version: str, rng: str) -> bool:
     """The simple ranges advisories use: '>=1.0.0 <1.2.3 || >=2.0.0 <2.0.5'."""
     v = vkey(version)
+    rng = re.sub(r"(\d\S*)\s+-\s+(\d\S*)", r">=\1 <=\2", str(rng))  # npm also writes "1.0.0 - 1.4.2"
     ops = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "=": lambda a, b: a == b, "": lambda a, b: a == b}
     for part in str(rng).split("||"):
         conds = re.findall(r"(<=|>=|<|>|=)?\s*(\*|\d[^\s,]*)", part)

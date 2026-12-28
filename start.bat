@@ -21,20 +21,20 @@ echo  [0/4] Stopping any old HERMES API or frontend still running...
 powershell -NoProfile -Command "foreach ($p in 8765,5173) { Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } }"
 timeout /t 1 /nobreak >nul
 
+REM n8n is optional: if it is installed, start it and point HERMES at its webhook.
+set "HAVE_N8N="
+where n8n >nul 2>nul && set "HAVE_N8N=1"
+if defined HAVE_N8N (
+  if not defined HERMES_N8N_WEBHOOK set "HERMES_N8N_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-verdicts"
+  if not defined HERMES_N8N_EVENTS_WEBHOOK set "HERMES_N8N_EVENTS_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-events"
+)
+
 echo.
 echo  [1/4] Starting HERMES Backend API (port 8765)...
 start "HERMES Backend API" cmd /k ""%PY%" -m app.api.server --port 8765"
 
 REM Wait until the API really answers (up to 60 s), and say so plainly when it does not.
 powershell -NoProfile -Command "$ok=$false; for ($i=0; $i -lt 60; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8765/v2/history?days=1 | Out-Null; $ok=$true; break } catch { Start-Sleep 1 } }; if ($ok) { Write-Host '  [ok] The API is running.' } else { Write-Host '  [PROBLEM] The API did not start. Read the last lines in the window named HERMES Backend API.' -ForegroundColor Red }"
-
-REM n8n is optional: if it is installed, start it and point HERMES at its webhook.
-set "HAVE_N8N="
-where n8n >nul 2>nul && set "HAVE_N8N=1"
-if defined HAVE_N8N (
-  if not defined HERMES_N8N_WEBHOOK set "HERMES_N8N_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-verdicts"
-  if not defined HERMES_N8N_BRIEF_WEBHOOK set "HERMES_N8N_BRIEF_WEBHOOK=http://127.0.0.1:5678/webhook/hermes-brief"
-)
 
 REM API keys (all optional) live in config\llm.env; HERMES reads it itself. Nothing to set here.
 if not exist "config\llm.env" echo  [info] No config\llm.env yet: HERMES runs in deterministic mode. Copy config\llm.env.example to add free keys.
@@ -54,7 +54,7 @@ if defined HAVE_N8N (
   echo  [4/4] Starting n8n automation (port 5678^)...
   start "HERMES n8n" cmd /k "n8n start"
 ) else (
-  echo  [4/4] n8n not installed - skipping alerts. Install with: npm install -g n8n
+  echo  [4/4] n8n not installed. That is fine: Telegram works without it.
 )
 
 echo.
@@ -62,7 +62,7 @@ echo  All components launched:
 echo    Backend API : http://127.0.0.1:8765   (Swagger: /docs)
 echo    Daemon      : continuous runtime loop (Ctrl+C in its window to stop)
 echo    Frontend    : http://127.0.0.1:5173
-if defined HAVE_N8N echo    n8n         : http://127.0.0.1:5678   (brief webhook: %HERMES_N8N_BRIEF_WEBHOOK%^)
+if defined HAVE_N8N echo    n8n         : http://127.0.0.1:5678   (optional, for your own steps^)
 echo    Health      : "%PY%" -m app.doctor
 echo.
 echo  Close each terminal window to stop that component.

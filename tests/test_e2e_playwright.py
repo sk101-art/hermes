@@ -712,7 +712,7 @@ def test_playwright_mobile_drawer_lifecycle_and_focus_trap(test_servers):
             if cycle < 2:
                 page.keyboard.press("Escape")
             else:
-                page.locator("#sidebar-backdrop").click(force=True)
+                page.locator("#sidebar-backdrop").click(position={"x": 365, "y": 330})  # the strip a person can see: the middle is under the drawer
             page.wait_for_timeout(300)
 
             assert toggle.get_attribute("aria-expanded") == "false"

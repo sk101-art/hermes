@@ -502,3 +502,19 @@ class AgentStore:
     def list_watch_rules(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute("SELECT * FROM watch_rules ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]
+
+
+class LiveOnly:
+    """The same store, without projects that are no longer in the list. Their records stay in the file, unseen."""
+
+    def __init__(self, store: AgentStore, names: List[str]):
+        self._store, self._names = store, set(names)
+
+    def __getattr__(self, k: str) -> Any:
+        return getattr(self._store, k)
+
+    def open_cards(self, project: Optional[str] = None) -> List[Dict[str, Any]]:
+        return [c for c in self._store.open_cards(project) if not self._names or c.get("project") in self._names]
+
+    def list_dossier_projects(self) -> List[str]:
+        return [n for n in self._store.list_dossier_projects() if not self._names or n in self._names]

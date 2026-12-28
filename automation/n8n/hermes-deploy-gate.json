@@ -1,0 +1,242 @@
+{
+  "name": "HERMES 3: stop an unsafe deploy",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Your deploy script asks first\n`POST http://127.0.0.1:5678/webhook/hermes-gate`\n`{\"project\": \"my-shop\"}`\n\nPut it in front of any deploy command.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      },
+      "id": "n1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. HERMES answers\nThe answer comes from the last check of your real code, not from an AI opinion.",
+        "height": 520,
+        "width": 520,
+        "color": 5
+      },
+      "id": "n2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Yes or no\nSafe: status **200**, the deploy goes on.\n\nNot safe: status **409** with the reason, and a message on your phone.",
+        "height": 520,
+        "width": 560,
+        "color": 3
+      },
+      "id": "n3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        940,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-gate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "k1",
+      "name": "May I deploy?",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        60,
+        40
+      ],
+      "webhookId": "hermes-gate"
+    },
+    {
+      "parameters": {
+        "url": "=http://127.0.0.1:8765/v2/gate/{{ encodeURIComponent($json.body.project) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "k2",
+      "name": "Ask HERMES",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        40
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.allow === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "k3",
+      "name": "Is it safe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ allow: true, word: $json.word, reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "k4",
+      "name": "Yes, go on",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ allow: false, word: $json.word || 'Not checked', reason: $json.reason || 'HERMES does not know this project, or is not running.' }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "k5",
+      "name": "No, stop",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8765/v2/notify",
+        "options": {
+          "timeout": 60000
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hermes-Client",
+              "value": "hermes-ui"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'Deploy stopped: ' + ($('May I deploy?').item.json.body.project || 'unknown project') + '. ' + ($('Ask HERMES').item.json.reason || 'HERMES does not know this project.') }) }}"
+      },
+      "id": "k6",
+      "name": "Tell my phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        120
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "May I deploy?": {
+      "main": [
+        [
+          {
+            "node": "Ask HERMES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask HERMES": {
+      "main": [
+        [
+          {
+            "node": "Is it safe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it safe?": {
+      "main": [
+        [
+          {
+            "node": "Yes, go on",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No, stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No, stop": {
+      "main": [
+        [
+          {
+            "node": "Tell my phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

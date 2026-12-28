@@ -125,10 +125,14 @@ def read_node(out: Path, packages: List[str]) -> Optional[Dict[str, Any]]:
     return {"ran": sorted(ran), "io": {}}
 
 
-def differences(old: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]], again: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def differences(old: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]], again: Optional[Dict[str, Any]] = None,
+                versions: tuple = ("", "")) -> Dict[str, Any]:
     """Calls your code made on both versions whose result changed. ``again`` is a second run on the old version:
     a call that disagrees with itself (time, random) is not evidence and is dropped."""
     a, b = (old or {}).get("io") or {}, (new or {}).get("io") or {}
+
+    def plain(vals: List[str], ver: str) -> List[str]:  # a package naming its own version is no change in behaviour
+        return sorted({v.replace(ver, "<version>") for v in vals} if ver.count(".") else set(vals))
     same = 0
     out: List[Dict[str, str]] = []
     for k in a:
@@ -136,9 +140,12 @@ def differences(old: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]], ag
             continue
         if again is not None and k in (again.get("io") or {}) and sorted(again["io"][k]) != sorted(a[k]):
             continue
-        if sorted(a[k]) == sorted(b[k]):
+        x, y = plain(a[k], versions[0]), plain(b[k], versions[1])
+        if x == y:
             same += 1
             continue
+        if len(x) + len(y) > 2 and set(x) & set(y):
+            continue  # one recorded input, several answers, some shared: the input is too vague to compare
         where, fn, args = (k.split("|", 2) + ["", ""])[:3]
         out.append({"where": where, "function": fn, "input": args[:200], "old": "; ".join(a[k])[:200], "new": "; ".join(b[k])[:200]})
     return {"compared": same + len(out), "same": same, "changed": out[:10]}

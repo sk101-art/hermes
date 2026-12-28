@@ -53,7 +53,7 @@ python -m app.doctor           # what works on this machine (sources, providers,
 python -m app.agents.daily     # run the agents now from the terminal
 ```
 
-Keys are optional: copy `config/llm.env.example` to `config/llm.env`. n8n flows live in `automation/n8n/` (`hermes-daily`, `hermes-approve`, `hermes-ask`); "Create fix branch" makes a **local** git branch and never pushes. Progress and known limits: `docs/V2_PROGRESS.md`.
+Keys are optional: copy `config/llm.env.example` to `config/llm.env`. "Create fix branch" makes a **local** git branch and never pushes. Progress and known limits: `docs/V2_PROGRESS.md`.
 
 ## Claim Court
 
@@ -141,7 +141,17 @@ python -m app.api.server --port 8765    # POST /court/audit, GET /court/verdicts
 python -m app.mcp.server                  # MCP tool: audit_claim (Claude Desktop, Cursor, n8n)
 ```
 
-**n8n:** import `automation/n8n/hype-watch.json`. Every 6 hours, or on webhook, it fetches new launch posts, sends each to `/court/audit`, and posts a Telegram alert when a claim is overstated or contradicted. Set `HERMES_URL` and `TELEGRAM_CHAT_ID`.
+**Telegram:** HERMES runs its own bot. Put `TELEGRAM_BOT_TOKEN` in `config/llm.env`, restart, send `/start` to the bot and put the number it answers in `TELEGRAM_CHAT_ID`. You get a morning picture of every project, a message when a tested fix is ready, and buttons to test a fix (one message moves along live), read how it was tested, or make a local branch. Write any question in plain words. It answers only your chat and can never merge or push.
+
+**n8n (optional, no keys and no tokens inside):** import from `automation/n8n/` and press Publish.
+
+| Template | What it does |
+|---|---|
+| `hermes-events.json` | Every HERMES event, sorted, with empty places for Slack, email, Sheets or Jira |
+| `hermes-weekly.json` | Sunday report on your phone |
+| `hermes-deploy-gate.json` | Your deploy script asks first: 200 to go on, 409 with the reason to stop |
+| `hermes-ask.json` | Ask HERMES from a phone shortcut, a form or a chat tool |
+| `hype-watch.json` | Tech claims that do not hold up, sent to your phone |
 
 ### Layout
 

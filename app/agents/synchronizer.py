@@ -37,10 +37,9 @@ MANIFEST_NAMES = {"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.l
 SOURCE_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".go", ".rs", ".prisma", ".yml", ".yaml"}
 IGNORED_DIRS = {"node_modules", "dist", "build", "out", "coverage", "target", "__pycache__", "site-packages", "vendor"}
 
-PAGE_BUDGET_H = {"brief": 6, "project": 24, "radar": 24 * 7}
+PAGE_BUDGET_H = {"brief": 6, "project": 24, "radar": 48}
 ADVISORY_TIER_H = {"urgent": 1, "normal": 6}
 BACKOFF_H = [1, 6, 24]
-MATCH_EVERY_H = 24 * 7
 QUOTA_DEFER_SHARE = 0.8
 FREE_DAILY_REQUESTS = 1000
 
@@ -182,10 +181,12 @@ class Synchronizer:
         b_age = freshness_word((brief or {}).get("run", {}).get("finished_at"), PAGE_BUDGET_H["brief"], now)
         if actions or b_age["tone"] in ("fair", "poor"):
             actions.append({"project": "*", "kind": "brief", "why": "projects changed" if actions else f"brief is {b_age['word'].lower()}"})
-        mfact = store.get_fact("*", "matchmaker")
-        m_due = _parse(mfact.get("next_due"))
-        if (not m_due or now >= m_due) and self._quota_ok(store):
-            actions.append({"project": "*", "kind": "matchmaker", "why": "weekly refresh of projects like yours"})
+        from app.agents.similar import due
+
+        waiting = [n for n, _p in self.projects_fn() if self.use_network and store.get_dossier(n) and due(store, n, now)]
+        if waiting:  # one project per pass: GitHub allows only a few free searches a minute
+            waiting.sort(key=lambda n: store.get_fact(n, "similar").get("computed_at") or "")
+            actions.append({"project": waiting[0], "kind": "similar", "why": "daily look for projects like this one"})
         return actions
 
     @staticmethod
@@ -206,9 +207,9 @@ class Synchronizer:
             if not actions:
                 return {"actions": []}
             # New projects first, then dependency changes, then code, then scheduled checks: what a person just did shows up first.
-            prio = {"first_scan": 0, "manifests": 1, "code": 2, "advisories": 3, "matchmaker": 4, "brief": 5}
+            prio = {"first_scan": 0, "manifests": 1, "code": 2, "advisories": 3, "similar": 4, "brief": 5}
             actions.sort(key=lambda a: prio.get(a["kind"], 9))
-            from app.agents.daily import build_and_save_brief, make_client, process_project, run_matchmaker
+            from app.agents.daily import build_and_save_brief, make_client
 
             client = make_client(store)
             batch_id = f"batch:sync-{uuid.uuid4().hex[:8]}"
@@ -224,13 +225,12 @@ class Synchronizer:
                             per_project.append(res)
                             unchecked += [f"{name}: {u}" for u in res.get("unchecked") or []]
                             touched = True
-                    elif a["kind"] == "matchmaker":
-                        radar = run_matchmaker(store, client, self.projects_fn(), self.db_path, self.cache_db,
-                                               self.use_network, batch_id, unchecked)
-                        store.put_fact("*", "matchmaker", computed_at=_iso(self.now()),
-                                       next_due=_iso(self.now() + timedelta(hours=MATCH_EVERY_H)))
-                        store.add_sync_event("*", "matchmaker", f"Refreshed projects like yours ({len(radar)} on the radar).")
-                        touched = True
+                    elif a["kind"] == "similar":
+                        from app.agents.similar import refresh
+
+                        res = refresh(store, name, [n for n, _p in self.projects_fn()], client if self._quota_ok(store) else None, self.db_path, now=self.now(), use_network=self.use_network)
+                        if res["new"]:
+                            store.add_sync_event(name, "similar", f"Found {res['new']} new project{'s' if res['new'] != 1 else ''} like {name}.")
                     done.append({**{k: v for k, v in a.items() if k not in ("fp", "path")}, "status": "ok"})
                 except Exception as exc:  # isolate failures per project
                     self._failed(store, name, exc)
@@ -329,7 +329,7 @@ class Synchronizer:
                 "failures": int(src.get("fail_count") or 0),
             })
         brief = store.latest_brief() or {}
-        radar_fact = store.get_fact("*", "matchmaker")
+        radar_fact = {"computed_at": min((store.get_fact(n, "similar").get("computed_at") or "" for n, _p in self.projects_fn()), default="") or None}
         return {
             "enabled": os.environ.get("HERMES_SYNC", "1") != "0",
             "mode": "instant (file watcher)" if getattr(self, "watching", False) else "every few seconds",

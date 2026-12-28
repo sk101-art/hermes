@@ -86,6 +86,21 @@ export function renderLevels(levels) {
     ${levels.map(([p, cur]) => `<fieldset class="lv-row" data-level-for="${escapeHtml(p)}"><legend>${escapeHtml(p)}</legend><div>${LEVELS.map((l) => `<label class="${l.key === cur ? 'is-on' : ''}"><input type="radio" name="lv-${escapeHtml(p)}" value="${l.key}"${l.key === cur ? ' checked' : ''}><b>${l.label}</b></label>`).join('')}</div></fieldset>`).join('')}`;
 }
 
+/** Is the bot connected, and if not, the one next step. */
+export function renderPhone(t) {
+  if (!t) return '';
+  const steps = t.state === 'off' ? '<ol><li>In Telegram, write <b>/newbot</b> to <b>@BotFather</b>. It gives you a token.</li><li>Put the token after <code>TELEGRAM_BOT_TOKEN=</code> in <code>config/llm.env</code> and restart HERMES.</li><li>Send <b>/start</b> to your new bot. It tells you the last step.</li></ol>' : '';
+  return `<section><h2 class="h-sec">HERMES on your phone</h2><p>${escapeHtml(t.say || '')}${t.state === 'on' ? ' You get a picture of every project in the morning, a message when a tested fix is ready, and you can ask anything in your own words.' : ''}</p>${steps}${t.state === 'on' ? '<p><button type="button" class="btn btn-secondary" id="tg-test">Send a test message</button> <span id="tg-said" role="status"></span></p>' : ''}</section>`;
+}
+
+export function bindPhone(box) {
+  box.querySelector('#tg-test')?.addEventListener('click', async (e) => {
+    const said = box.querySelector('#tg-said'); e.target.disabled = true; said.textContent = 'Sending…';
+    try { const r = await api.sendTest(); said.textContent = r.ok ? 'Sent. Look at your phone.' : r.reason || 'Telegram did not take the message.'; } catch (err) { said.textContent = err.message || 'It could not be sent.'; }
+    e.target.disabled = false;
+  });
+}
+
 export function renderMissionList(d) {
   const rows = ensureArray(d.all);
   const shown = new Set([...ensureArray(d.ready), ...ensureArray(d.needs_you), ...ensureArray(d.running)].map((m) => m.id));
@@ -226,7 +241,8 @@ export async function renderMissionsView(container, store, params = {}) {
     } else {
       const list = root.querySelector('#ms-list');
       const load = async () => {
-        list.innerHTML = renderMissionList(await api.getMissions());
+        const [d, phone] = await Promise.all([api.getMissions(), api.getTelegram().catch(() => null)]);
+        list.innerHTML = renderMissionList(d) + renderPhone(phone); bindPhone(list);
         halt(); halt = followWork(list.querySelector('#ms-now'), { onFinish: () => load().catch(() => {}) });
       };
       await load();

@@ -286,7 +286,19 @@ def find_shipped_js_imports(root_path: str | Path, packages: Iterable[str]) -> D
     return found
 
 
-def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] = None) -> List[RiskFinding]:
+def _open_copy(pkg: str, meta: Dict[str, Any], packages: Dict[str, Any]) -> Optional[str]:
+    """npm often keeps several copies of a package. Name the one that has the flaw, not simply the top one."""
+    from app.agents.scout.lockfiles import in_range, vkey
+
+    named = [str((packages.get(n) or {}).get("version") or "") for n in meta.get("nodes") or []]
+    every = [str((m or {}).get("version") or "") for k, m in packages.items() if k.split("node_modules/")[-1] == pkg and "node_modules/" in k]
+    ranges = [str(v.get("range") or "") for v in meta.get("via") or [] if isinstance(v, dict)] or [str(meta.get("range") or "")]
+    hit = [v for v in (named or every) if v and any(in_range(v, r) for r in ranges if r)]
+    return min(hit or [v for v in named if v] or [""], key=vkey) or None
+
+
+def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] = None,
+                      packages: Optional[Dict[str, Any]] = None) -> List[RiskFinding]:
     vulns = signal.payload.get("vulnerabilities") or {}
     locked = locked_versions or {}
     findings: List[RiskFinding] = []
@@ -323,7 +335,7 @@ def analyze_npm_audit(signal: Signal, locked_versions: Optional[Dict[str, str]] 
         findings.append(RiskFinding(
             package=pkg,
             ecosystem="npm",
-            checked_version=locked.get(pkg) or str(meta.get("range") or "") or None,
+            checked_version=_open_copy(pkg, meta, packages or {}) or locked.get(pkg) or str(meta.get("range") or "") or None,
             version_kind="locked",
             severity=sev_map.get(raw_sev, "unrated"),
             advisory_id=adv_id,

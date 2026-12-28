@@ -6,7 +6,7 @@ import {
 } from '../src/views/v2.js';
 import { chartBlock, prepareOption } from '../src/components/charts.js';
 import { renderShell, NAV_ITEMS, V2_NAV_ITEMS } from '../src/components/shell.js';
-import { renderHealthMatrix, renderHealthDetail, renderRadarSvg, renderRadarList, renderRoster } from '../src/views/v2.js';
+import { renderHealthMatrix, renderHealthDetail, renderSimilar, renderRoster } from '../src/views/v2.js';
 import { rate, rateLlmLoad, rateDependencyHealth, rateAgentSpeed } from '../src/utils/ratings.js';
 import { getIcon } from '../src/icons/index.js';
 
@@ -99,18 +99,13 @@ test('four-entry menu plus Labs: every page has a home, icons render, the right 
 });
 
 
-test('health matrix cells explain themselves; radar has numbered dots and a plain list', () => {
+test('health matrix cells explain themselves', () => {
   const rows = [{ project: 'civic', security: 'critical', freshness: 'ok', maintenance: 'plan', license: 'ok',
     counts: { security: 3, dependencies: 40 }, why: { security: [{ severity: 'critical', headline: 'next-auth@4', do_this: 'npm audit fix' }] } }];
   const m = renderHealthMatrix(rows);
   assert.ok(m.includes('data-dim="security"') && m.includes('Fix now') && m.includes('3 problems') && m.includes('At risk') && m.includes('Select any cell'));
   assert.ok(renderHealthDetail(rows[0], 'security').includes('next-auth@4'));
   assert.ok(renderHealthDetail(rows[0], 'license').includes('nothing found'));
-  const entries = [{ name: 'fixmystreet', ring: 'trial', quadrant: 'projects', project: 'civic', what: 'A civic reporting app.', why: 'Both deal with potholes.', next_step: 'Compare dedupe.', url: 'https://github.com/x/y' }];
-  const svg = renderRadarSvg(entries);
-  assert.ok(svg.includes('href="#rd-item-1"') && svg.includes('Similar projects') && svg.includes('Trial'));
-  const list = renderRadarList(entries);
-  for (const label of ['What it is', 'Why it is here', 'Next step', 'For civic']) assert.ok(list.includes(label));
 });
 
 test('every number gets a word', () => {
@@ -237,4 +232,24 @@ test('first-run welcome: three plain steps, never an empty dashboard', async () 
   assert.ok(s2.includes('Reading forex') && s2.includes('Read for the first time'));
   const s3 = v.renderWelcome(3, { project: 'forex', deploy: { word: 'Safe to deploy', reason: 'nothing found' }, cards: [] });
   assert.ok(s3.includes('Here is forex') && s3.includes('Safe to deploy') && s3.includes('Nothing needs fixing') && s3.includes('Add another project'));
+});
+
+test('similar projects: when it looked, what is new, and a failed search says so without hiding old finds', () => {
+  const item = { name: 'x', full_name: 'a/fixmystreet', url: 'https://github.com/a/fixmystreet', what: 'A <civic> app.', why: 'Both deal with potholes.', next_step: 'Compare.', is_new: true, stars: 1200, active: '2026-12-20' };
+  const h = renderSimilar([{ project: 'civic', checked_at: new Date(Date.now() - 2 * 3600e3).toISOString(), new: 1, error: '', items: [item] }, { project: 'b', checked_at: '2026-08-20T08:00:00Z', new: 0, error: "GitHub's free search limit was reached", items: [{ ...item, is_new: false }] }, { project: 'c', checked_at: null, new: 0, error: '', items: [] }]);
+  for (const x of ['2 hours ago', '1 new this week', 'A &lt;civic&gt; app.', '1,200 stars', 'last change 2026-12-20', 'free search limit', 'keeps what it found before', 'for the first time']) assert.ok(h.includes(x), x);
+  assert.equal(h.match(/>New</g).length, 1);
+});
+
+test('the project list in the menu is closed until asked for', () => {
+  const h = renderShell({ view: 'brief', navHistory: { projects: [{ project: 'civic', days: [{ word: 'Caution' }] }] } });
+  assert.ok(/aria-expanded="false" aria-controls="nav-projects"/.test(h) && /id="nav-projects" hidden/.test(h) && h.includes('civic'));
+});
+
+test('HERMES on your phone: names the one next step, and offers a test only when connected', async () => {
+  const { renderPhone } = await import('../src/views/missions.js');
+  assert.match(renderPhone({ state: 'off', say: 'No Telegram bot is set up.' }), /@BotFather/);
+  const on = renderPhone({ state: 'on', say: 'Connected as @b<i>.' });
+  assert.match(on, /Send a test message/); assert.match(on, /@b&lt;i&gt;/); assert.doesNotMatch(on, /BotFather/);
+  assert.equal(renderPhone(null), '');
 });

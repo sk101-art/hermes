@@ -182,7 +182,7 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, worke
                             p = {"verdict": "Review needed", "reason": f"{type(exc).__name__}"}
                         row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
                                               "seconds": p.get("seconds"), "tries": len(p.get("tries") or []), "uses": (p.get("uses") or {}).get("checked"),
-                                              "touched": p.get("touched"), "witness": p.get("witness"), "tests_written": (p.get("behaviour") or {}).get("kept") or 0, "repaired": bool(p.get("edits")), "doubts": [d["text"] for d in p.get("sceptic") or [] if not d["held"]]})
+                                              "touched": p.get("touched"), "witness": p.get("witness"), "from": p.get("before_version"), "to": p.get("installed"), "ai_note": next((x for s in p.get("steps") or [] for x in s.get("lines") or [] if x.startswith("No test was written")), ""), "tests_written": (p.get("behaviour") or {}).get("kept") or 0, "repaired": bool(p.get("edits")), "doubts": [d["text"] for d in p.get("sceptic") or [] if not d["held"]]})
             except Exception as exc:  # a scoring problem on one repo is reported, not fatal
                 row["error"] = f"scoring failed: {type(exc).__name__}: {exc}"[:200]
             finally:

@@ -265,6 +265,10 @@ export const api = {
   getProofReport: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/report`, { viewKey: 'report', ...options }),
   exportProject: (project, format, options = {}) => requestManager.request(`/v2/projects/${encodeURIComponent(project)}/export`, { params: { format }, viewKey: 'export', ...options }),
   checkInstall: (ecosystem, name, project = '', options = {}) => requestManager.request('/v2/install-check', { params: { ecosystem, package: name, ...(project ? { project } : {}) }, viewKey: 'install-check', timeoutMs: 40000, ...options }),
+  getTelegram: (options = {}) => requestManager.request('/v2/telegram', { viewKey: 'telegram', ...options }),
+  sendTest: (options = {}) => requestManager.request('/v2/notify', { method: 'POST', body: { text: 'Hello from HERMES. Messages reach your phone.' }, viewKey: 'notify', timeoutMs: 25000, ...options }),
+  getSimilar: (options = {}) => requestManager.request('/v2/similar', { viewKey: 'similar', ...options }),
+  refreshSimilar: (options = {}) => requestManager.request('/v2/similar/refresh', { method: 'POST', body: {}, viewKey: 'similar-refresh', ...options }),
   dismissCard: (cardId, options = {}) => requestManager.request(`/actions/${encodeURIComponent(cardId)}/dismiss`, { method: 'POST', body: {}, viewKey: 'brief', ...options }),
 };
 

@@ -22,7 +22,7 @@ export const NAV_ITEMS = [
 export const V2_NAV_ITEMS = [
   { id: 'brief', label: 'Today', icon: 'brief', hint: 'At most three things to do today' },
   { id: 'health', label: 'Your projects', icon: 'health', hint: 'Security, outdated packages and licences per project' },
-  { id: 'radar', label: 'Radar', icon: 'radar', hint: 'Tools and research for your stack' },
+  { id: 'radar', label: 'Similar projects', icon: 'radar', hint: 'Projects and research like yours, looked for every day' },
   { id: 'ask', label: 'Ask HERMES', icon: 'ask', hint: 'Ask a question about your projects' },
   { id: 'missions', label: 'Fix tests', icon: 'wrench', hint: 'Every fix HERMES tried, and how it went' },
   { id: 'agents', label: 'Activity', icon: 'agents', hint: 'What each agent did and what changed' },
@@ -32,12 +32,12 @@ export const V2_NAV_ITEMS = [
 export const MENU = [
   { id: 'brief', href: '#/brief', label: 'Today', icon: 'brief', hint: 'What to fix today, across your projects', members: [['brief', 'Today']] },
   { id: 'health', href: '#/health', label: 'Projects', icon: 'health', hint: 'Every project: is it safe to deploy, what to fix, add or remove projects',
-    members: [['health', 'Health and fixes'], ['projects', 'Add and manage projects']] },
+    members: [['health', 'Health and fixes'], ['radar', 'Similar projects'], ['projects', 'Add and manage projects']] },
   { id: 'ask', href: '#/ask', label: 'Ask', icon: 'ask', hint: 'Ask a question about your projects', members: [['ask', 'Ask']] },
   { id: 'agents', href: '#/missions', label: 'Activity', icon: 'agents', hint: 'What HERMES did, what changed, and whether it is running',
     members: [['missions', 'Fix tests'], ['agents', 'What changed'], ['runtime', 'Is HERMES running?']] },
-  { id: 'news', href: '#/today', label: 'Labs', icon: 'today', lab: true, hint: 'Experiments: tech news, similar projects and Claim Court',
-    members: [['today', 'Today\u2019s stories'], ['briefing', 'Morning Briefing'], ['search', 'Search'], ['saved', 'Saved'], ['court', 'Claim Court'], ['changes', 'Changes'], ['radar', 'Radar']] },
+  { id: 'news', href: '#/today', label: 'Labs', icon: 'today', lab: true, hint: 'Experiments: tech news and Claim Court',
+    members: [['today', 'Today\u2019s stories'], ['briefing', 'Morning Briefing'], ['search', 'Search'], ['saved', 'Saved'], ['court', 'Claim Court'], ['changes', 'Changes']] },
 ];
 
 export function menuFor(view) {
@@ -56,10 +56,19 @@ export function renderSubnav(state) {
   }).join('')}</ul></nav>`;
 }
 
+/** The project list stays closed until someone asks for it: a click on Projects or on its arrow. */
+export function bindNavProjects(root = document) {
+  const btn = root.getElementById('nav-projects-toggle'); const box = root.getElementById('nav-projects');
+  if (!btn || !box) return;
+  const set = (open) => { box.hidden = !open; btn.setAttribute('aria-expanded', String(open)); btn.setAttribute('aria-label', open ? 'Hide your projects' : 'Show your projects'); };
+  btn.addEventListener('click', () => set(box.hidden));
+  root.querySelector('[data-nav-id="health"]').addEventListener('click', () => set(true));
+}
+
 /** Pure: your projects in the sidebar, each with today's verdict as a square and in words for screen readers. */
 export function renderNavProjects(history) {
   const rows = ensureArray(history && history.projects);
-  return `${rows.length ? `<div class="nav-projects-title" id="nav-projects-title">Projects</div><ul class="nav-list" role="list" aria-labelledby="nav-projects-title">${rows.map((r) => {
+  return `${rows.length ? `<ul class="nav-list" role="list" aria-label="Your projects">${rows.map((r) => {
     const word = (ensureArray(r.days).slice(-1)[0] || {}).word || 'Not checked';
     return `<li><a class="nav-project" href="#/health?project=${encodeURIComponent(r.project)}" title="${escapeHtml(word)}"><i class="vq vq-${verdictKey(word)}" aria-hidden="true"></i><span>${escapeHtml(r.project)}<span class="sr-only">, ${escapeHtml(word)}</span></span></a></li>`;
   }).join('')}</ul>` : ''}<a class="nav-project nav-add" href="#/projects">${getIcon('plus')}<span>Add a project</span></a>`;
@@ -100,10 +109,11 @@ export function renderShell(state) {
                 <span class="nav-icon-wrapper" aria-hidden="true">${getIcon(item.icon)}</span>
                 <span>${escapeHtml(item.label)}</span>
               </a>
+              ${item.id === 'health' ? `<button type="button" class="nav-toggle" id="nav-projects-toggle" aria-expanded="false" aria-controls="nav-projects" aria-label="Show your projects">${getIcon('chevronDown')}</button>
+              <div id="nav-projects" hidden>${renderNavProjects(state.navHistory)}</div>` : ''}
             </li>`;
           }).join('')}
         </ul>
-        <div id="nav-projects">${renderNavProjects(state.navHistory)}</div>
       </nav>
 
       <div class="sidebar-footer">

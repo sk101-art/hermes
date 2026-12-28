@@ -737,85 +737,44 @@ export async function renderHealthView(container, store, params = {}) {
   }
 }
 
-export const RINGS = [
-  { key: 'adopt', label: 'Adopt', help: 'Directly useful and mature: worth using now.' },
-  { key: 'trial', label: 'Trial', help: 'Close overlap with one of your projects: spend an hour trying its approach.' },
-  { key: 'assess', label: 'Assess', help: 'Partly related, or research: read it and decide later.' },
-  { key: 'hold', label: 'Hold', help: 'Looked related but risky or unmaintained: not now.' },
-];
-export const QUADRANTS = [
-  { key: 'projects', label: 'Similar projects', help: 'Other repos solving a problem like yours' },
-  { key: 'tools', label: 'Tools & libraries', help: 'Things you could build on' },
-  { key: 'research', label: 'Research', help: 'Papers related to your work' },
-];
+const ago = (iso) => {
+  const h = (Date.now() - new Date(iso).getTime()) / 3600e3;
+  if (!iso || Number.isNaN(h)) return 'not yet';
+  const n = h < 48 ? Math.round(h) : Math.round(h / 24); const unit = h < 48 ? 'hour' : 'day';
+  return h < 1 ? 'less than an hour ago' : `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+};
 
-/** Pure: the radar drawing with numbered dots (labels live in the list, so nothing overlaps). */
-export function renderRadarSvg(entries) {
-  const list = ensureArray(entries);
-  const cx = 260; const cy = 260; const R = 230;
-  const radii = [0.28, 0.52, 0.76, 1].map((f) => f * R);
-  const sector = 360 / QUADRANTS.length;
-  const pt = (r, deg) => [cx + r * Math.cos((deg - 90) * Math.PI / 180), cy + r * Math.sin((deg - 90) * Math.PI / 180)];
-  const rings = radii.map((r, i) => `<circle class="rd-ring rd-ring-${i}" cx="${cx}" cy="${cy}" r="${r}"/><text class="rd-ring-label" x="${cx + 4}" y="${cy - r + 14}">${RINGS[i].label}</text>`).reverse().join('');
-  const spokes = QUADRANTS.map((q, i) => {
-    const [x, y] = pt(R, i * sector);
-    const [lx, ly] = pt(R + 18, i * sector + sector / 2);
-    return `<line class="rd-spoke" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/><text class="rd-q-label" x="${lx}" y="${ly}" text-anchor="middle">${escapeHtml(q.label)}</text>`;
+/** Pure: per project, when HERMES last looked, what is new, and every find with the reason it is here. */
+export function renderSimilar(projects) {
+  return ensureArray(projects).map((p) => {
+    const items = ensureArray(p.items);
+    const status = p.checked_at ? `Last looked ${ago(p.checked_at)}.` : p.error ? 'Not looked for yet.' : 'HERMES is looking for the first time.';
+    return `<section class="sim"><h2 class="h-sec">Like ${escapeHtml(p.project)}</h2>
+      <p class="v2-muted">${status} ${p.new ? `${p.new} new this week.` : p.checked_at ? 'Nothing new this week.' : ''}${p.error ? ` ${escapeHtml(p.error)}. HERMES tries again by itself${items.length ? ' and keeps what it found before' : ''}.` : ''}</p>
+      ${items.map((e) => `<article class="sim-i"><h3><a href="${escapeHtml(e.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.full_name || e.name)}</a>${e.is_new ? ' <span class="sim-n">New</span>' : ''}</h3>
+        <p>${escapeHtml(e.what || '')}</p><p class="v2-muted">${escapeHtml(e.why || '')} ${escapeHtml(e.next_step || '')}</p>
+        ${e.stars || e.active ? `<p class="sim-m">${e.stars ? `${Number(e.stars).toLocaleString('en')} stars` : ''}${e.active ? `${e.stars ? ', ' : ''}last change ${escapeHtml(e.active)}` : ''}</p>` : ''}</article>`).join('') || (p.checked_at ? '<p>Nothing close enough was found yet. HERMES asks different questions every day.</p>' : '')}</section>`;
   }).join('');
-  const counters = {};
-  const dots = list.map((e, i) => {
-    const qi = Math.max(0, QUADRANTS.findIndex((q) => q.key === e.quadrant));
-    const ri = Math.max(0, RINGS.findIndex((r) => r.key === e.ring));
-    const key = `${qi}-${ri}`;
-    const k = counters[key] = (counters[key] || 0) + 1;
-    const inner = ri === 0 ? 0 : radii[ri - 1];
-    const r = inner + (radii[ri] - inner) * (0.3 + ((k * 0.37) % 0.5));
-    const deg = qi * sector + 12 + ((k * 29) % (sector - 24));
-    const [x, y] = pt(r, deg);
-    return `<a href="#rd-item-${i + 1}" class="rd-dot rd-${escapeHtml(e.ring)}"><title>${escapeHtml(`${i + 1}. ${e.name}: ${e.why || ''}`)}</title><circle cx="${x}" cy="${y}" r="11"/><text x="${x}" y="${y + 4}" text-anchor="middle">${i + 1}</text></a>`;
-  }).join('');
-  return `<svg class="rd" viewBox="-30 -30 580 580" role="img" aria-label="Radar with ${list.length} items">${rings}${spokes}${dots}</svg>`;
-}
-
-/** Pure: radar legend + items grouped by your project. */
-export function renderRadarList(entries) {
-  const list = ensureArray(entries);
-  const byProject = new Map();
-  list.forEach((e, i) => { const k = e.project || 'other'; if (!byProject.has(k)) byProject.set(k, []); byProject.get(k).push([e, i + 1]); });
-  return `<div class="rd-groups">${[...byProject.entries()].map(([proj, items]) => `<section class="rd-group">
-      <h2 class="v2-section-title">For ${escapeHtml(proj)}</h2>
-      ${items.map(([e, n]) => `<article class="rd-item" id="rd-item-${n}">
-        <span class="rd-num rd-${escapeHtml(e.ring)}">${n}</span>
-        <div><h3><a href="${escapeHtml(e.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.name)}</a>
-          <span class="rd-badge rd-${escapeHtml(e.ring)}">${escapeHtml((RINGS.find((r) => r.key === e.ring) || RINGS[2]).label)}</span>
-          <span class="v2-src">${escapeHtml((QUADRANTS.find((q) => q.key === e.quadrant) || QUADRANTS[0]).label)}</span></h3>
-          <dl><div><dt>What it is</dt><dd>${escapeHtml(e.what || e.full_name || '')}</dd></div>
-          <div><dt>Why it is here</dt><dd>${escapeHtml(e.why || e.reason || '')}</dd></div>
-          <div><dt>Next step</dt><dd>${escapeHtml(e.next_step || 'Skim it when you have time.')}</dd></div></dl></div>
-      </article>`).join('')}</section>`).join('')}</div>`;
 }
 
 export async function renderRadarView(container) {
-  container.innerHTML = `<div class="v2-view">${header('Tools and research for your stack', 'Radar', 'What HERMES found that relates to your projects, how close each one is, and what to do about it.', false)}
-    <div id="v2-region">${renderLoadingState('Loading radar…', 'h2')}</div></div>`;
-  try {
-    const { charts } = await api.getGlobalCharts();
-    const radar = ensureArray(charts).find((c) => c.id === 'radar');
-    const region = container.querySelector('#v2-region');
-    const entries = ensureArray(radar && radar.table);
-    if (!entries.length) {
-      region.innerHTML = '<p class="v2-muted">Nothing on the radar yet. It fills as HERMES finds projects and research close to yours.</p>';
-      return;
-    }
-    region.innerHTML = `<div class="rd-top"><div class="rd-canvas">${renderRadarSvg(entries)}</div>
-      <aside class="rd-legend"><h2 class="v2-section-title">How to read it</h2>
-        <p>Each number is one finding. The closer to the centre, the more useful it is to you now.</p>
-        <ul class="rd-rings">${RINGS.map((r) => `<li><span class="rd-badge rd-${r.key}">${r.label}</span>${escapeHtml(r.help)}</li>`).join('')}</ul>
-        <h3>Slices</h3><ul>${QUADRANTS.map((q) => `<li><b>${escapeHtml(q.label)}</b>: ${escapeHtml(q.help)}</li>`).join('')}</ul></aside></div>
-      ${renderRadarList(entries)}`;
-  } catch (err) {
-    container.querySelector('#v2-region').innerHTML = failState(err);
-  }
+  let timer = null; let off = false;
+  container._viewCleanup = () => { off = true; clearTimeout(timer); };
+  container.innerHTML = `<div class="v2-view"><div class="page-header-container v2-header"><div><h1>Similar projects</h1><p class="lead">Projects and research that deal with the same problems as yours. HERMES looks every day.</p></div>
+      <div><button type="button" class="btn btn-secondary" id="sim-now">Look again now</button><p class="fixc-note" id="sim-note" role="status"></p></div></div>
+    <div id="v2-region">${renderLoadingState('Loading similar projects…', 'h2')}</div></div>`;
+  const region = container.querySelector('#v2-region'); let last = '';
+  const load = async () => {
+    const { projects } = await api.getSimilar();
+    const html = ensureArray(projects).length ? renderSimilar(projects) : '<p>Add a project and HERMES will look for others like it.</p>';
+    if (html !== last && !off) { last = html; region.innerHTML = html; }
+  };
+  const follow = (left) => { if (left && !off) timer = setTimeout(() => load().catch(() => {}).then(() => follow(left - 1)), 8000); };
+  container.querySelector('#sim-now').addEventListener('click', async (ev) => {
+    const note = container.querySelector('#sim-note'); ev.target.disabled = true;
+    try { await api.refreshSimilar(); note.textContent = 'Looking, one project after another. This page fills in by itself.'; clearTimeout(timer); follow(90); } catch (e) { note.textContent = `Could not start: ${e.message}`; ev.target.disabled = false; }
+  });
+  try { await load(); } catch (err) { region.innerHTML = failState(err); }
 }
 
 /** Pure: an answer with citations linked to cards. */

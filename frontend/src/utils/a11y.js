@@ -16,7 +16,7 @@ export const VIEW_TITLES = Object.freeze({
   story: "Story Dossier",
   brief: "Daily Brief",
   health: "Project Health",
-  radar: "Radar",
+  radar: "Similar projects",
   ask: "Ask HERMES",
   agents: "Activity",
   missions: "Fix tests",

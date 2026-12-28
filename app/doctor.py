@@ -142,13 +142,32 @@ def check_runtime() -> List[Tuple[str, str, str]]:
                          f"running {running} but your files are {local}: an OLD server is still answering. Run stop.bat, then start.bat"))
         except Exception:
             rows.append(("Running API code", WARN, "could not read the version (server older than this check: restart it)"))
-    hook = os.environ.get("HERMES_N8N_BRIEF_WEBHOOK") or ""
+    rows.append(telegram_row())
+    hook = os.environ.get("HERMES_N8N_EVENTS_WEBHOOK") or ""
     if hook:
-        rows.append(("n8n brief webhook", *_probe(hook.rsplit("/webhook", 1)[0] + "/healthz", timeout=2)))
+        rows.append(("n8n (optional)", *_probe(hook.rsplit("/webhook", 1)[0] + "/healthz", timeout=2)))
     else:
         st, d = _probe("http://127.0.0.1:5678/healthz", timeout=2)
-        rows.append(("n8n", OK if st == OK else WARN, (d + "; set HERMES_N8N_BRIEF_WEBHOOK") if st == OK else "not running (optional)"))
+        rows.append(("n8n", OK if st == OK else WARN, (d + "; start.bat connects it") if st == OK else "not running (optional)"))
     return rows
+
+
+def telegram_row() -> Tuple[str, str, str]:
+    """Asks Telegram who the bot is. Only words come back: the address holds the token, so it is never printed."""
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    if not token:
+        return ("Telegram bot", WARN, "not set up: put TELEGRAM_BOT_TOKEN in config/llm.env (optional)")
+    try:
+        import requests as _rq
+
+        r = _rq.get(f"https://api.telegram.org/bot{token}/getMe", timeout=8)
+    except Exception as exc:
+        return ("Telegram bot", FAIL, f"Telegram could not be reached ({type(exc).__name__})")
+    if r.status_code != 200:
+        return ("Telegram bot", FAIL, "Telegram refused the token: copy it again from BotFather")
+    if not (os.environ.get("TELEGRAM_CHAT_ID") or "").strip():
+        return ("Telegram bot", WARN, "the token works. Send /start to your bot and put the number it answers in TELEGRAM_CHAT_ID")
+    return ("Telegram bot", OK, "the token works and your chat is set")
 
 
 def main(argv: Optional[List[str]] = None) -> int:

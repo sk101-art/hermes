@@ -316,7 +316,7 @@ def run_pipeline(
                 locked = {k.split("node_modules/")[-1]: str(m.get("version")) for k, m in (lk.get("packages") or {}).items()
                           if k.startswith("node_modules/") and isinstance(m, dict) and m.get("version")}
                 _shipped, paths = compute_shipped_npm(pj, lk)
-                rfs = analyze_npm_audit(sig, locked_versions=locked)
+                rfs = analyze_npm_audit(sig, locked_versions=locked, packages=lk.get("packages") or {})
                 js_imports = find_shipped_js_imports(sp_dir, [f.package for f in rfs])
                 in_demo = any(sp.path == d or sp.path.startswith(d + "/") for d in demos)
                 for f in rfs:

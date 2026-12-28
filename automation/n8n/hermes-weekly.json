@@ -1,0 +1,168 @@
+{
+  "name": "HERMES 2: Sunday report on your phone",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Every Sunday at 18:00\nOr press **Execute workflow** to try it now. Change the time in the first box.",
+        "height": 460,
+        "width": 460,
+        "color": 4
+      },
+      "id": "n1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. HERMES counts the week\nFixes tested, proved, kept, and new projects like yours. Nothing is estimated.",
+        "height": 460,
+        "width": 300,
+        "color": 5
+      },
+      "id": "n2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. On your phone\nHERMES sends it through your own bot, so n8n never needs the bot token.",
+        "height": 460,
+        "width": 340,
+        "color": 6
+      },
+      "id": "n3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "k1",
+      "name": "Sunday 18:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        60,
+        -20
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "k2",
+      "name": "Try it now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8765/v2/weekly",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "k3",
+      "name": "Count the week",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8765/v2/notify",
+        "options": {
+          "timeout": 60000
+        },
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hermes-Client",
+              "value": "hermes-ui"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}"
+      },
+      "id": "k4",
+      "name": "Send to my phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Sunday 18:00": {
+      "main": [
+        [
+          {
+            "node": "Count the week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Try it now": {
+      "main": [
+        [
+          {
+            "node": "Count the week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count the week": {
+      "main": [
+        [
+          {
+            "node": "Send to my phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

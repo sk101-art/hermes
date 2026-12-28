@@ -182,6 +182,11 @@ def _all(n: int) -> str:
     return f"all {n} of your tests" if n > 2 else "both of your tests" if n == 2 else "your one test"
 
 
+def _first_error(side: Dict[str, Any]) -> str:
+    m = re.search(r"^E\s+((?:\w+\.)*\w*(?:Error|Exception)\b[^\n]{0,120})", side.get("test_log") or "", re.M)
+    return f" ({m.group(1).strip()})" if m else ""
+
+
 def judge(ev: Dict[str, Any]) -> Dict[str, str]:
     """The only place a verdict is made. Rules over what really ran; ``kind`` tells the agent what to try next."""
     old, new = ev["old"], ev["new"]
@@ -223,8 +228,10 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
         return out("Review needed", "change", f"Your tests pass, but {d['function']} now gives {d['where'].split(':')[0]} a different result than before.")
     kept = beh.get("kept") or 0
     passed = at.get("passed") or 0
+    if ev.get("installed") and not ev.get("group") and ev.get("installed") == ev.get("before_version"):
+        return out("Review needed", "same", f"A new install of your project already gets {pk} {ev['installed']}, so there was no older version to compare with. The fix only stops older ones from being used.")
     if (bt.get("failed") or 0) and not kept:
-        return out("Review needed", "evidence", "Some of your tests were already failing before the update. None got worse, but that is not enough to call it safe.")
+        return out("Review needed", "evidence", f"{'All' if not bt.get('passed') else 'Some'} of your tests were already failing before the update{_first_error(old)}. None got worse, but that is not enough to call it safe.")
     touched = ev.get("touched")
     if passed and touched is not False:
         extra = f", {ev['compared']['compared']} recorded call{'s' if ev['compared']['compared'] != 1 else ''} gave the same result" if (ev.get("compared") or {}).get("compared") else ""
@@ -237,7 +244,7 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
         return out("Review needed", "evidence", f"Your tests pass, but none of them runs {pk}, so they prove nothing about this update.")
     n = (ev.get("uses") or {}).get("checked") or 0
     have = f"It installs{' and builds' if new.get('build_log') is not None else ''}" + (f", and {'all ' + str(n) + ' ways' if n > 2 else 'both ways' if n == 2 else 'the one way'} your code uses {pk} still exist{'' if n > 1 else 's'}" if n else "")
-    return out("Review needed", "evidence", f"{have}. There are no tests, so HERMES cannot say more without writing some (that needs an AI key).")
+    return out("Review needed", "evidence", f"{have}. There are no tests, so HERMES cannot say more without writing some" + (f", and {ev['ai_note']}." if ev.get("ai_note") else " (that needs an AI key)."))
 
 
 class Agent:
@@ -251,6 +258,22 @@ class Agent:
         self.eco = (card.get("facts") or {}).get("ecosystem", "")
         self.lessons, self.versions, self.notes = lessons or [], versions or [], notes
         self.shared = _shared()
+        self.ai_note = ""  # why no test was written, when an AI was there
+
+    def _pin(self, side: Side) -> str:
+        """Put the version you really have in the "before" copy. A loose line like ``x>=1.0`` would install the newest
+        one on both sides, and then the new version is only compared with itself."""
+        have = str(((self.card.get("items") or [{}])[0] or {}).get("version") or "")
+        if side.plan["kind"] != "python" or self.group or not re.fullmatch(r"\d+(\.\w+)*", have):
+            return ""
+        f = side.dir / self.patch["file"]
+        try:
+            was = f.read_text(encoding="utf-8")
+            new = apply_patch_text(was, {**self.patch, "version": have}).replace(f">={have}", f"=={have}")
+        except (OSError, ValueError):
+            return ""
+        f.write_text(new, encoding="utf-8")
+        return have
 
     # -- plan
     def candidates(self) -> List[str]:
@@ -290,7 +313,13 @@ class Agent:
 
         s = st.start("Ran your project as it is now", "try")
         old = Side(self, "before")
+        have = self._pin(old)
         old.go(lambda m: st.say(s, m))
+        if have and old.res.get("install_rc", 0) != 0:
+            st.say(s, f"{self.package} {have} cannot be installed here any more, so a normal new install is used instead.")
+            shutil.rmtree(self.tmp / "before", ignore_errors=True)
+            old = Side(self, "before")
+            old.go(lambda m: st.say(s, m))
         t = (old.res.get("tests") or {})
         now_v = old.installed()
         st.end(s, "ok" if old.res.get("install_rc", 0) == 0 else "bad", self._summary(old))
@@ -308,7 +337,7 @@ class Agent:
             tries.append({"version": step["version"], "repaired": bool(ev.get("edits")), "verdict": ev["verdict"], "reason": ev["reason"]})
             if best is None or self._rank(ev) < self._rank(best):
                 best = ev
-            if ev["kind"] in ("ok", "env", "evidence"):
+            if ev["kind"] in ("ok", "env", "evidence", "same"):
                 break
             if ev["kind"] in ("break", "change") and self.client is not None and self.client.available() and len(failed_repairs) < 2:
                 plan.insert(0, {"version": step["version"], "repair": True, "error": ev.get("error", ""), "lost": (ev.get("uses") or {}).get("lost") or []})
@@ -370,7 +399,8 @@ class Agent:
         for attempt in range(2):
             d = behaviour.draft_tests(self.client, kind, self.package, v0, v1, snips, notes)
             if d is None:
-                self.steps.end(s, "skip", "The AI gave no usable test (limit reached or bad answer).")
+                self.ai_note = getattr(self.client, "last_error", "") or "the AI gave no usable answer"
+                self.steps.end(s, "skip", f"No test was written: {self.ai_note}.")
                 return {}
             bad = behaviour.screen(kind, d.code, self.package, old.cwd)
             if bad:
@@ -411,6 +441,7 @@ class Agent:
                 self.steps.end(s, "ok", f"Kept {len(kept)}: they pass now and fail when {self.package} is broken.")
                 return {"file": name, "code": d.code, "names": kept, "kept": len(kept), "checks": d.checks[:6]}
             notes = f"{self.notes}\nYour last tests still passed when {self.package} was broken, so they never really used it. Call it directly."
+        self.ai_note = "no draft was good enough to count"
         self.steps.end(s, "skip", "No draft was good enough to count, so none is used.")
         return {}
 
@@ -459,7 +490,7 @@ class Agent:
         s = self.steps.start(f"Try {n}: " + (f"safe versions for {len(self.group)} packages" if self.group else f"{self.package} {v}") + (" with a small repair to your code" if step["repair"] else ""), "try")
         shutil.rmtree(self.tmp / "after", ignore_errors=True)
         new = Side(self, "after")
-        ev: Dict[str, Any] = {"package": self.package, "version": v, "python": old.plan["kind"] == "python", "old": old.res, "new": new.res}
+        ev: Dict[str, Any] = {"package": self.package, "version": v, "python": old.plan["kind"] == "python", "before_version": old.installed(), "ai_note": self.ai_note, "group": self.group, "old": old.res, "new": new.res}
         try:
             f = new.dir / self.patch["file"]
             if self.group:
@@ -510,10 +541,11 @@ class Agent:
                 ev["uses"]["lost"] = [{"use": k, "where": "", "why": w} for k, w in now_uses.items() if w != "ok" and old_uses.get(k, "") == ""] or \
                                      [x for x in ev["uses"]["lost"] if x["use"] in {k.split("(")[0].replace("#", " ") for k in now_uses}]
         ev["touched"] = None if old.seen is None else bool(old.seen.get("ran"))
-        diff = witness.differences(old.seen, new.seen)
+        vs = (ev["before_version"], ev.get("installed") or "")
+        diff = witness.differences(old.seen, new.seen, versions=vs)
         if diff["changed"] and old.res.get("test_cmd"):
             self.steps.say(s, "Some results differ. Running the old version again to rule out time and randomness.")
-            diff = witness.differences(old.seen, new.seen, old.test_again())
+            diff = witness.differences(old.seen, new.seen, old.test_again(), versions=vs)
         ev["compared"] = diff
         if beh and new.res.get("install_rc", 0) == 0:
             (new.cwd / beh["file"]).write_text(beh["code"], encoding="utf-8")

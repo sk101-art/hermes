@@ -325,3 +325,11 @@ summary { min-height: 32px; padding-block: 4px; }
 .ia { background: var(--b); color: var(--bi); border-radius: 12px; padding: 20px 24px; margin-bottom: 8px; } .ia p { color: inherit; margin: 6px 0 0; max-width: 68ch; } .ia .ia-w { margin: 0; font-size: 2rem; font-weight: 700; letter-spacing: -.04em; line-height: 1.05; }
 .rdy-b h3 span { font-weight: 400; }
 @media (max-width: 640px) { .rdy-a { flex: 1 1 100%; } }
+
+/* Similar projects, and the project list in the menu that opens on demand */
+.sim + .sim { margin-top: 40px; } .sim-i { padding: 16px 0; border-top: 1px solid var(--border-subtle); } .sim-i h3 { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; } .sim-i h3 a { color: var(--ink-primary); } .sim-i p { margin: 4px 0 0; max-width: 76ch; } .sim-m { font-size: .875rem; color: var(--ink-muted); }
+.sim-n { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 5px; background: var(--v-safe); color: var(--v-safe-ink); font-size: .8125rem; font-weight: 600; }
+.nav-item:has(> .nav-toggle) { display: flex; flex-wrap: wrap; gap: 4px; } .nav-item:has(> .nav-toggle) > .nav-link { flex: 1 1 0; min-width: 0; width: auto; } .nav-item > #nav-projects { flex: 1 0 100%; min-width: 0; }
+.nav-toggle { flex: none; width: 44px; min-height: 44px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; } .nav-toggle:hover { background: var(--bg-panel-hover); }
+.nav-toggle svg { transition: transform .16s ease; } .nav-toggle[aria-expanded="true"] svg { transform: rotate(180deg); } .nav-toggle:focus-visible { outline: 3px solid var(--ink-primary); outline-offset: -3px; }
+#nav-projects[hidden] { display: none; } #nav-projects { padding: 4px 0 8px 18px; max-height: 46vh; overflow-y: auto; } @media (prefers-reduced-motion: reduce) { .nav-toggle svg { transition: none; } }

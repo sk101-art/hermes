@@ -1,0 +1,255 @@
+{
+  "name": "HERMES 1: when something happens",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. HERMES tells n8n\nEvery event arrives here by itself: a fix is ready, a new urgent problem, a new project like yours.\n\n**Set up:** press **Publish**. `start.bat` already points HERMES at this address.",
+        "height": 620,
+        "width": 460,
+        "color": 4
+      },
+      "id": "n1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Sorted by kind\nThe output on the right decides what happens next.",
+        "height": 620,
+        "width": 300,
+        "color": 5
+      },
+      "id": "n2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Your own steps go here\nReplace a grey box with Slack, Gmail, Google Sheets, Jira or anything else.\n\nTelegram needs nothing here: HERMES writes to your phone itself.",
+        "height": 620,
+        "width": 560,
+        "color": 6
+      },
+      "id": "n3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "k1",
+      "name": "HERMES event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        60,
+        40
+      ],
+      "webhookId": "hermes-events"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s0",
+                    "leftValue": "={{ $json.body.kind }}",
+                    "rightValue": "ready",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Fix is ready"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s1",
+                    "leftValue": "={{ $json.body.kind }}",
+                    "rightValue": "urgent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Urgent problem"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s2",
+                    "leftValue": "={{ $json.body.kind }}",
+                    "rightValue": "similar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Similar project"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Anything else"
+        }
+      },
+      "id": "k2",
+      "name": "What kind?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        20
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "k3",
+      "name": "A fix is ready: your step",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "k4",
+      "name": "Urgent: your step",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "k5",
+      "name": "Similar project: your step",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "k6",
+      "name": "Anything else",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "HERMES event": {
+      "main": [
+        [
+          {
+            "node": "What kind?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What kind?": {
+      "main": [
+        [
+          {
+            "node": "A fix is ready: your step",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Urgent: your step",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Similar project: your step",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Anything else",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -24,7 +24,6 @@ from app.agents.cards.models import SEV_RANK, Card, Evidence
 from app.agents.cartographer.synthesis import synthesize
 from app.agents.interpreter import interpret
 from app.agents.conductor import run_pipeline
-from app.agents.scout.fetcher import HttpCache
 from app.agents.store import AgentStore
 from app.llm.client import LLMClient, load_llm_env
 from app.llm.router import DailyBudgetGuard
@@ -246,37 +245,12 @@ def process_project(store: AgentStore, client: LLMClient, name: str, path: str, 
 
 def run_matchmaker(store: AgentStore, client: LLMClient, projs: List[Tuple[str, str]], db_path: Optional[str], cache_db,
                    use_network: bool, batch_id: str, unchecked: List[str]) -> List[Dict[str, Any]]:
-    cache = HttpCache(cache_db)
-    radar: List[Dict[str, Any]] = []
-    try:
-        db_cands = mm.candidates_from_db(db_path)
-        own = [n for n, _ in projs]
-        for name, _path in projs:
-            d = store.get_dossier(name) or {}
-            cands = list(db_cands)
-            if use_network:
-                for q in mm.search_queries(d):
-                    found = mm.github_search(q, cache=cache)
-                    if found is None:
-                        unchecked.append(f"{name}: github search ({q})")
-                    else:
-                        cands += found
-            uniq = {c.id: c for c in cands}
-            t_m = time.perf_counter()
-            scored = mm.rerank(d, mm.score_candidates(d, list(uniq.values()), own_names=own))
-            accepted, rejected = mm.judge(scored, d, client=client)
-            store.record_step(batch_id, "matchmaker", "ok", duration_ms=(time.perf_counter() - t_m) * 1000,
-                              items_in=len(uniq), items_out=len(accepted), meta={"project": name, "rejected": len(rejected)})
-            store.save_matches(name, [m.model_dump() | {"comparison": None} for m in accepted]
-                               + [{**r, "id": f"rej:{name}:{r['id']}", "rejected": True} for r in rejected[:30]])
-            d["comparison"] = mm.comparison_matrix(d, accepted)
-            store.save_dossier(name, {k: v for k, v in d.items() if k != "updated_at"}, batch_id)
-            existing = store.open_cards(name)
-            mc = [c.model_dump() for c in match_cards(name, accepted)]
-            store.save_cards(name, batch_id, [c for c in existing if c.get("kind") != "match"] + mc)
-            radar += mm.radar_entries(accepted[:6], d)
-    finally:
-        cache.close()
+    from app.agents.similar import overview, refresh_all
+
+    t_m = time.perf_counter()
+    unchecked += refresh_all(store, projs, client, db_path, use_network)
+    radar = [{**e, "project": p["project"]} for p in overview(store, [n for n, _p in projs]) for e in p["items"][:6]]
+    store.record_step(batch_id, "matchmaker", "ok", duration_ms=(time.perf_counter() - t_m) * 1000, items_in=len(projs), items_out=len(radar), meta={})
     return radar
 
 
@@ -319,7 +293,9 @@ def build_and_save_brief(store: AgentStore, client: LLMClient, projs: List[Tuple
     if notify:
         fresh = store.new_or_worse([{"id": c["id"], "severity": c["severity"]} for c in brief["do_today"]])
         brief["notified"] = notify_n8n({**brief, "do_today": [c for c in brief["do_today"] if c["id"] in fresh]}) if fresh else False
-        if brief["notified"]:
+        for c in [c for c in brief["do_today"] if c["id"] in fresh and c["severity"] in ("critical", "high")]:
+            store.add_sync_event(c["project"], "urgent", f"{c['headline']}. {c['do_this']}")
+        if fresh:
             store.mark_notified([{"id": c["id"], "severity": c["severity"]} for c in brief["do_today"] if c["id"] in fresh])
     return brief
 

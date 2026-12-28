@@ -34,6 +34,15 @@ def wrap_untrusted_content(text: str, source_label: str, max_chars: int = 4000) 
     )
 
 
+def wrap_code(text: str, source_label: str, max_chars: int = 6000) -> str:
+    """Frame source code or test output as data. Line breaks, indentation and < > stay exactly as they are:
+    code squashed onto one line cannot be read, tested or repaired."""
+    cleaned = re.sub(r"</?\s*untrusted_content", "<_", (text or "").replace("\r\n", "\n"), flags=re.I)
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rsplit("\n", 1)[0] + "\n... (cut here)"
+    return f"<untrusted_content source=\"{source_label}\">\n{cleaned}\n</untrusted_content>"
+
+
 class DailyBudgetGuard:
     """Refuses LLM steps beyond 80% of the remaining daily request/token quota."""
 

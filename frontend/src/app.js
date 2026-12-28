@@ -10,7 +10,7 @@ import { getApiBaseUrl } from './api/client.js';
 import { router } from './state/router.js';
 import { operationManager } from './state/operation-manager.js';
 import { store } from './state/store.js';
-import { renderShell, renderSubnav, renderNavProjects, menuFor, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
+import { bindNavProjects, renderShell, renderSubnav, renderNavProjects, menuFor, NAV_ITEMS, V2_NAV_ITEMS } from './components/shell.js';
 import { mountErrorBoundary } from './components/error-boundary.js';
 import { requestManager } from './state/request-manager.js';
 import {
@@ -48,6 +48,7 @@ export function initApp() {
 
   // Initial shell render with skip link as first child
   appRoot.innerHTML = renderShell(store.getState());
+  bindNavProjects();
 
   // Synchronize drawer accessibility immediately after shell creation
   syncDrawerAccessibility();
