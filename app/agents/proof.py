@@ -187,6 +187,12 @@ def _first_error(side: Dict[str, Any]) -> str:
     return f" ({m.group(1).strip()})" if m else ""
 
 
+def _test_error(side: Dict[str, Any]) -> str:
+    log = re.sub(r"\x1b\[[0-9;]*m", "", side.get("test_log") or "")
+    m = re.search(r"^\W*((?:\w+\.)*\w*(?:Error|Exception)\b:?[^\n]{4,140})", log, re.M)
+    return f" ({m.group(1).strip()})" if m else ""
+
+
 def _build_error(side: Dict[str, Any]) -> str:
     log = re.sub(r"\x1b\[[0-9;]*m", "", side.get("build_log") or "")
     m = re.search(r"^\W*((?:Module not found|Cannot find module|Can't resolve|[\w.]*Error)\b:?[^\n]{4,140})", log, re.M)
@@ -250,6 +256,8 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
         return out("Review needed", "evidence", f"Your tests pass, but none of them runs {pk}, so they prove nothing about this update.")
     n = (ev.get("uses") or {}).get("checked") or 0
     have = f"It installs{' and builds' if new.get('build_log') is not None else ''}" + (f", and {'all ' + str(n) + ' ways' if n > 2 else 'both ways' if n == 2 else 'the one way'} your code uses {pk} still exist{'' if n > 1 else 's'}" if n else "")
+    if bt.get("passed") is None and old.get("test_cmd"):
+        return out("Review needed", "evidence", f"{have}. Your own tests could not run in the private copy{_test_error(old)}, often because they need a database or a key. Run them where those exist, such as a pull request.")
     return out("Review needed", "evidence", f"{have}. There are no tests, so HERMES cannot say more without writing some" + (f", and {ev['ai_note']}." if ev.get("ai_note") else " (that needs an AI key)."))
 
 

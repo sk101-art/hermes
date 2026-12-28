@@ -48,3 +48,14 @@ def test_the_reason_names_the_build_error():
 
     assert "Module not found: Can't resolve '.prisma/client'" in _build_error({"build_log": "Failed\n\nModule not found: Can't resolve '.prisma/client'\n"})
     assert _build_error({"build_log": ""}) == ""
+
+
+def test_tests_that_could_not_run_are_not_called_missing():
+    from app.agents.proof import judge
+
+    side = {"install_rc": 0, "build_rc": 0, "build_log": "ok", "tests": {"passed": None}, "test_cmd": ["npm", "test"], "test_log": "x\nError: DATABASE_URL_TEST is not set\n"}
+    base = {"package": "next-auth", "uses": {"checked": 8}, "compared": {}, "behaviour": {}}
+    r = judge({**base, "old": side, "new": side})
+    assert r["verdict"] == "Review needed" and "could not run" in r["reason"] and "DATABASE_URL_TEST" in r["reason"] and "no tests" not in r["reason"]
+    bare = {**side, "test_cmd": None, "test_log": ""}
+    assert "There are no tests" in judge({**base, "old": bare, "new": bare})["reason"]
