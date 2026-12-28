@@ -205,3 +205,30 @@ def test_a_fix_tested_twice_is_counted_once(bot):
     assert len(ms.Missions(bot.st).recent(9)) == 2
     _msg(bot, "/today")
     assert "1 tested fix is ready" in "".join(bot.f.texts())
+
+
+def test_similar_projects_arrive_as_one_message_when_the_round_is_over(bot):
+    bot.push(bot.st)
+    bot.st.add_sync_event("shop", "similar", "Found 8 new projects like shop.")
+    bot.push(bot.st)
+    bot.st.add_sync_event("rag", "similar", "Found 1 new project like rag.")
+    bot.now = lambda: datetime(2026, 12, 28, 10, 2)
+    bot.push(bot.st)
+    assert not any("new project" in t for t in bot.f.texts())
+    bot.now = lambda: datetime(2026, 12, 28, 10, 13)
+    bot.push(bot.st)
+    bot.push(bot.st)
+    got = [t for t in bot.f.texts() if "new project" in t]
+    assert len(got) == 1 and "9 new projects" in got[0] and "shop: 8" in got[0]
+
+
+def test_help_names_a_real_project(bot):
+    _msg(bot, "hi")
+    assert "Is shop safe to deploy?" in bot.f.texts()[-1] and "&lt;project" not in bot.f.texts()[-1]
+
+
+def test_no_install_command_is_made_up_for_a_gpu_build():
+    from app.agents.guardian.analyzer import _build_action
+
+    t = _build_action("torch", "2.13.0", "cu121")
+    assert "pip install" not in t and "+cu121" not in t and "2.13.0 or newer" in t

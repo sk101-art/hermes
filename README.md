@@ -12,7 +12,7 @@
 
 Most scanners hand you a list of warnings. HERMES picks the most urgent one, tries the fix in a private copy, runs your tests before and after, repairs what breaks, and leaves **one button**. The AI may suggest. **Fixed rules decide.**
 
-| **31** | **279** | **104** | **1,279** |
+| **31** | **279** | **104** | **1,282** |
 |:---:|:---:|:---:|:---:|
 | real open-source projects tested | security findings | tests one bad update would have broken, caught before merge | automated tests behind HERMES |
 
@@ -41,7 +41,13 @@ HERMES runs its own Telegram bot. Tap to test a fix and watch one message move t
 
 ![Telegram: the morning picture, a live fix test and a question](docs/screens/phone.png)
 
-<sub>These are the bot's real messages, drawn side by side for this page.</sub>
+<sub>The bot's real messages for the open-source projects above, drawn side by side.</sub>
+
+<details><summary><b>On a real phone</b></summary>
+
+![Real Telegram screenshots: the welcome message, the menu and new projects like yours](docs/screens/phone-real.jpg)
+
+</details>
 
 <table>
 <tr>
@@ -120,7 +126,7 @@ On Windows, `start.bat` starts everything. `python -m app.doctor` says what work
 ## Tests
 
 ```bash
-python -m pytest -q --ignore=tests/test_e2e_playwright.py   # 974 backend and contrast tests
+python -m pytest -q --ignore=tests/test_e2e_playwright.py   # 977 backend and contrast tests
 cd frontend && npm test                                     # 288 interface tests
 python -m pytest tests/test_e2e_playwright.py               # 17 tests in a real browser
 python -m eval.bench.run_bench --auto-label --prove 1       # the 31-repository benchmark

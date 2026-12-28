@@ -416,9 +416,19 @@ class Bot:
         ev = st.sync_events_since(int(s.get("event") or 0), 50)
         if ev:
             s["event"] = ev[-1]["id"]
-            lines = [f"🟥 <b>{esc(e['project'])}</b>: {esc(cut(e['message'], 200))}" if e["kind"] == "urgent" else f"🆕 {esc(cut(e['message'], 200))}" for e in ev if e["kind"] in ("urgent", "similar")]
+            lines = [f"🟥 <b>{esc(e['project'])}</b>: {esc(cut(e['message'], 200))}" for e in ev if e["kind"] == "urgent"]
             if lines:
-                self.say("\n".join(lines[:8]), [[("See fixes", "menu:fixes"), ("Similar projects", "menu:similar")]])
+                self.say("\n".join(lines[:8]), [[("See fixes", "menu:fixes")]])
+            for e in ev:
+                n = re.search(r"Found (\d+)", e["message"]) if e["kind"] == "similar" else None
+                if n:
+                    found = s.setdefault("found", {})
+                    found[e["project"]] = found.get(e["project"], 0) + int(n.group(1))
+                    s["found_at"] = now.isoformat()
+        if s.get("found") and (now - datetime.fromisoformat(s["found_at"])).total_seconds() >= 600:  # one message for the whole round
+            found = s.pop("found")
+            total = sum(found.values())
+            self.say(f"🆕 <b>{total} new project{'s' if total != 1 else ''} like yours</b>\n" + "\n".join(f"{esc(p)}: {c}" for p, c in sorted(found.items(), key=lambda x: -x[1])[:10]), [[("Show them", "menu:similar")]])
         day = now.date().isoformat()
         at = re.fullmatch(r"(\d{1,2}):(\d{2})", os.environ.get("HERMES_MORNING_AT", "07:30").strip())
         h, mi = (int(at.group(1)), int(at.group(2))) if at else (7, 30)

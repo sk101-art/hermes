@@ -131,18 +131,19 @@ def first_fixes(store: AgentStore) -> Dict[str, Any]:
 _ABOUT_Q = re.compile(r"^\s*(hi|hello|hey|help|who are you|what are you|what can you do|how do(es)? (this|you|hermes) work|what is hermes)\b", re.I)
 
 
-def about_hermes() -> Dict[str, Any]:
+def about_hermes(names: Optional[List[str]] = None) -> Dict[str, Any]:
+    n = (names or [""])[0]
     return {"answer": ("I'm HERMES. I watch your projects and tell you, in plain English, what is wrong, how urgent it is, "
                        "and what to do. Every answer comes from what I found in your projects, with the source shown.\n"
-                       "Try asking:\n• Which project needs attention most?\n• What is wrong with <project>?\n"
-                       "• Is <project> safe to deploy?\n• What should I fix first in <project>?"),
+                       "Try asking:\n• Which project needs attention most?\n• What should I fix first?"
+                       + (f"\n• What is wrong with {n}?\n• Is {n} safe to deploy?" if n else "")),
             "citations": [], "produced_by": "rules", "about": True}
 
 
 def ask_rules(store: AgentStore, question: str, project: Optional[str] = None) -> Dict[str, Any]:
     """Instant answer from fixed rules (never calls an AI model)."""
     if _ABOUT_Q.search(question):
-        return about_hermes()
+        return about_hermes(store.list_dossier_projects())
     if not project and not named_project(store, question) and _FIRST_Q.search(question):
         return first_fixes(store)
     if not project and _RANK_Q.search(question):

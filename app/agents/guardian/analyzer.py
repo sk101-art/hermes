@@ -93,6 +93,14 @@ def card_severity(
     return best, "current exposure"
 
 
+def _build_action(package: str, safe: str, tag: str) -> str:
+    """A special build such as 2.5.1+cu121. Newer versions often drop the old tag, so no exact command is made up."""
+    if package.lower() in ("torch", "torchaudio", "torchvision") and tag.startswith("cu"):
+        return (f"upgrade {package} to {safe} or newer. You use the GPU build {tag}, which newer versions may no longer offer: "
+                f"pick yours at pytorch.org/get-started, because plain pip can replace it with a different build")
+    return f"upgrade {package} to {safe} or newer, and keep the special build you use (+{tag}) if it still exists for that version"
+
+
 def format_action(
     package: str,
     safe_version: Optional[str],
@@ -109,14 +117,7 @@ def format_action(
     if current_version and _ver_key(safe_version) <= _ver_key(current_version):
         return f"installed {current_version} is already >= {safe_version}; raise floor in {manifest_file}"
     if current_version and "+" in current_version:
-        tag = current_version.split("+", 1)[1]
-        if package.lower() in ("torch", "torchaudio", "torchvision") and tag.startswith("cu"):
-            return (
-                f"pip install {package}=={safe_version}+{tag} "
-                f"--index-url https://download.pytorch.org/whl/{tag} "
-                f"(warning: plain pip would install a CPU build)"
-            )
-        return f"pip install {package}=={safe_version}+{tag} (preserve local +{tag} build)"
+        return _build_action(package, safe_version, current_version.split("+", 1)[1])
     return f"upgrade {package} to >={safe_version}"
 
 
@@ -183,15 +184,7 @@ def analyze_pypi_signal(
     cm = crosses_major(signal.version, safe)
     if safe:
         if signal.version and "+" in signal.version:
-            tag = signal.version.split("+", 1)[1]
-            if signal.subject.lower() in ("torch", "torchaudio", "torchvision") and tag.startswith("cu"):
-                action = (
-                    f"pip install {signal.subject}=={safe}+{tag} "
-                    f"--index-url https://download.pytorch.org/whl/{tag} "
-                    f"(warning: plain pip would install a CPU build)"
-                )
-            else:
-                action = f"pip install {signal.subject}=={safe}+{tag} (preserve local +{tag} build)"
+            action = _build_action(signal.subject, safe, signal.version.split("+", 1)[1])
         else:
             action = f"upgrade {signal.subject} to >={safe}"
     else:
