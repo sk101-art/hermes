@@ -6,6 +6,8 @@
 <code>Python</code> · <code>FastAPI</code> · <code>LangGraph</code> · <code>MCP</code> · <code>Gemini / Groq / Ollama</code> · <code>SQLite</code> · <code>Telegram</code> · <code>n8n</code>
 </p>
 
+<p align="center"><a href="https://sk101-art.github.io/hermes/"><b>Open the live demo</b></a> · the real interface with recorded results, nothing to install</p>
+
 ![HERMES testing a real fix in koa: plan, run, try, Sceptic, Safe to merge](docs/screens/hero.gif)
 
 <p align="center"><sub>A real run on <a href="https://github.com/koajs/koa">koa</a>, sped up from 77 seconds: all 681 tests before and after the update, then a second agent tries to prove the result wrong.</sub></p>
