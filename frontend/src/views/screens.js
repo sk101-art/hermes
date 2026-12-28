@@ -57,7 +57,7 @@ export function renderWall(tiles) {
 const BRANCH = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="5" cy="4" r="2.4"/><circle cx="5" cy="16" r="2.4"/><circle cx="15" cy="16" r="2.4"/><path d="M5 6.5v7M15 13.5V8a4 4 0 0 0-4-4H9"/></svg>';
 const URGENCY = { critical: 'Fix now', high: 'Fix soon', plan: 'Plan it', fyi: 'Can wait' };
 export function urgencyWord(c) { return c.exposure === 'dev' ? 'Can wait' : (URGENCY[c.severity] || 'Plan it'); }
-export function fixTitle(c) { if (c.patch && ensureArray(c.patch.packages).length) return `Move ${c.patch.packages.length} packages to safe versions`; return c.patch && c.patch.package ? `Update ${c.patch.package} to ${c.patch.version}` : (c.headline || 'Look at this'); }
+export function fixTitle(c) { if (c.patch && ensureArray(c.patch.packages).length) return c.patch.packages.length === 1 ? `Update ${c.patch.packages[0]} to a safe version` : `Move ${c.patch.packages.length} packages to safe versions`; return c.patch && c.patch.package ? `Update ${c.patch.package} to ${c.patch.version}` : (c.headline || 'Look at this'); }
 const isNow = (c) => c.exposure !== 'dev' && ['critical', 'high'].includes(c.severity);
 
 export function renderFixRow(c, { project = true } = {}) {
@@ -162,7 +162,7 @@ export function checkRows(card, job = null) {
     { name: names[0], state: inst ? 'pass' : 'fail', word: inst ? 'Passed' : 'Failed' },
     { name: names[1], ...(!inst ? { state: 'wait', word: 'Not reached' } : !hasBuild ? { state: 'wait', word: 'No build step' } : p.build_after === 'failed' && p.build_before === 'failed' ? { state: 'wait', word: 'Already failed before' } : p.build_after === 'failed' ? { state: 'fail', word: 'Failed' } : { state: 'pass', word: 'Passed' }) },
     { name: names[2], ...tests },
-    { name: names[3], state: inst ? 'pass' : 'wait', word: inst ? ensureArray(p.packages).length ? `Yes, all ${p.packages.length}` : `Yes, ${p.installed || p.version || (card.patch || {}).version || ''}` : 'Not reached' },
+    { name: names[3], state: inst ? 'pass' : 'wait', word: inst ? ensureArray(p.packages).length ? (p.packages.length === 1 ? 'Yes' : `Yes, all ${p.packages.length}`) : `Yes, ${p.installed || p.version || (card.patch || {}).version || ''}` : 'Not reached' },
   ];
 }
 

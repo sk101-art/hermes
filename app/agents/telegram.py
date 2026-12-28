@@ -254,7 +254,7 @@ class Bot:
         head = f"{bad} of {len(w)} projects need a fix before deploy" if bad else "Nothing blocks a deploy" if all(s["word"] in ("Safe to deploy", "Caution") for _n, s in w) else "Some projects are not fully checked"
         from app.agents.missions import Missions
 
-        ready = [m for m in Missions(st).recent(30) if m["state"] == "ready" and (st.get_card(m["card_id"]) or {}).get("status") == "open"]
+        ready = {m["card_id"] for m in Missions(st).recent(30) if m["state"] == "ready" and (st.get_card(m["card_id"]) or {}).get("status") == "open"}  # one fix tested twice is one fix
         text = ("<b>Good morning.</b> " if morning else "") + f"<b>{esc(head)}.</b>\n\n" + "\n".join(f"{WORD_MARK.get(s['word'], '⬜')} <b>{esc(n)}</b>: {esc(cut(s.get('reason') or s['word'], 90))}" for n, s in w[:7])
         if len(w) > 7:
             text += f"\nand {len(w) - 7} more"

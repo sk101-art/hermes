@@ -129,7 +129,7 @@ class Missions:
             mine = r["project"] == project
             when = r["created_at"][:10]
             out.append({"project": r["project"], "to": r["to_version"], "result": r["result"], "reason": r["reason"], "same_code": bool(mine and key and r["code_key"] == key), "mine": mine,
-                        "text": f"Remembered: on {when}, {package} {r['to_version']} {word.get(r['result'], r['result'])}{'' if mine else ' in ' + r['project']}."})
+                        "text": f"Remembered: on {when}, {'the safe version of ' + package if r['to_version'] == 'a safe version' else package + ' ' + r['to_version']} {word.get(r['result'], r['result'])}{'' if mine else ' in ' + r['project']}."})
         return out
 
     def read_back(self, project: str, root: str | Path) -> List[str]:

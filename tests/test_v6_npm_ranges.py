@@ -61,3 +61,13 @@ def test_missing_timezone_database_uses_the_computer_clock_not_utc(monkeypatch):
     tz, name, warn = tzm.get_effective_timezone({"runtime": {"timezone": "Asia/Kolkata"}})
     assert tz == datetime.now().astimezone().tzinfo and name == "Asia/Kolkata" and "pip install tzdata" in warn
     assert tz != timezone.utc or datetime.now().astimezone().utcoffset().total_seconds() == 0
+
+
+def test_a_file_in_a_subfolder_is_named_with_its_folder_once(tmp_path, monkeypatch):
+    _stub_network(monkeypatch)
+    monkeypatch.setattr(cd, "fetch_npm_audit_from_ranges", lambda d, **k: _sig())
+    (tmp_path / "web").mkdir()
+    _proj(tmp_path / "web")
+    r = cd.run_pipeline(tmp_path, "x", cache_path=tmp_path / "c.db", agents_db_path=tmp_path / "a.db", use_network=True)
+    sites = [s for c in r["cards"] if c.get("kind") == "security" for s in c["call_sites"]]
+    assert sites and all((tmp_path / s.rsplit(":", 1)[0]).is_file() for s in sites), sites

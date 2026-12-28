@@ -31,7 +31,7 @@ def challenge_proof(ev: Dict[str, Any], safe_version: str) -> List[Dict[str, Any
         return []  # nothing was tried, so there is nothing to doubt
     group, left = ev.get("group") or [], ev.get("left") or []
     if group:
-        out.append(_q(f"All {len(group)} packages are really on a safe version." if not left else f"{len(group) - len(left)} of {len(group)} are fixed. Still open: {', '.join(left[:3])}.", not left, serious=len(left) == len(group)))
+        out.append(_q((f"{group[0]} is really on a safe version." if len(group) == 1 else f"All {len(group)} packages are really on a safe version.") if not left else f"{len(group) - len(left)} of {len(group)} are fixed. Still open: {', '.join(left[:3])}.", not left, serious=len(left) == len(group)))
     elif (ev.get("new") or {}).get("install_rc", 0) == 0:
         if inst:
             ok = _vkey(inst) >= _vkey(safe_version)

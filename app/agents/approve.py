@@ -83,7 +83,7 @@ def create_fix_branch(project_root: str | Path, card: Dict[str, Any], proof: Dic
             p.write_text(p.read_text(encoding="utf-8").replace(e["find"], e["replace"], 1), encoding="utf-8")
             files.append(e["file"])
         _git(wt, "add", *dict.fromkeys(files))
-        msg = (f"chore(deps): move {len(patch['packages'])} packages to safe versions (HERMES card {card.get('id')})" if group
+        msg = (f"chore(deps): move {len(patch['packages'])} package{'s' if len(patch['packages']) != 1 else ''} to safe versions (HERMES card {card.get('id')})" if group
                else f"chore(deps): {patch['package']} to {ver} (HERMES card {card.get('id')})")
         if proof and proof.get("ok"):
             from app.agents.prover import report_markdown

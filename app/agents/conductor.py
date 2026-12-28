@@ -101,8 +101,13 @@ def _reach_npm(pkg: str, shipped_paths: Dict[str, List[str]], js_imports: Dict[s
     return "dev", "devDependencies only"
 
 
+def _in_folder(folder: str, sites: List[str]) -> List[str]:
+    """Paths found inside a sub-project, written from the project's own folder. Every site gets the folder exactly once."""
+    return list(sites) if folder in (".", "") else [f"{folder}/{s}" for s in sites]
+
+
 def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[str], cache: Optional[HttpCache] = None,
-                 use_network: bool = False) -> None:
+                 use_network: bool = False, folder: str = ".") -> None:
     """Function-level reachability for the functions an advisory names, or the ones its fix changed.
 
     called -> show where (and from which entry point when known); anything else -> say so. Reading the code never
@@ -135,7 +140,7 @@ def _symbol_rule(f: Finding, root: Path, detail_text: str, import_sites: List[st
         hits = [c["site"] for c in calls]
         f.call_sites = list(dict.fromkeys(hits + f.call_sites))[:8]
         path = next((c["path"] for c in calls if c.get("path")), [])
-        where = ", ".join(hits[:2])
+        where = ", ".join(_in_folder(folder, hits[:2]))
         route = f" It is reached from {' → '.join(path)}." if path and path != ["module top level"] else ""
         f.severity_note = f"The flaw is in {names}, and your code calls it at {where}.{route}"
         f.facts["reach_path"] = path
@@ -327,14 +332,13 @@ def run_pipeline(
                     if not ev and f.source_url:
                         ev = [Evidence(title=f.summary, url=f.source_url, source="npm audit")]
                     sites = [js_imports[f.package]] if f.package in js_imports else []
-                    rel_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in sites]
                     fnd = Finding(
                         kind="security", project=project_name, package=f.package, ecosystem="npm",
                         version=f.checked_version, severity=_sev(f.severity if f.severity != "unrated" else "plan"),
                         exposure=exposure, reach=reach, found=f.summary, advisory_ids=[f.advisory_id] if ev else [],
                         evidence=ev, action=f.action or "run `npm audit fix`", safe_version=f.safe_version,
                         crosses_major=f.crosses_major, manifest=f"{sp.path}/package.json" if sp.path != "." else "package.json",
-                        call_sites=rel_sites,
+                        call_sites=sites,  # inside the sub-project until the call check below is done
                     )
                     lf = str(sig.payload.get("lockfile") or "")
                     if lf:
@@ -347,8 +351,8 @@ def run_pipeline(
                             "This project has no package-lock.json, so HERMES checked the versions a fresh install would get today."
                     if sites:
                         all_sites = usage_sites(sp_dir, "npm", f.package)["shipped"]
-                        _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites, cache, use_network)
-                        fnd.call_sites = [f"{sp.path}/{s}" if sp.path != "." else s for s in (fnd.call_sites or sites)]
+                        _symbol_rule(fnd, sp_dir, f.detail or f.summary, all_sites, cache, use_network, sp.path)
+                        fnd.call_sites = _in_folder(sp.path, fnd.call_sites)
                     if exposure == "dev":
                         fnd.severity = _cap(fnd.severity)  # type: ignore[assignment]
                     out.append(fnd)

@@ -125,11 +125,11 @@ def build_cards(findings: List[Finding]) -> List[Card]:
 
         if kind == "security":
             n_adv = len({a for f in fs for a in f.advisory_ids})
-            names = [f"{f.package} {f.version}" if f.version else f.package for f in fs]
+            names = list(dict.fromkeys(f"{f.package} {f.version}" if f.version else f.package for f in fs))  # one version can sit in several places
             users = "your build tools use" if exposure == "dev" else "your app uses"
-            if len(fs) == 1:
+            if len(names) == 1:
                 headline = f"{names[0]} has a known security hole"
-            elif len(fs) <= 3:
+            elif len(names) <= 3:
                 headline = f"{_join(names, 3)} have known security holes"
             elif GROUP_FIX.match(lead.action):
                 headline = f"Run {GROUP_FIX.match(lead.action).group(1)}: updates {len({f.package for f in fs})} packages {users}"

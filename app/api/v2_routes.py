@@ -716,7 +716,8 @@ def _mission_view(store, m: Dict[str, Any], full: bool = False) -> Dict[str, Any
     card = store.get_card(m["card_id"]) or {}
     out = {k: m[k] for k in ("id", "project", "card_id", "package", "title", "trigger_by", "state", "verdict", "reason", "created_at", "updated_at")}
     if (card.get("patch") or {}).get("type") == "npm-audit-fix":
-        out["title"] = f"Move {len(card['patch']['packages'])} packages to safe versions"
+        pk = card["patch"]["packages"]
+        out["title"] = f"Update {pk[0]} to a safe version" if len(pk) == 1 else f"Move {len(pk)} packages to safe versions"
     out.update(headline=card.get("headline", ""), severity=card.get("severity", ""), card_status=card.get("status", "gone"), seconds=r.get("seconds"), tries=len(r.get("tries") or []),
                held=sum(1 for d in r.get("sceptic") or [] if d["held"]), doubts=sum(1 for d in r.get("sceptic") or [] if d["held"] or d["serious"]), repaired=bool(r.get("edits")),
                stage=_job(m)["stage"], level=_level(store, m["project"]))

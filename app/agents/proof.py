@@ -309,7 +309,7 @@ class Agent:
         cands = self.candidates()
         for x in self.lessons[:3]:
             st.say(s, x["text"])
-        st.end(s, "ok", f"Let npm move {len(self.group)} packages to safe versions, then compare." if self.group else f"Start with {self.package} {cands[0]}" + (f", then {cands[1]} if that fails." if len(cands) > 1 else "."))
+        st.end(s, "ok", (f"Let npm move {self.group[0]} to a safe version, then compare." if len(self.group) == 1 else f"Let npm move {len(self.group)} packages to safe versions, then compare.") if self.group else f"Start with {self.package} {cands[0]}" + (f", then {cands[1]} if that fails." if len(cands) > 1 else "."))
 
         s = st.start("Ran your project as it is now", "try")
         old = Side(self, "before")
@@ -466,7 +466,7 @@ class Agent:
             self.steps.end(s, "bad", "npm could not move these packages to safe versions by itself.")
             return {**ev, "verdict": "Review needed", "kind": "version", "reason": "npm could not move these packages to safe versions by itself. They need a larger upgrade."}
         ev["left"] = sorted(left)
-        self.steps.say(s, f"{len(self.group) - len(left)} of {len(self.group)} packages are now on a safe version.")
+        self.steps.say(s, (f"{self.group[0]} is {'not ' if left else ''}on a safe version now." if len(self.group) == 1 else f"{len(self.group) - len(left)} of {len(self.group)} packages are now on a safe version."))
         return None
 
     def _keep_files(self, new: Side) -> List[Dict[str, str]]:
@@ -490,7 +490,7 @@ class Agent:
     # -- one try on the new version
     def _try(self, n: int, step: Dict[str, Any], old: Side, found, old_uses, beh, tries, failed_repairs) -> Dict[str, Any]:
         v = step["version"]
-        s = self.steps.start(f"Try {n}: " + (f"safe versions for {len(self.group)} packages" if self.group else f"{self.package} {v}") + (" with a small repair to your code" if step["repair"] else ""), "try")
+        s = self.steps.start(f"Try {n}: " + ((f"a safe version of {self.group[0]}" if len(self.group) == 1 else f"safe versions for {len(self.group)} packages") if self.group else f"{self.package} {v}") + (" with a small repair to your code" if step["repair"] else ""), "try")
         shutil.rmtree(self.tmp / "after", ignore_errors=True)
         new = Side(self, "after")
         ev: Dict[str, Any] = {"package": self.package, "version": v, "python": old.plan["kind"] == "python", "before_version": old.installed(), "ai_note": self.ai_note, "group": self.group, "old": old.res, "new": new.res}

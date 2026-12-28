@@ -332,7 +332,7 @@ def report_markdown(card: Dict[str, Any], proof: Dict[str, Any]) -> str:
     tb, ta = proof.get("tests_before") or {}, proof.get("tests_after") or {}
     def t(x):
         return "no tests" if x.get("passed") is None else f"{x['passed']} passed, {x.get('failed') or 0} failed"
-    lines = [f"Move {len(proof['packages'])} packages to safe versions" if proof.get("packages") else f"Update {proof.get('package')} to {proof.get('version')}", "",
+    lines = [(f"Update {proof['packages'][0]} to a safe version" if len(proof["packages"]) == 1 else f"Move {len(proof['packages'])} packages to safe versions") if proof.get("packages") else f"Update {proof.get('package')} to {proof.get('version')}", "",
              f"Why: {card.get('headline', '')}. {card.get('why_it_matters', '')}", "",
              f"Verdict: {proof.get('verdict')}: {proof.get('reason')}",
              f"Tests: {t(tb)} before, {t(ta)} after", f"Build after the change: {proof.get('build_after')}",

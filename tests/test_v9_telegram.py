@@ -196,3 +196,12 @@ def test_ask_only_knows_projects_still_in_the_list(bot):
     bot.st.save_cards("gone", "r", [{**CARD, "id": "c9", "project": "gone", "headline": "Old problem"}])
     _msg(bot, "what should I fix first?")
     assert "gone" not in bot.f.texts()[-1] and "Old problem" not in bot.f.texts()[-1] and "libx" in bot.f.texts()[-1]
+
+
+def test_a_fix_tested_twice_is_counted_once(bot):
+    for _ in range(2):
+        _tap(bot, "test:c1")
+        _finish(bot)
+    assert len(ms.Missions(bot.st).recent(9)) == 2
+    _msg(bot, "/today")
+    assert "1 tested fix is ready" in "".join(bot.f.texts())
