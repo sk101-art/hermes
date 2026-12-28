@@ -6,7 +6,7 @@ the changed functions, those the record also mentions first."""
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import requests
 
@@ -36,23 +36,60 @@ def _def_on(line: str, eco: str) -> Optional[str]:
     return None
 
 
-def functions_in_patch(patch: str, ecosystem: str) -> List[str]:
-    """Functions whose body a unified diff changes, most-changed first."""
+def _around(lines: List[str], n: int, eco: str) -> Optional[str]:
+    """The innermost function that contains line ``n`` (from 1), found by walking up to less indented lines."""
+    if not 0 < n <= len(lines):
+        return None
+    here = _def_on(lines[n - 1], eco)
+    if here:
+        return here
+    depth = len(lines[n - 1]) - len(lines[n - 1].lstrip())
+    for i in range(n - 2, -1, -1):
+        raw = lines[i]
+        ind = len(raw) - len(raw.lstrip())
+        if raw.strip() and ind < depth:
+            d = _def_on(raw, eco)
+            if d:
+                return d
+            if not raw.lstrip().startswith((")", "}", "]", "#", "//", "*")):
+                depth = ind
+    return None
+
+
+def functions_in_patch(patch: str, ecosystem: str, read: Optional[Callable[[str], str]] = None) -> List[str]:
+    """Functions whose body a unified diff changes, most-changed first. ``read(path)`` gives the whole file after the
+    change; with it the function is looked up in the file, because a diff alone often does not show its name."""
     eco = "npm" if ecosystem.lower() in ("npm", "node", "javascript") else ecosystem.lower()
     exts = _LANG.get(eco, ())
     score: Dict[str, int] = {}
     keep, cur = False, None
+    whole: List[str] = []
+    at, files = 0, 0
     for line in (patch or "").splitlines():
         if line.startswith("diff --git "):
             path = line.rsplit(" b/", 1)[-1]
             keep, cur = path.endswith(exts) and not _SKIP_FILE.search(path), None
+            whole = []
+            if keep and read is not None and files < 6:
+                files += 1
+                whole = (read(path) or "").splitlines()
             continue
         if not keep or line.startswith(("+++", "---", "index ")):
             continue
         if line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            at = int(m.group(1)) if m else 0
             cur = _def_on(line.split("@@", 2)[-1].strip(), eco) or (None if eco != "pypi" else None)
             continue
         body = line[1:]
+        if whole:
+            if line[:1] in "+-" and body.strip() and not body.strip().startswith(("#", "//", "*", "/*", '"""')):
+                # a removed line has no place in the new file: it sat just before the line that comes next
+                name = _around(whole, at if line[0] == "+" else min(at, len(whole)), eco)
+                if name:
+                    score[name] = score.get(name, 0) + (2 if line[0] == "-" else 1)
+            at += line[:1] != "-"
+            continue
         d = _def_on(body, eco)
         if d:
             cur = d
@@ -105,9 +142,12 @@ def fixed_functions(advisory_ids: Iterable[str], ecosystem: str, text: str = "",
     """{"functions": [...], "url": first commit used}; empty when no fix commit is public."""
     out: List[str] = []
     first = ""
+    tried: List[str] = []
     for aid in list(advisory_ids or [])[:3]:
         for url in commit_urls(str(aid), cache=cache):
-            fns = functions_in_patch(_get(url + ".diff", cache) or "", ecosystem)
+            tried.append(url)
+            raw = url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/commit/", "/")
+            fns = functions_in_patch(_get(url + ".diff", cache) or "", ecosystem, lambda p, raw=raw: _get(f"{raw}/{p}", cache) or "")
             if not fns:
                 continue
             first = first or url
@@ -116,4 +156,4 @@ def fixed_functions(advisory_ids: Iterable[str], ecosystem: str, text: str = "",
             pick = named or [f for f in fns if f not in _NOISE and not f.startswith("test")][:4] or fns[:2]
             out += [f for f in pick if f not in out]
             break
-    return {"functions": out[:8], "url": first}
+    return {"functions": out[:8], "url": first, "tried": tried}

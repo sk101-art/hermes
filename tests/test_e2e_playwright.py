@@ -397,19 +397,22 @@ def ensure_test_servers():
     else:
         # Start our own frontend
         frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend"))
-        proc = subprocess.Popen(["npm", "run", "dev", "--", "--port", str(FRONTEND_PORT)], 
-                                cwd=frontend_dir, shell=(sys.platform == "win32"), **popen_kwargs)
+        log_path = os.path.join(TEST_DB_DIR or os.path.dirname(TEST_DB_PATH), "frontend.log")
+        log = open(log_path, "w", encoding="utf-8")
+        proc = subprocess.Popen(["npm", "run", "dev", "--", "--port", str(FRONTEND_PORT), "--strictPort"],
+                                cwd=frontend_dir, shell=(sys.platform == "win32"), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **popen_kwargs)
         spawned_processes.append(("frontend", proc))
         start = time.time()
-        while time.time() - start < 15:
+        while time.time() - start < 90 and proc.poll() is None:
             if check_url_health(BASE_URL):
                 frontend_ok = True
                 break
             time.sleep(0.5)
         if not frontend_ok:
-            for name, p in spawned_processes:
-                p.terminate()
-            raise RuntimeError("Failed to start test frontend dev server")
+            cleanup_test_servers(spawned_processes)
+            log.close()
+            with open(log_path, encoding="utf-8", errors="replace") as f:
+                raise RuntimeError("The test frontend did not start. Its output:\n" + f.read()[-3000:])
 
     return spawned_processes
 

@@ -102,7 +102,19 @@ def auto_label(repo: str, cards: List[Dict[str, Any]], cache) -> List[Dict[str, 
     return labels
 
 
-def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4, only: str = "") -> Dict[str, Any]:
+def _prove_with_ai(prove: Any, dest: Path, card: Dict[str, Any]) -> Dict[str, Any]:
+    """The same test, allowed to use the free AI keys for writing tests and repairs."""
+    from app.agents.daily import make_client
+    from app.agents.store import AgentStore
+
+    st = AgentStore(OUT / "ai.db")
+    try:
+        return prove(dest, card, client=make_client(st))
+    finally:
+        st.close()
+
+
+def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, workers: int = 4, only: str = "", ai: bool = False) -> Dict[str, Any]:
     from app.agents.conductor import run_pipeline
     from app.agents.scout.fetcher import HttpCache
     from app.agents.store import AgentStore
@@ -165,12 +177,12 @@ def run(limit: Optional[int], network: bool, do_label: bool, prove_n: int, worke
                     row["fixable"] = sum(1 for c in sec if c.get("patch"))
                     for c in [c for c in sec if c.get("patch")][:prove_n]:
                         try:
-                            p = prove(dest, c)
+                            p = _prove_with_ai(prove, dest, c) if ai else prove(dest, c)
                         except Exception as exc:  # a failed proof must not lose the repo's scan
                             p = {"verdict": "Review needed", "reason": f"{type(exc).__name__}"}
                         row["proofs"].append({"key": key_for(r["repo"], c), "verdict": p.get("verdict"), "reason": p.get("reason"),
                                               "seconds": p.get("seconds"), "tries": len(p.get("tries") or []), "uses": (p.get("uses") or {}).get("checked"),
-                                              "touched": p.get("touched"), "witness": p.get("witness"), "doubts": [d["text"] for d in p.get("sceptic") or [] if not d["held"]]})
+                                              "touched": p.get("touched"), "witness": p.get("witness"), "tests_written": (p.get("behaviour") or {}).get("kept") or 0, "repaired": bool(p.get("edits")), "doubts": [d["text"] for d in p.get("sceptic") or [] if not d["held"]]})
             except Exception as exc:  # a scoring problem on one repo is reported, not fatal
                 row["error"] = f"scoring failed: {type(exc).__name__}: {exc}"[:200]
             finally:
@@ -288,7 +300,8 @@ if __name__ == "__main__":
     ap.add_argument("--offline", action="store_true", help="no network (structure check only; numbers will be empty)")
     ap.add_argument("--auto-label", action="store_true")
     ap.add_argument("--prove", type=int, default=0)
+    ap.add_argument("--ai", action="store_true", help="let the fix tests use your AI key (uses free quota)")
     ap.add_argument("--workers", type=int, default=4, help="repositories scanned side by side")
     ap.add_argument("--report", action="store_true", help="only rewrite docs/BENCHMARK.md from the last run")
     a = ap.parse_args()
-    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers, a.only or ""), indent=2))
+    print(json.dumps(report_only(), indent=2) if a.report else json.dumps(run(a.limit, not a.offline, a.auto_label, a.prove, a.workers, a.only or "", a.ai), indent=2))

@@ -569,3 +569,13 @@ def test_one_random_failure_is_not_a_broken_update(tmp_path, shared):
         return (1, "FAILED tests/test_a.py::test_x\n1 failed, 4 passed in 1s") if len(runs) == 2 else (0, "5 passed in 1s")
     r = proof.prove(root, CARD, run=_runner(tests))
     assert len(runs) == 3 and r["verdict"] != "Breaks tests"
+
+
+def test_function_is_found_in_the_whole_file_when_the_diff_does_not_name_it():
+    src = ";(function() {\n  var runIn = (function runIn() {\n    function template(s) {\n      var v = s;\n      if (!v) {\n        s = 1;\n      }\n      else if (bad(v)) {\n        throw 1;\n      }\n      return s;\n    }\n  });\n}());\n"
+    patch = "diff --git a/l.js b/l.js\n@@ -5,4 +5,7 @@\n       if (!v) {\n         s = 1;\n       }\n+      else if (bad(v)) {\n+        throw 1;\n+      }\n       return s;\n"
+    assert functions_in_patch(patch, "npm") == []
+    assert functions_in_patch(patch, "npm", lambda p: src) == ["template"]
+    py = "class A:\n    def one(self):\n        return 1\n\n    def two(self):\n        x = [\n            1,\n        ]\n        return safe(x)\n"
+    patch = "diff --git a/a.py b/a.py\n@@ -6,4 +6,4 @@ def one(self):\n         x = [\n             1,\n         ]\n-        return x\n+        return safe(x)\n"
+    assert functions_in_patch(patch, "pypi", lambda p: py) == ["two"]

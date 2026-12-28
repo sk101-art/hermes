@@ -234,8 +234,10 @@ def test_cross_source_sqlite_storage():
         assert sources == {"arxiv", "github", "hackernews"}
         db.close()
     finally:
-        if os.path.exists(db_path):
+        try:
             os.remove(db_path)
+        except OSError:
+            pass  # Windows may still hold the file; that must not hide a real failure above
 
 
 def test_source_failure_isolation():
