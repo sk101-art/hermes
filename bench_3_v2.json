@@ -1,0 +1,163 @@
+﻿{
+  "model": "ollama:qwen2.5:7b",
+  "extraction": "llm",
+  "claims": 1,
+  "verdicts": [
+    {
+      "claim": {
+        "text": "DeepSeek-V3 runs 3x faster than DeepSeek-V2.",
+        "kind": "performance",
+        "subject": "DeepSeek-V3",
+        "metric": null,
+        "benchmark": null,
+        "value": null,
+        "unit": null,
+        "comparator": null,
+        "conditions": [],
+        "artifact_refs": {},
+        "source_url": "https://github.com/deepseek-ai/DeepSeek-V3",
+        "source_party": "vendor"
+      },
+      "label": "unsupported",
+      "confidence": 0.6,
+      "checks": [
+        {
+          "check": "provenance",
+          "question": "Is there evidence from someone other than the vendor?",
+          "status": "fail",
+          "evidence_ids": [],
+          "note": "only the vendor's own statement"
+        },
+        {
+          "check": "replication",
+          "question": "Has an independent source reproduced the number?",
+          "status": "unknown",
+          "evidence_ids": [],
+          "note": ""
+        },
+        {
+          "check": "conditions",
+          "question": "Are harness, tools, effort budget and task subset disclosed?",
+          "status": "unknown",
+          "evidence_ids": [],
+          "note": "no caveats stated"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev:ec93d4adf5",
+          "tool": "hacker_news",
+          "url": "https://huggingface.co/deepseek-ai/DeepSeek-V3.2/resolve/main/assets/paper.pdf",
+          "title": "DeepSeek-v3.2: Pushing the frontier of open large language models [pdf]",
+          "excerpt": " https:&#x2F;&#x2F;huggingface.co&#x2F;deepseek-ai&#x2F;DeepSeek-V3.2   https:&#x2F;&#x2F;api-docs.deepseek.com&#x2F;news&#x2F;news251201 ",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:dc951020ec",
+          "tool": "hacker_news",
+          "url": "https://api-docs.deepseek.com/news/news250821",
+          "title": "DeepSeek-v3.1",
+          "excerpt": "DeepSeek-v3.1",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:43f94d36ef",
+          "tool": "hacker_news",
+          "url": "https://github.com/deepseek-ai/DeepSeek-V3.2-Exp",
+          "title": "DeepSeek-v3.2-Exp",
+          "excerpt": "DeepSeek-v3.2-Exp",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:0f01bf3468",
+          "tool": "hacker_news",
+          "url": "https://github.com/Vaibhaav-Tiwari/deepseek-v3-jax",
+          "title": "Show HN: DeepSeek V3 in ~200 lines of pure Jax",
+          "excerpt": "Show HN: DeepSeek V3 in ~200 lines of pure Jax",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        }
+      ],
+      "citations": [],
+      "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone.",
+      "method": "agent+rules",
+      "tool_trace": [
+        {
+          "step": 0,
+          "by": "guard",
+          "tool": "find_repo",
+          "arg": "",
+          "why": "refused: repeated, empty or malformed argument",
+          "found": 0
+        },
+        {
+          "step": 1,
+          "by": "guard",
+          "tool": "arxiv_search",
+          "arg": "",
+          "why": "refused: repeated, empty or malformed argument",
+          "found": 0
+        },
+        {
+          "step": 2,
+          "by": "guard",
+          "tool": "stop",
+          "arg": "",
+          "why": "two refused calls in a row: ending the search",
+          "found": 0
+        },
+        {
+          "step": 3,
+          "by": "plan",
+          "tool": "arxiv_search",
+          "arg": "DeepSeek-V3",
+          "why": "safety net: independent sources must be searched",
+          "found": 0
+        },
+        {
+          "step": 4,
+          "by": "plan",
+          "tool": "hacker_news",
+          "arg": "DeepSeek-V3",
+          "why": "safety net: independent sources must be searched",
+          "found": 4
+        },
+        {
+          "step": 5,
+          "by": "plan",
+          "tool": "hermes_db",
+          "arg": "DeepSeek-V3",
+          "why": "safety net: independent sources must be searched",
+          "found": 0
+        }
+      ]
+    }
+  ],
+  "ids": [],
+  "traces": [
+    [
+      "plan",
+      "hunt:4:6steps",
+      "examine",
+      "judge:unsupported"
+    ]
+  ],
+  "llm_calls": 4,
+  "llm_failures": 0,
+  "elapsed_ms": 40581.9
+}

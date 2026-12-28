@@ -1,0 +1,88 @@
+﻿{
+  "model": "ollama:qwen2.5:7b",
+  "extraction": "llm",
+  "claims": 1,
+  "verdicts": [
+    {
+      "claim": {
+        "text": "Llama-3.1-8B is released with open weights.",
+        "kind": "availability",
+        "subject": "Llama-3.1-8B",
+        "metric": null,
+        "benchmark": null,
+        "value": null,
+        "unit": null,
+        "comparator": null,
+        "conditions": [],
+        "artifact_refs": {
+          "huggingface": "meta-llama/Llama-3.1-8B"
+        },
+        "source_url": "https://huggingface.co/meta-llama/Llama-3.1-8B",
+        "source_party": "vendor"
+      },
+      "label": "overstated",
+      "confidence": 0.57,
+      "checks": [
+        {
+          "check": "provenance",
+          "question": "Is there evidence from someone other than the vendor?",
+          "status": "pass",
+          "evidence_ids": [
+            "ev:bcfbd6a21a"
+          ],
+          "note": "1 independent or artifact sources"
+        },
+        {
+          "check": "artifact",
+          "question": "Do the code/weights exist publicly under the stated terms?",
+          "status": "fail",
+          "evidence_ids": [
+            "ev:bcfbd6a21a"
+          ],
+          "note": "Model meta-llama/Llama-3.1-8B is listed. Gated: manual. License: llama3.1. Downloads: 355568. Files: 17."
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev:bcfbd6a21a",
+          "tool": "huggingface",
+          "url": "https://huggingface.co/meta-llama/Llama-3.1-8B",
+          "title": "Hugging Face: meta-llama/Llama-3.1-8B",
+          "excerpt": "Model meta-llama/Llama-3.1-8B is listed. Gated: manual. License: llama3.1. Downloads: 355568. Files: 17.",
+          "party": "artifact",
+          "stance": "narrows",
+          "quote": "Gated: manual.",
+          "reported_value": null,
+          "faithful": true
+        }
+      ],
+      "citations": [
+        "ev:bcfbd6a21a"
+      ],
+      "rationale": "Holds only under narrower conditions than stated: [ev:bcfbd6a21a].",
+      "method": "agent+rules",
+      "tool_trace": [
+        {
+          "step": 0,
+          "by": "guard",
+          "tool": "huggingface_model",
+          "arg": "meta-llama/Llama-3.1-8B",
+          "why": "the vendor points to this artifact, so it is always checked",
+          "found": 1
+        }
+      ]
+    }
+  ],
+  "ids": [],
+  "traces": [
+    [
+      "plan",
+      "hunt:1:1steps",
+      "examine",
+      "judge:overstated"
+    ]
+  ],
+  "llm_calls": 3,
+  "llm_failures": 0,
+  "elapsed_ms": 16836.6
+}

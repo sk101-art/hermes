@@ -1,0 +1,88 @@
+﻿{
+  "model": "ollama:qwen2.5:7b",
+  "extraction": "llm",
+  "claims": 1,
+  "verdicts": [
+    {
+      "claim": {
+        "text": "DeepSeek-R1 weights are released under the MIT license.",
+        "kind": "availability",
+        "subject": "DeepSeek-R1",
+        "metric": null,
+        "benchmark": null,
+        "value": null,
+        "unit": null,
+        "comparator": null,
+        "conditions": [],
+        "artifact_refs": {
+          "huggingface": "deepseek-ai/DeepSeek-R1"
+        },
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-R1",
+        "source_party": "vendor"
+      },
+      "label": "supported",
+      "confidence": 0.57,
+      "checks": [
+        {
+          "check": "provenance",
+          "question": "Is there evidence from someone other than the vendor?",
+          "status": "pass",
+          "evidence_ids": [
+            "ev:98d5df12d0"
+          ],
+          "note": "1 independent or artifact sources"
+        },
+        {
+          "check": "artifact",
+          "question": "Do the code/weights exist publicly under the stated terms?",
+          "status": "pass",
+          "evidence_ids": [
+            "ev:98d5df12d0"
+          ],
+          "note": "Model deepseek-ai/DeepSeek-R1 is listed. Gated: False. License: mit. Downloads: 2408056. Files: 174."
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev:98d5df12d0",
+          "tool": "huggingface",
+          "url": "https://huggingface.co/deepseek-ai/DeepSeek-R1",
+          "title": "Hugging Face: deepseek-ai/DeepSeek-R1",
+          "excerpt": "Model deepseek-ai/DeepSeek-R1 is listed. Gated: False. License: mit. Downloads: 2408056. Files: 174.",
+          "party": "artifact",
+          "stance": "supports",
+          "quote": "License: mit.",
+          "reported_value": null,
+          "faithful": true
+        }
+      ],
+      "citations": [
+        "ev:98d5df12d0"
+      ],
+      "rationale": "Independent sources back the claim as stated [ev:98d5df12d0].",
+      "method": "agent+rules",
+      "tool_trace": [
+        {
+          "step": 0,
+          "by": "guard",
+          "tool": "huggingface_model",
+          "arg": "deepseek-ai/DeepSeek-R1",
+          "why": "the vendor points to this artifact, so it is always checked",
+          "found": 1
+        }
+      ]
+    }
+  ],
+  "ids": [],
+  "traces": [
+    [
+      "plan",
+      "hunt:1:1steps",
+      "examine",
+      "judge:supported"
+    ]
+  ],
+  "llm_calls": 3,
+  "llm_failures": 0,
+  "elapsed_ms": 15606.2
+}

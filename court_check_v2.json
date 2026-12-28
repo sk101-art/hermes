@@ -1,0 +1,163 @@
+﻿{
+  "model": "ollama:qwen2.5:7b",
+  "extraction": "llm",
+  "claims": 1,
+  "verdicts": [
+    {
+      "claim": {
+        "text": "NovaCoder-7B scores 71.2% on SWE-bench Pro",
+        "kind": "benchmark",
+        "subject": "NovaCoder-7B",
+        "metric": "SWE-bench Pro",
+        "benchmark": null,
+        "value": 71.2,
+        "unit": null,
+        "comparator": null,
+        "conditions": [],
+        "artifact_refs": {},
+        "source_url": null,
+        "source_party": "vendor"
+      },
+      "label": "unsupported",
+      "confidence": 0.6,
+      "checks": [
+        {
+          "check": "provenance",
+          "question": "Is there evidence from someone other than the vendor?",
+          "status": "fail",
+          "evidence_ids": [],
+          "note": "only the vendor's own statement"
+        },
+        {
+          "check": "replication",
+          "question": "Has an independent source reproduced the number?",
+          "status": "unknown",
+          "evidence_ids": [],
+          "note": ""
+        },
+        {
+          "check": "conditions",
+          "question": "Are harness, tools, effort budget and task subset disclosed?",
+          "status": "unknown",
+          "evidence_ids": [],
+          "note": "no caveats stated"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev:1659cf620c",
+          "tool": "arxiv",
+          "url": "http://arxiv.org/abs/2505.23419v2",
+          "title": "SWE-bench Goes Live!",
+          "excerpt": "The issue-resolving task, where a model generates patches to fix real-world bugs, has emerged as a critical benchmark for evaluating the capabilities of large language models (LLMs). While SWE-bench and its variants have become standard in this domain, they suffer from key limitations: they have not been updated since their initial releases, cover a narrow set of repositories, and depend heavily on manual effort for instance construction and environment setup. These factors hinder scalability and introduce risks of overfitting and data contamination. In this work, we present SWE-bench-Live, a live-updatable benchmark designed to overcome these challenges. Our initial release consists of 1,319 tasks derived from real GitHub issues created since 2024, spanning 93 repositories. Each task is accompanied by a dedicated Docker image to ensure reproducible execution. Central to our benchmark is",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:1395ca2392",
+          "tool": "arxiv",
+          "url": "http://arxiv.org/abs/2610.24206v2",
+          "title": "SWE-Bench Pro V2: A Cleaner, Harder-to-Game Coding Benchmark",
+          "excerpt": "SWE-Bench Pro is a widely used benchmark of long-horizon software engineering tasks for coding agents. As agents improve, they reach task issues earlier agents never touched and interact with the evaluation environment in ways the original harness did not anticipate. We present SWE-Bench Pro V2, a revised public split built to keep the benchmark accurate as capabilities advance. Agentic audits, expert adjudication and blind re-implementation repaired or retired 480 of the 731 tasks: 23 contracted engineers spent 404 hours, each working in a language they write professionally, and every revised instruction was verified by a second engineer solving the task from the text alone. A hardened protocol restricts network access to the model endpoint and re-grades every patch in a clean container, so agents cannot retrieve upstream fixes or get credit for changes outside their patch. On the 642 V",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:0700ddfc94",
+          "tool": "arxiv",
+          "url": "http://arxiv.org/abs/2611.38759v1",
+          "title": "SWE-Team-Bench: Benchmarking Coding-Agent Teams over Personal Workspaces",
+          "excerpt": "Coding-agent benchmarks score a single agent's patch, yet in software organizations a change ships only after the right people review, approve, and test it, and each of them holds facts and constraints that the implementer cannot see. We introduce SWE-Team-Bench, a benchmark of 250 scenarios that recast SWE-bench issues as team tasks over personal workspaces. In each scenario, four or five language-model agents act for different users and must resolve the issue while evidence, tools, and approval authority are split across those users' private files, databases, and policies. Scenarios cover five ownership archetypes, from routine code review to changes that span several components. Every run is scored on three axes that never gate one another: task success under the official SWE-bench harness, completion of the required workflow, and satisfaction of owner constraints. Experiments with fr",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        },
+        {
+          "id": "ev:62c96c3f74",
+          "tool": "arxiv",
+          "url": "http://arxiv.org/abs/2603.00520v1",
+          "title": "SWE-ABS: Adversarial Benchmark Strengthening Exposes Inflated Success Rates on Test-based Benchmark",
+          "excerpt": "The SWE-Bench Verified leaderboard is approaching saturation, with the top system achieving 78.80%. However, we show that this performance is inflated. Our re-evaluation reveals that one in five \"solved\" patches from the top-30 agents are semantically incorrect, passing only because weak test suites fail to expose their errors. We present SWE-ABS, an adversarial framework that strengthens test suites through a two-stage pipeline: (1) coverage-driven augmentation using program slicing to target untested code regions, and (2) mutation-driven adversarial testing that synthesizes plausible but incorrect patches to expose semantic blind spots. On SWE-Bench Verified (500 instances), SWE-ABS strengthens 50.2% of instances, a 25.1x improvement over prior work, and rejects 19.71% of previously passing patches. As a result, the top agent's score decreases from 78.80% to 62.20%, leading to signific",
+          "party": "independent",
+          "stance": "neutral",
+          "quote": null,
+          "reported_value": null,
+          "faithful": true
+        }
+      ],
+      "citations": [],
+      "rationale": "No independent evidence or artifact was found; the claim rests on the vendor's word alone.",
+      "method": "agent+rules",
+      "tool_trace": [
+        {
+          "step": 0,
+          "by": "guard",
+          "tool": "huggingface_model",
+          "arg": "NovaCoder-7B",
+          "why": "refused: repeated, empty or malformed argument",
+          "found": 0
+        },
+        {
+          "step": 1,
+          "by": "llm",
+          "tool": "arxiv_search",
+          "arg": "NovaCoder-7B SWE-bench Pro",
+          "why": "",
+          "found": 4
+        },
+        {
+          "step": 2,
+          "by": "llm",
+          "tool": "hacker_news",
+          "arg": "NovaCoder-7B SWE-bench Pro",
+          "why": "",
+          "found": 0
+        },
+        {
+          "step": 3,
+          "by": "llm",
+          "tool": "hermes_db",
+          "arg": "NovaCoder-7B SWE-bench Pro",
+          "why": "",
+          "found": 0
+        },
+        {
+          "step": 4,
+          "by": "llm",
+          "tool": "arxiv_search",
+          "arg": "NovaCoder-7B 71.2 SWE-bench Pro",
+          "why": "",
+          "found": 4
+        },
+        {
+          "step": 5,
+          "by": "llm",
+          "tool": "github_repo",
+          "arg": "NovaCoder/NovaCoder-7B",
+          "why": " (guessed name not found: not counted as evidence)",
+          "found": 0
+        }
+      ]
+    }
+  ],
+  "ids": [],
+  "traces": [
+    [
+      "plan",
+      "hunt:4:6steps",
+      "examine",
+      "judge:unsupported"
+    ]
+  ],
+  "llm_calls": 8,
+  "llm_failures": 0,
+  "elapsed_ms": 54776.7
+}
