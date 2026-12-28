@@ -12,7 +12,7 @@
 
 Most scanners hand you a list of warnings. HERMES picks the most urgent one, tries the fix in a private copy, runs your tests before and after, repairs what breaks, and leaves **one button**. The AI may suggest. **Fixed rules decide.**
 
-| **31** | **279** | **104** | **1,282** |
+| **31** | **279** | **104** | **1,288** |
 |:---:|:---:|:---:|:---:|
 | real open-source projects tested | security findings | tests one bad update would have broken, caught before merge | automated tests behind HERMES |
 
@@ -77,6 +77,30 @@ flowchart LR
 - **Memory.** A fix that failed here before changes the next plan.
 - **Hard limits.** HERMES never merges, never pushes and never edits a file in your folder.
 
+## Automation, from a new flaw to your phone
+
+```mermaid
+flowchart LR
+  A[A new flaw is published<br/>or your code changes] --> B[HERMES picks the<br/>most urgent fix]
+  B --> C[Private copy:<br/>install, set up, build, test]
+  C --> D{Fixed rules}
+  D -->|proved| E[Telegram: a fix is ready<br/>Create branch]
+  D -->|not proved| F[Telegram: why not<br/>Test again]
+  E --> G[You review and merge]
+```
+
+| When | What happens by itself |
+|---|---|
+| Every morning | A picture of every project, coloured by verdict |
+| A serious new flaw appears | A message with what to do |
+| You allow a project to prepare fixes | HERMES tests them and reports **every** result, not only the good ones |
+| Every day | A search for new projects like yours, sent as one message |
+| At night | Silence. What waited comes in the morning |
+
+You choose how far it goes for each project: **look only**, **prepare fixes**, or **prepare and tell me**.
+
+**Safe by design.** Private copies get no keys and never your real `.env` files. Other packages cannot run install scripts there. Builds and tests run with web access blocked. The bot obeys one chat, and it cannot merge or push.
+
 ## Measured, not promised
 
 | What was measured | Result |
@@ -126,7 +150,7 @@ On Windows, `start.bat` starts everything. `python -m app.doctor` says what work
 ## Tests
 
 ```bash
-python -m pytest -q --ignore=tests/test_e2e_playwright.py   # 977 backend and contrast tests
+python -m pytest -q --ignore=tests/test_e2e_playwright.py   # 983 backend and contrast tests
 cd frontend && npm test                                     # 288 interface tests
 python -m pytest tests/test_e2e_playwright.py               # 17 tests in a real browser
 python -m eval.bench.run_bench --auto-label --prove 1       # the 31-repository benchmark
@@ -144,5 +168,9 @@ eval/           benchmark, trap programs, claim test sets
 frontend/       the interface (no framework)
 automation/     n8n workflows
 ```
+
+## Status
+
+**Version 1 is complete (December 2026).** No new features are planned. Known limits: a project whose tests need a database is reported as "could not run" and has to be checked in its own pipeline, and writing tests with AI depends on free daily limits.
 
 More: [benchmark](docs/BENCHMARK.md) · [coding agents](docs/CODING_AGENTS.md) · [Claim Court](docs/CLAIM_COURT.md) · [news engine](docs/NEWS_ENGINE.md)
