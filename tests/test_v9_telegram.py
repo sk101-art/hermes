@@ -232,3 +232,16 @@ def test_no_install_command_is_made_up_for_a_gpu_build():
 
     t = _build_action("torch", "2.13.0", "cu121")
     assert "pip install" not in t and "+cu121" not in t and "2.13.0 or newer" in t
+
+
+def test_a_test_that_needs_a_look_is_told_too(bot):
+    bot.push(bot.st)
+    ms.Missions(bot.st).set_level("shop", "notify")
+    ms.Missions(bot.st).queue(bot.st.get_card("c1"), "new flaw", "k")
+    mid = _finish(bot, "Review needed", "needs you")
+    bot.push(bot.st)
+    bot.push(bot.st)
+    got = [t for t in bot.f.texts() if "not proved safe" in t]
+    assert len(got) == 1 and f"how:{mid}" in json.dumps(bot.f.sent)
+    _msg(bot, "/fixes")
+    assert "test:c1" in json.dumps(bot.f.sent[-1])  # it can be tried again from the phone

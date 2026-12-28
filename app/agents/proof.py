@@ -187,6 +187,12 @@ def _first_error(side: Dict[str, Any]) -> str:
     return f" ({m.group(1).strip()})" if m else ""
 
 
+def _build_error(side: Dict[str, Any]) -> str:
+    log = re.sub(r"\x1b\[[0-9;]*m", "", side.get("build_log") or "")
+    m = re.search(r"^\W*((?:Module not found|Cannot find module|Can't resolve|[\w.]*Error)\b:?[^\n]{4,140})", log, re.M)
+    return f" ({m.group(1).strip()})" if m else ""
+
+
 def judge(ev: Dict[str, Any]) -> Dict[str, str]:
     """The only place a verdict is made. Rules over what really ran; ``kind`` tells the agent what to try next."""
     old, new = ev["old"], ev["new"]
@@ -206,7 +212,7 @@ def judge(ev: Dict[str, Any]) -> Dict[str, str]:
     noise = ev.get("python") and old.get("build_rc", 0) != 0 and new.get("build_rc", 0) != 0
     if new.get("build_rc", 0) != 0 and not noise:
         if old.get("build_rc", 0) != 0:
-            return out("Review needed", "env", "The project did not build before the update either, so the fix could not be judged.")
+            return out("Review needed", "env", f"The project did not build before the update either{_build_error(old)}, so the fix could not be judged.")
         return out("Breaks tests", "break", "The project no longer builds after the update.")
     lost = (ev.get("uses") or {}).get("lost") or []
     if lost:

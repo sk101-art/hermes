@@ -275,6 +275,9 @@ class Bot:
             if m["state"] == "ready" and len(rows) < 5:
                 rows.append(f"🟩 <b>{esc(m['title'])}</b> in {esc(m['project'])}\n{esc(cut(m['reason'], 160))}")
                 btn.append([(f"Create branch {len(rows)}", f"branch:{m['card_id']}"), (f"How it was tested {len(rows)}", f"how:{m['id']}")])
+            elif m["state"] == "needs you" and len(rows) < 5:
+                rows.append(f"🟧 <b>{esc(m['title'])}</b> in {esc(m['project'])}\n{esc(cut(m['reason'], 160))}")
+                btn.append([(f"Test again {len(rows)}", f"test:{m['card_id']}"), (f"How it was tested {len(rows)}", f"how:{m['id']}")])
         more = [c for c in st.open_cards() if c.get("patch") and c.get("kind") == "security" and c["id"] not in seen and c.get("project") in live]
         more.sort(key=lambda c: ({"critical": 0, "high": 1, "plan": 2}.get(c["severity"], 3), c.get("exposure") == "dev"))
         for c in more[: max(0, 6 - len(rows))]:
@@ -342,7 +345,7 @@ class Bot:
         if name and level in ms.LEVELS:
             ms.Missions(st).set_level(name, level)
             ms.wake()
-            self.say(f"HERMES will only look at <b>{esc(name)}</b> from now on." if level == "watch" else f"HERMES now tests fixes for <b>{esc(name)}</b> in private copies and writes to you when one is ready.")
+            self.say(f"HERMES will only look at <b>{esc(name)}</b> from now on." if level == "watch" else f"HERMES now tests fixes for <b>{esc(name)}</b> in private copies and writes to you when a test is finished.")
 
     def similar(self, st: Any) -> None:
         from app.agents.similar import overview
@@ -408,11 +411,19 @@ class Bot:
             if json.dumps(s, sort_keys=True) != before:
                 self._save(st, s)
             return bool(s.get("live"))
+        look: List[Dict[str, Any]] = []
         for m in reversed(ms.recent(30)):
             if m["state"] in ("ready", "needs you") and m["id"] not in s.get("told", []) and m["id"] not in s.get("live", {}):
                 s["told"] = [*s.get("told", []), m["id"]][-200:]
-                if m["state"] == "ready" and ms.level(m["project"]) == "notify":
+                if ms.level(m["project"]) != "notify":
+                    continue
+                if m["state"] == "ready":
                     self.say("<b>A fix is ready.</b>\n\n" + progress(m), self._after(m))
+                else:
+                    look.append(m)
+        if look:  # one message, however many tests ended this way
+            self.say("<b>Tested, but not proved safe.</b>\n\n" + "\n\n".join(f"{'🟥' if m['verdict'] == 'Breaks tests' else '🟧'} <b>{esc(m['title'])}</b> in {esc(m['project'])}\n{esc(cut(m['reason'], 260))}" for m in look[:6]),
+                     [[(f"How it was tested {i}" if len(look) > 1 else "How it was tested", f"how:{m['id']}")] for i, m in enumerate(look[:6], 1)])
         ev = st.sync_events_since(int(s.get("event") or 0), 50)
         if ev:
             s["event"] = ev[-1]["id"]

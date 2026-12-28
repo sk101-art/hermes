@@ -17,7 +17,7 @@ const s = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 export const LEVELS = [
   { key: 'watch', label: 'Look only', say: 'HERMES finds problems. You start every test yourself.' },
   { key: 'prepare', label: 'Prepare fixes', say: 'HERMES tests fixes in private copies by itself and has them ready for you.' },
-  { key: 'notify', label: 'Prepare and tell me', say: 'The same, and you get a message when a fix is ready.' },
+  { key: 'notify', label: 'Prepare and tell me', say: 'The same, and you get a message when a test is finished.' },
 ];
 
 /** Who started it, in words. */

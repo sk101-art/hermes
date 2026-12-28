@@ -59,7 +59,7 @@ def clean_env(home: Path, offline: bool) -> Dict[str, str]:
 def copy_project(src: Path, dst: Path) -> None:
     def ignore(d: str, names: List[str]) -> List[str]:
         # Hidden folders (.agents, .claude, .idea...) are tool files, not the app; they also often hold broken links.
-        return [n for n in names if n in SKIP or n == "llm.env" or n.startswith(".env")
+        return [n for n in names if n in SKIP or n == "llm.env" or (n.startswith(".env") and n not in ENV_TEMPLATES)
                 or (n.startswith(".") and (Path(d) / n).is_dir())]
 
     try:
@@ -228,6 +228,25 @@ def _resolve(cmd: Optional[List[str]], venv: Path) -> Optional[List[str]]:
     return [c.replace("{venv}", str(venv)) for c in cmd] if cmd else None
 
 
+def own_setup(cwd: Path) -> bool:
+    """Packages may never run install scripts here. The project's own postinstall (such as `prisma generate`) is the user's code, like its build."""
+    try:
+        return bool((json.loads((cwd / "package.json").read_text(encoding="utf-8")).get("scripts") or {}).get("postinstall"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+ENV_TEMPLATES = (".env.example", ".env.sample", ".env.template")
+
+
+def env_from_template(cwd: Path) -> None:
+    """Real .env files are never copied. The placeholder file a project ships for newcomers is, so a build that only checks the names can run."""
+    src = next((cwd / n for n in ENV_TEMPLATES if (cwd / n).is_file()), None)
+    for name in (".env", ".env.local") if src else ():
+        if not (cwd / name).exists():
+            shutil.copyfile(src, cwd / name)
+
+
 def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner, progress, label: str,
            test_env: Optional[Dict[str, str]] = None, shared: Optional[Path] = None) -> Dict[str, Any]:
     res: Dict[str, Any] = {"install_rc": 0, "build_rc": 0, "timed_out": False}
@@ -262,6 +281,15 @@ def _phase(plan: Dict[str, Any], cwd: Path, venv: Path, home: Path, run: Runner,
             return res
     if plan["kind"] == "python" and venv.exists() and shared is not None:
         marker.write_text("ok", encoding="utf-8")
+    if plan["kind"] == "node":
+        env_from_template(cwd)
+        if own_setup(cwd):
+            progress(f"Running your project's own setup step ({label})")
+            cmd = ["npm", "run", "postinstall"]
+            rc, out = run(cmd, cwd, offline, TIMEOUT_S)
+            if rc != 0:  # some tools (Prisma) download a file here; no keys are in this environment
+                rc, out = run(cmd, cwd, online, TIMEOUT_S)
+            res.update(setup_rc=rc, setup_log=out[-2000:])  # a failure is not fatal: the build shows whether it mattered
     if plan.get("build"):
         progress(f"Building ({label}, network off)")
         rc, out = run(_resolve(plan["build"], venv), cwd, offline, TIMEOUT_S)
